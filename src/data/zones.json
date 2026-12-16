@@ -1,0 +1,52 @@
+[
+  {
+    "id": "heritage_gate",
+    "name": "Main Gate & Heritage Lawn",
+    "shortName": "Main Gate",
+    "color": "#74c69d",
+    "description": "Established in 1898 by curator Alexander Whyte along Berkeley Road. Sweeping equatorial lawns framed by colonial-era specimen trees.",
+    "center": [-170, -80],
+    "highlights": ["1898 Founder Plaque", "North & South Entrances", "Shade Fig Lawn"],
+    "audioProfile": "garden_birds"
+  },
+  {
+    "id": "rainforest",
+    "name": "Tropical Rainforest (Tarzan Zone)",
+    "shortName": "Tarzan Rainforest",
+    "color": "#2d6a4f",
+    "description": "Dense multi-layered tropical jungle with towering buttress-rooted figs, tangled lianas, and dappled canopy light — famous filming location for 1940s Tarzan films.",
+    "center": [60, -140],
+    "highlights": ["Tarzan Filming Grove", "Buttress Fig Canopy", "Colobus Monkey Habitat"],
+    "audioProfile": "rainforest"
+  },
+  {
+    "id": "medicinal",
+    "name": "Medicinal & Ethnobotanical Garden",
+    "shortName": "Medicinal Garden",
+    "color": "#52b788",
+    "description": "Open-air living pharmacy cataloguing over 120 indigenous East African medicinal plants, spices, and curated nursery beds.",
+    "center": [-70, 30],
+    "highlights": ["120+ Medicinal Species", "Nursery Plots", "Spice & Bark Collection"],
+    "audioProfile": "garden_birds"
+  },
+  {
+    "id": "arboretum",
+    "name": "Palm & Arboretum Avenue",
+    "shortName": "Arboretum & Palms",
+    "color": "#95d5b2",
+    "description": "Historic colonial trial plots featuring tropical palms, Para rubber trees (Hevea brasiliensis), wild coffee varieties, and giant cannonball trees.",
+    "center": [90, 210],
+    "highlights": ["Rubber Tree Trials", "Royal Palm Walk", "Cannonball Tree"],
+    "audioProfile": "garden_birds"
+  },
+  {
+    "id": "lakeshore",
+    "name": "Lake Victoria Shoreline & Wetland",
+    "shortName": "Lake Victoria Shore",
+    "color": "#38bdf8",
+    "description": "Scenic 1.5 km peninsula edge overlooking Lake Victoria, fringed with papyrus wetlands, pied kingfishers, and lakeside promenades.",
+    "center": [310, 140],
+    "highlights": ["Lake Victoria Promenade", "Papyrus Birding Inlet", "Lakeside Pavilion"],
+    "audioProfile": "lakeshore"
+  }
+]

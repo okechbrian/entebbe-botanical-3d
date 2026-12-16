@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import {
+  getLaneWorldXZ,
+  LANE_WIDTH_METERS,
+  samplePolylineAtProgress,
+} from '@/lib/gis/splineMath';
+import {
+  checkObstacleCollision,
+  generateEdgeFeatures,
+} from '@/lib/runner/edgeFeatures';
+import { gardensGIS } from '@/lib/gis/data';
+
+describe('Temple Run 3-Lane Spline & Obstacle Collision Math', () => {
+  it('computes accurate forward tangent and left/right lane offsets', () => {
+    // Heading due South (+Z): forward = (0, 1), right = (-1, 0), left = (+1, 0)
+    const sample = samplePolylineAtProgress(
+      [
+        [0, 0],
+        [0, 100],
+      ],
+      0.5
+    );
+    expect(sample.x).toBeCloseTo(0, 3);
+    expect(sample.z).toBeCloseTo(50, 3);
+    expect(sample.tx).toBeCloseTo(0, 3);
+    expect(sample.tz).toBeCloseTo(1, 3);
+
+    const [leftX, leftZ] = getLaneWorldXZ(sample, -1);
+    const [rightX, rightZ] = getLaneWorldXZ(sample, 1);
+    expect(leftX).toBeCloseTo(LANE_WIDTH_METERS, 3);
+    expect(leftZ).toBeCloseTo(50, 3);
+    expect(rightX).toBeCloseTo(-LANE_WIDTH_METERS, 3);
+    expect(rightZ).toBeCloseTo(50, 3);
+  });
+
+  it('always leaves at least one open way past every generated obstacle', () => {
+    for (const edge of gardensGIS.edges) {
+      const { obstacles } = generateEdgeFeatures(edge);
+      for (const obs of obstacles) {
+        if (obs.kind === 'termite_mound') {
+          expect(obs.lanes.length).toBeLessThan(3);
+        }
+      }
+    }
+  });
+
+  it('correctly resolves jump and slide obstacle avoidance', () => {
+    const logObs = {
+      id: 'test-log',
+      edgeId: 'e0',
+      progress: 0.5,
+      lanes: [-1, 0, 1] as (-1 | 0 | 1)[],
+      kind: 'root_log' as const,
+      x: 0,
+      y: 1,
+      z: 0,
+      heading: 0,
+    };
+    expect(
+      checkObstacleCollision({
+        obstacle: logObs,
+        edgeLength: 60,
+        progress: 0.5,
+        lane: 0,
+        playerJumpHeight: 0,
+        isSliding: false,
+      })
+    ).toBe(true);
+    expect(
+      checkObstacleCollision({
+        obstacle: logObs,
+        edgeLength: 60,
+        progress: 0.5,
+        lane: 0,
+        playerJumpHeight: 1.1,
+        isSliding: false,
+      })
+    ).toBe(false);
+
+    const branchObs = { ...logObs, kind: 'low_branch' as const };
+    expect(
+      checkObstacleCollision({
+        obstacle: branchObs,
+        edgeLength: 60,
+        progress: 0.5,
+        lane: 0,
+        playerJumpHeight: 0,
+        isSliding: false,
+      })
+    ).toBe(true);
+    expect(
+      checkObstacleCollision({
+        obstacle: branchObs,
+        edgeLength: 60,
+        progress: 0.5,
+        lane: 0,
+        playerJumpHeight: 0,
+        isSliding: true,
+      })
+    ).toBe(false);
+  });
+});
