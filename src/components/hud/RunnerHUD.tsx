@@ -1,21 +1,28 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   Coins,
+  Flame,
   Footprints,
   Gauge,
+  Magnet,
   Navigation,
   Pause,
   Play,
   RotateCcw,
+  Send,
+  Shield,
   Trophy,
   X,
 } from 'lucide-react';
+import { getZoneById } from '@/lib/gis/data';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import type { LeaderboardEntry } from '@/app/api/leaderboard/route';
 
 export function RunnerHUD() {
   const mode = useGardenStore((s) => s.mode);
@@ -23,6 +30,7 @@ export function RunnerHUD() {
   const tourSpeed = useGardenStore((s) => s.tourSpeed);
   const routeLabel = useGardenStore((s) => s.routeLabel);
   const plannedRoute = useGardenStore((s) => s.plannedRoute);
+  const currentZoneId = useGardenStore((s) => s.currentZoneId);
 
   const runnerState = useGardenStore((s) => s.runnerState);
   const runnerSpeed = useGardenStore((s) => s.runnerSpeed);
@@ -36,6 +44,11 @@ export function RunnerHUD() {
   const progress = useGardenStore((s) => s.progress);
   const forward = useGardenStore((s) => s.forward);
 
+  const magnetRemaining = useGardenStore((s) => s.magnetRemaining);
+  const shieldRemaining = useGardenStore((s) => s.shieldRemaining);
+  const surgeRemaining = useGardenStore((s) => s.surgeRemaining);
+  const bonusToast = useGardenStore((s) => s.bonusToast);
+
   const togglePause = useGardenStore((s) => s.togglePause);
   const setTourSpeed = useGardenStore((s) => s.setTourSpeed);
   const clearRoute = useGardenStore((s) => s.clearRoute);
@@ -45,6 +58,47 @@ export function RunnerHUD() {
   const triggerSlide = useGardenStore((s) => s.triggerSlide);
   const startRunner = useGardenStore((s) => s.startRunner);
   const setMode = useGardenStore((s) => s.setMode);
+
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [playerName, setPlayerName] = useState('');
+  const [submittedRun, setSubmittedRun] = useState(false);
+
+  // Fetch leaderboard whenever crash modal opens
+  useEffect(() => {
+    if (runnerState === 'crashed') {
+      setSubmittedRun(false);
+      fetch('/api/leaderboard')
+        .then((r) => r.json())
+        .then((d: { entries?: LeaderboardEntry[] }) => {
+          if (Array.isArray(d.entries)) setLeaderboard(d.entries);
+        })
+        .catch(() => {});
+    }
+  }, [runnerState]);
+
+  const handleSubmitScore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submittedRun) return;
+    const zone = getZoneById(currentZoneId).shortName;
+    try {
+      const res = await fetch('/api/leaderboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: playerName.trim() || 'Entebbe Explorer',
+          score,
+          distanceMeters: Math.floor(distanceMeters),
+          seedsCollected,
+          zone,
+        }),
+      });
+      const d = (await res.json()) as { entries?: LeaderboardEntry[] };
+      if (Array.isArray(d.entries)) setLeaderboard(d.entries);
+      setSubmittedRun(true);
+    } catch {
+      setSubmittedRun(true);
+    }
+  };
 
   const nearJunction = forward ? progress > 0.62 : progress < 0.38;
   const nonUturns = availableTurns.filter((t) => t.slot !== 'uturn');
@@ -137,6 +191,34 @@ export function RunnerHUD() {
                 </div>
               </div>
             </div>
+
+            {/* Active Botanical Power-Up Timers */}
+            <div className="flex flex-wrap gap-1.5">
+              {magnetRemaining > 0 && (
+                <div className="flex items-center gap-1.5 rounded-full border border-sky-300/40 bg-sky-950/85 px-3 py-1 text-xs font-semibold text-sky-200 shadow">
+                  <Magnet className="h-3.5 w-3.5" />
+                  <span>Magnet {magnetRemaining.toFixed(1)}s</span>
+                </div>
+              )}
+              {shieldRemaining > 0 && (
+                <div className="flex items-center gap-1.5 rounded-full border border-emerald-300/40 bg-emerald-950/85 px-3 py-1 text-xs font-semibold text-emerald-200 shadow">
+                  <Shield className="h-3.5 w-3.5" />
+                  <span>Shield {shieldRemaining.toFixed(1)}s</span>
+                </div>
+              )}
+              {surgeRemaining > 0 && (
+                <div className="flex items-center gap-1.5 rounded-full border border-orange-300/40 bg-orange-950/85 px-3 py-1 text-xs font-semibold text-orange-200 shadow">
+                  <Flame className="h-3.5 w-3.5" />
+                  <span>Liana Surge {surgeRemaining.toFixed(1)}s</span>
+                </div>
+              )}
+            </div>
+
+            {bonusToast && runnerState === 'playing' && (
+              <div className="w-fit rounded-xl border border-amber-300/35 bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-200 backdrop-blur-md">
+                {bonusToast}
+              </div>
+            )}
           </div>
 
           {/* Mobile / On-Screen Arcade D-Pad */}
@@ -185,17 +267,17 @@ export function RunnerHUD() {
             </button>
           </div>
 
-          {/* Runner Crash / Summary Overlay */}
+          {/* Runner Crash & Ranger Leaderboard Modal */}
           {runnerState === 'crashed' && (
             <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-              <div className="w-full max-w-md rounded-3xl border border-amber-400/35 bg-emerald-950/95 p-6 text-center shadow-2xl">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300">
+              <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-amber-400/35 bg-emerald-950/95 p-5 text-center shadow-2xl">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-400/20 text-amber-300">
                   <Trophy className="h-6 w-6" />
                 </div>
-                <h2 className="mt-3 text-xl font-bold text-white">Trail Run Complete!</h2>
-                <p className="mt-1.5 text-xs text-emerald-200/80">{crashReason}</p>
+                <h2 className="mt-2.5 text-lg font-bold text-white">Trail Run Complete!</h2>
+                <p className="mt-1 text-xs text-emerald-200/80">{crashReason}</p>
 
-                <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-black/30 p-3 text-center">
+                <div className="mt-3.5 grid grid-cols-3 gap-2 rounded-2xl bg-black/30 p-3 text-center">
                   <div>
                     <div className="text-[10px] uppercase text-emerald-300/75">Score</div>
                     <div className="font-mono text-lg font-bold text-white">{score}</div>
@@ -214,7 +296,60 @@ export function RunnerHUD() {
                   </div>
                 </div>
 
-                <div className="mt-5 flex gap-2.5">
+                {/* Submit Score to Ranger Leaderboard */}
+                {!submittedRun ? (
+                  <form onSubmit={handleSubmitScore} className="mt-3 flex gap-2">
+                    <input
+                      type="text"
+                      value={playerName}
+                      onChange={(e) => setPlayerName(e.target.value)}
+                      placeholder="Ranger name for leaderboard..."
+                      maxLength={24}
+                      className="flex-1 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-emerald-200/50 focus:border-amber-300 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-500/25 px-3 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/40"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Post
+                    </button>
+                  </form>
+                ) : (
+                  <div className="mt-3 rounded-xl bg-emerald-500/15 py-1.5 text-xs font-medium text-emerald-200">
+                    Score posted to Entebbe Ranger Leaderboard!
+                  </div>
+                )}
+
+                {/* Top Ranger Runs */}
+                {leaderboard.length > 0 && (
+                  <div className="mt-3 rounded-2xl border border-white/10 bg-black/25 p-2.5 text-left">
+                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                      Entebbe Trail Leaderboard
+                    </div>
+                    <div className="space-y-1">
+                      {leaderboard.slice(0, 5).map((entry, idx) => (
+                        <div
+                          key={entry.id}
+                          className="flex items-center justify-between rounded-lg bg-white/5 px-2.5 py-1 text-[11px]"
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <span className="font-mono text-amber-300">#{idx + 1}</span>
+                            <span className="truncate font-medium text-white">{entry.name}</span>
+                            <span className="hidden text-[10px] text-emerald-200/60 sm:inline">
+                              · {entry.zone}
+                            </span>
+                          </div>
+                          <span className="font-mono font-bold text-emerald-300">
+                            {entry.score}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4 flex gap-2.5">
                   <button
                     type="button"
                     onClick={() => setMode('tour')}

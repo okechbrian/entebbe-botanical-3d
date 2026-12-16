@@ -26,6 +26,8 @@ function buildShorelineEastXLookup(): (z: number) => number {
 
 export function TerrainAndShore() {
   const quality = useGardenStore((s) => s.quality);
+  const weather = useGardenStore((s) => s.weather);
+  const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const textures = useMemo(() => getProceduralTextures(), []);
   const waterMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
 
@@ -204,7 +206,7 @@ export function TerrainAndShore() {
             bumpMap={textures.murramBump}
             bumpScale={t.isSteps ? 0.14 : 0.06}
             color={t.isSteps ? '#9c8c78' : t.isBoardwalk ? '#8c6239' : '#c98863'}
-            roughness={t.isBoardwalk ? 0.78 : 0.9}
+            roughness={weather === 'rain' ? 0.52 : t.isBoardwalk ? 0.78 : 0.9}
           />
         </mesh>
       ))}
@@ -214,8 +216,8 @@ export function TerrainAndShore() {
         <planeGeometry args={[2600, 2600]} />
         <meshPhysicalMaterial
           ref={waterMatRef}
-          color="#0e5a75"
-          roughness={0.14}
+          color={timeOfDay === 'sunset' ? '#1c465e' : weather === 'rain' ? '#174859' : '#0e5a75'}
+          roughness={weather === 'rain' ? 0.24 : 0.14}
           metalness={0.12}
           clearcoat={0.9}
           clearcoatRoughness={0.12}

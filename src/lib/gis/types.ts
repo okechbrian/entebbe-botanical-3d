@@ -5,6 +5,8 @@ export type ZoneId =
   | 'arboretum'
   | 'lakeshore';
 
+export type POICategory = 'landmark' | 'flora' | 'medicinal' | 'wildlife';
+
 export interface GISNode {
   id: string;
   x: number;
@@ -85,13 +87,24 @@ export interface GardenZone {
 export interface SpeciesPOI {
   id: string;
   title: string;
-  category: 'landmark' | 'flora' | 'wildlife';
+  category: POICategory;
   zoneId: ZoneId;
   scientificName: string;
+  family?: string;
   origin: string;
   lat: number;
   lon: number;
   summary: string;
   ecologicalRole: string;
   conservationStatus: string;
+}
+
+export interface CustomFieldWaypoint {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  x: number;
+  z: number;
+  notes?: string;
 }

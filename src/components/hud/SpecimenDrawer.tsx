@@ -40,7 +40,10 @@ export function SpecimenDrawer() {
 
       <div className="mt-3 space-y-2.5 text-xs">
         <div className="rounded-xl bg-black/25 px-3 py-2">
-          <div className="text-[10px] text-emerald-300/75">Taxonomy / Designation</div>
+          <div className="flex items-center justify-between text-[10px] text-emerald-300/75">
+            <span>Taxonomy / Designation</span>
+            {poi.family && <span className="font-mono text-emerald-200/80">{poi.family}</span>}
+          </div>
           <div className="font-medium italic text-emerald-50">{poi.scientificName}</div>
         </div>
 

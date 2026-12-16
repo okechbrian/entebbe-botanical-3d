@@ -11,10 +11,12 @@ import {
 } from '@/lib/gis/data';
 import { sampleElevation } from '@/lib/gis/projection';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import type { POICategory } from '@/lib/gis/types';
 
-const CATEGORY_COLORS = {
+const CATEGORY_COLORS: Record<POICategory, string> = {
   landmark: '#f59e0b',
   flora: '#22c55e',
+  medicinal: '#a3e635',
   wildlife: '#38bdf8',
 };
 
@@ -24,6 +26,9 @@ export function InteractiveMarkers() {
   const worldX = useGardenStore((s) => s.worldX);
   const worldZ = useGardenStore((s) => s.worldZ);
   const mode = useGardenStore((s) => s.mode);
+  const poiCategoryFilter = useGardenStore((s) => s.poiCategoryFilter);
+  const poiSearchQuery = useGardenStore((s) => s.poiSearchQuery);
+  const customWaypoints = useGardenStore((s) => s.customWaypoints);
 
   const monkeyGroupRef = useRef<THREE.Group>(null);
   const kingfisherRef = useRef<THREE.Group>(null);
@@ -64,25 +69,32 @@ export function InteractiveMarkers() {
     }
   });
 
+  const q = poiSearchQuery.trim().toLowerCase();
+
   return (
     <group>
       {/* Interactive GIS Specimen & Landmark Beacons */}
       {markers.map(({ poi, x, y, z }) => {
         const color = CATEGORY_COLORS[poi.category];
         const isSelected = selectedPoiId === poi.id;
+        const matchesFilter =
+          (poiCategoryFilter === 'all' || poi.category === poiCategoryFilter) &&
+          (!q ||
+            poi.title.toLowerCase().includes(q) ||
+            poi.scientificName.toLowerCase().includes(q));
         const dist = Math.hypot(x - worldX, z - worldZ);
-        const showLabel = mode === 'tour' && (dist < 110 || isSelected);
+        const showLabel = matchesFilter && mode === 'tour' && (dist < 110 || isSelected);
 
         return (
           <group
             key={poi.id}
             position={[x, y, z]}
+            visible={matchesFilter}
             onClick={(e) => {
               e.stopPropagation();
               selectPOI(poi.id);
             }}
           >
-            {/* Ground ring */}
             <mesh position={[0, 0.16, 0]} rotation={[-Math.PI / 2, 0, 0]}>
               <ringGeometry args={[0.95, 1.3, 24]} />
               <meshBasicMaterial
@@ -91,7 +103,6 @@ export function InteractiveMarkers() {
                 opacity={isSelected ? 0.95 : 0.55}
               />
             </mesh>
-            {/* Vertical light beam */}
             <mesh position={[0, 3.6, 0]}>
               <cylinderGeometry args={[0.06, 0.18, 7.2, 8]} />
               <meshBasicMaterial
@@ -100,7 +111,6 @@ export function InteractiveMarkers() {
                 opacity={isSelected ? 0.55 : 0.25}
               />
             </mesh>
-            {/* Floating diamond crystal */}
             <mesh position={[0, 2.9, 0]}>
               <octahedronGeometry args={[isSelected ? 0.65 : 0.45, 0]} />
               <meshStandardMaterial
@@ -135,6 +145,23 @@ export function InteractiveMarkers() {
         );
       })}
 
+      {/* Researcher-Imported Custom GPX/GeoJSON Survey Pins */}
+      {customWaypoints.map((wp) => {
+        const wy = sampleElevation(wp.x, wp.z, gardensGIS.elevationGrid);
+        return (
+          <group key={wp.id} position={[wp.x, wy, wp.z]}>
+            <mesh position={[0, 2.5, 0]}>
+              <cylinderGeometry args={[0.08, 0.08, 5, 6]} />
+              <meshStandardMaterial color="#e879f9" emissive="#c026d3" emissiveIntensity={0.6} />
+            </mesh>
+            <mesh position={[0, 5.1, 0]}>
+              <sphereGeometry args={[0.42, 10, 10]} />
+              <meshStandardMaterial color="#f0abfc" emissive="#d946ef" emissiveIntensity={0.9} />
+            </mesh>
+          </group>
+        );
+      })}
+
       {/* Animated Black-and-White Colobus Monkeys in the Tarzan Rainforest Canopy */}
       <group
         ref={monkeyGroupRef}
@@ -146,12 +173,10 @@ export function InteractiveMarkers() {
       >
         {[0, 1, 2].map((i) => (
           <group key={i} position={[i * 2.5 - 2.5, 7.5, i * 1.4]}>
-            {/* Black body */}
             <mesh castShadow>
               <sphereGeometry args={[0.38, 10, 10]} />
               <meshStandardMaterial color="#18181b" roughness={0.8} />
             </mesh>
-            {/* White mantle & tail */}
             <mesh position={[0, -0.1, -0.25]}>
               <sphereGeometry args={[0.26, 8, 8]} />
               <meshStandardMaterial color="#f8fafc" roughness={0.75} />

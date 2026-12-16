@@ -14,6 +14,7 @@ import { useGardenStore } from '@/lib/store/useGardenStore';
 const CATEGORY_COLORS = {
   landmark: '#f59e0b',
   flora: '#22c55e',
+  medicinal: '#a3e635',
   wildlife: '#38bdf8',
 };
 
@@ -24,6 +25,8 @@ export function MiniMap() {
   const plannedRoute = useGardenStore((s) => s.plannedRoute);
   const isFullMapOpen = useGardenStore((s) => s.isFullMapOpen);
   const selectedPoiId = useGardenStore((s) => s.selectedPoiId);
+  const poiCategoryFilter = useGardenStore((s) => s.poiCategoryFilter);
+  const customWaypoints = useGardenStore((s) => s.customWaypoints);
 
   const setFullMapOpen = useGardenStore((s) => s.setFullMapOpen);
   const selectPOI = useGardenStore((s) => s.selectPOI);
@@ -132,40 +135,54 @@ export function MiniMap() {
       )}
 
       {/* Botanical & Wildlife POI Markers */}
-      {speciesPOIs.map((poi) => {
-        const [px, pz] = poiWorldPositions[poi.id];
-        const isSelected = selectedPoiId === poi.id;
-        return (
-          <g
-            key={poi.id}
-            transform={`translate(${px}, ${pz})`}
-            className="cursor-pointer"
-            onClick={(e) => {
-              e.stopPropagation();
-              selectPOI(poi.id);
-              if (expanded) navigateToPOI(poi.id, poi.title, false);
-            }}
-          >
-            <circle
-              r={isSelected ? 19 : expanded ? 14 : 11}
-              fill={CATEGORY_COLORS[poi.category]}
-              stroke="#04130b"
-              strokeWidth="4"
-            />
-            {expanded && (
-              <text
-                x="18"
-                y="6"
-                fill="#ecfdf5"
-                fontSize="18"
-                fontWeight="600"
-              >
-                {poi.title}
-              </text>
-            )}
-          </g>
-        );
-      })}
+      {speciesPOIs
+        .filter((poi) => poiCategoryFilter === 'all' || poi.category === poiCategoryFilter)
+        .map((poi) => {
+          const [px, pz] = poiWorldPositions[poi.id];
+          const isSelected = selectedPoiId === poi.id;
+          return (
+            <g
+              key={poi.id}
+              transform={`translate(${px}, ${pz})`}
+              className="cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                selectPOI(poi.id);
+                if (expanded) navigateToPOI(poi.id, poi.title, false);
+              }}
+            >
+              <circle
+                r={isSelected ? 19 : expanded ? 14 : 11}
+                fill={CATEGORY_COLORS[poi.category]}
+                stroke="#04130b"
+                strokeWidth="4"
+              />
+              {expanded && (
+                <text
+                  x="18"
+                  y="6"
+                  fill="#ecfdf5"
+                  fontSize="16"
+                  fontWeight="600"
+                >
+                  {poi.title}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+      {/* Researcher-Imported Custom Waypoints */}
+      {customWaypoints.map((wp) => (
+        <g key={wp.id} transform={`translate(${wp.x}, ${wp.z})`}>
+          <circle r={expanded ? 13 : 10} fill="#e879f9" stroke="#04130b" strokeWidth="3" />
+          {expanded && (
+            <text x="16" y="5" fill="#f5d0fe" fontSize="15" fontWeight="600">
+              {wp.name}
+            </text>
+          )}
+        </g>
+      ))}
 
       {/* Live Player Position & Heading Cone */}
       <g transform={`translate(${worldX}, ${worldZ}) rotate(${-headingDeg})`}>

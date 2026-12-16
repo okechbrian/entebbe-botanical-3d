@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ZoneId } from '../gis/types';
+import type { CustomFieldWaypoint, POICategory, ZoneId } from '../gis/types';
 import { gardensGIS, gardenZones, poiWorldPositions, trailGraph } from '../gis/data';
 import type { DirectedEdgeRef, TurnOption } from '../gis/trailGraph';
 
@@ -8,8 +8,10 @@ export type POVMode = 'third' | 'first';
 export type QualityTier = 'ultra' | 'high' | 'balanced';
 export type RunnerState = 'ready' | 'playing' | 'crashed';
 export type LaneIndex = -1 | 0 | 1;
+export type TimeOfDay = 'morning' | 'noon' | 'sunset';
+export type WeatherMode = 'clear' | 'rain';
+export type PowerUpKind = 'magnet' | 'shield' | 'liana_surge';
 
-// Pick starting edge near the Main Botanical Gate (heritage_gate, west side)
 function findStartEdge(): { edgeId: string; forward: boolean; zone: ZoneId } {
   const gateNode = trailGraph.findNearestNode(-220, -25, 'heritage_gate') ?? gardensGIS.nodes[0];
   const refs = trailGraph.adjacency.get(gateNode.id) ?? [];
@@ -21,15 +23,27 @@ function findStartEdge(): { edgeId: string; forward: boolean; zone: ZoneId } {
   return { edgeId: fallback.id, forward: true, zone: fallback.zone };
 }
 
+function loadCustomWaypoints(): CustomFieldWaypoint[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem('ebg_custom_waypoints');
+    return raw ? (JSON.parse(raw) as CustomFieldWaypoint[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 const INITIAL_EDGE = findStartEdge();
 
 interface GardenStore {
   mode: ExperienceMode;
   pov: POVMode;
   quality: QualityTier;
+  timeOfDay: TimeOfDay;
+  weather: WeatherMode;
   audioEnabled: boolean;
   isPaused: boolean;
-  tourSpeed: number; // meters/sec
+  tourSpeed: number;
 
   // Traversal & world coordinates
   currentEdgeId: string;
@@ -48,18 +62,29 @@ interface GardenStore {
   plannedRoute: DirectedEdgeRef[];
   routeLabel: string | null;
 
-  // Runner Game State
+  // GIS Filter & Researcher Field Data
+  poiCategoryFilter: 'all' | POICategory;
+  poiSearchQuery: string;
+  customWaypoints: CustomFieldWaypoint[];
+
+  // Runner Game State & Power-Ups
   runnerState: RunnerState;
   runnerSpeed: number;
   distanceMeters: number;
   seedsCollected: number;
+  bonusPoints: number;
+  wildlifeDodges: number;
   score: number;
   highScore: number;
   crashReason: string | null;
   availableTurns: TurnOption[];
   queuedTurn: 'left' | 'straight' | 'right' | null;
+  magnetRemaining: number;
+  shieldRemaining: number;
+  surgeRemaining: number;
+  bonusToast: string | null;
 
-  // Input action counters (consumed by 3D character loop)
+  // Input action counters
   jumpNonce: number;
   slideNonce: number;
 
@@ -72,6 +97,8 @@ interface GardenStore {
   setMode: (mode: ExperienceMode) => void;
   togglePOV: () => void;
   setQuality: (q: QualityTier) => void;
+  setTimeOfDay: (tod: TimeOfDay) => void;
+  toggleWeather: () => void;
   toggleAudio: () => void;
   togglePause: () => void;
   setTourSpeed: (speed: number) => void;
@@ -97,8 +124,16 @@ interface GardenStore {
   selectPOI: (poiId: string | null) => void;
   setFullMapOpen: (open: boolean) => void;
   setZonePanelOpen: (open: boolean) => void;
+  setPoiCategoryFilter: (filter: 'all' | POICategory) => void;
+  setPoiSearchQuery: (query: string) => void;
+  addCustomWaypoints: (wps: CustomFieldWaypoint[]) => void;
+  clearCustomWaypoints: () => void;
   startRunner: () => void;
   addSeedPickup: () => void;
+  addBonus: (points: number, toast: string, isWildlifeDodge?: boolean) => void;
+  activatePowerUp: (kind: PowerUpKind) => void;
+  consumeShieldHit: () => void;
+  tickPowerUps: (dt: number) => void;
   addRunnerDistance: (meters: number, speed: number) => void;
   crashRunner: (reason: string) => void;
 }
@@ -107,6 +142,8 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   mode: 'tour',
   pov: 'third',
   quality: 'high',
+  timeOfDay: 'noon',
+  weather: 'clear',
   audioEnabled: true,
   isPaused: false,
   tourSpeed: 4.5,
@@ -126,10 +163,16 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   plannedRoute: [],
   routeLabel: null,
 
+  poiCategoryFilter: 'all',
+  poiSearchQuery: '',
+  customWaypoints: loadCustomWaypoints(),
+
   runnerState: 'ready',
   runnerSpeed: 9.5,
   distanceMeters: 0,
   seedsCollected: 0,
+  bonusPoints: 0,
+  wildlifeDodges: 0,
   score: 0,
   highScore:
     typeof window !== 'undefined'
@@ -138,6 +181,10 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   crashReason: null,
   availableTurns: [],
   queuedTurn: null,
+  magnetRemaining: 0,
+  shieldRemaining: 0,
+  surgeRemaining: 0,
+  bonusToast: null,
 
   jumpNonce: 0,
   slideNonce: 0,
@@ -156,12 +203,20 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       runnerSpeed: mode === 'runner' ? 9.5 : s.runnerSpeed,
       distanceMeters: mode === 'runner' ? 0 : s.distanceMeters,
       seedsCollected: mode === 'runner' ? 0 : s.seedsCollected,
+      bonusPoints: mode === 'runner' ? 0 : s.bonusPoints,
+      wildlifeDodges: mode === 'runner' ? 0 : s.wildlifeDodges,
       score: mode === 'runner' ? 0 : s.score,
+      magnetRemaining: 0,
+      shieldRemaining: 0,
+      surgeRemaining: 0,
+      bonusToast: null,
       crashReason: null,
     })),
 
   togglePOV: () => set((s) => ({ pov: s.pov === 'third' ? 'first' : 'third' })),
   setQuality: (quality) => set({ quality }),
+  setTimeOfDay: (timeOfDay) => set({ timeOfDay }),
+  toggleWeather: () => set((s) => ({ weather: s.weather === 'clear' ? 'rain' : 'clear' })),
   toggleAudio: () => set((s) => ({ audioEnabled: !s.audioEnabled })),
   togglePause: () => set((s) => ({ isPaused: !s.isPaused })),
   setTourSpeed: (tourSpeed) => set({ tourSpeed, isPaused: false }),
@@ -234,7 +289,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
         set({
           currentEdgeId: out.edge.id,
           forward: out.forward,
-          progress: 0.05,
+          progress: out.forward ? 0.08 : 0.92,
           currentZoneId: goalNode.zone,
           selectedPoiId: poiId,
           targetPoiId: null,
@@ -273,6 +328,24 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   selectPOI: (selectedPoiId) => set({ selectedPoiId }),
   setFullMapOpen: (isFullMapOpen) => set({ isFullMapOpen }),
   setZonePanelOpen: (isZonePanelOpen) => set({ isZonePanelOpen }),
+  setPoiCategoryFilter: (poiCategoryFilter) => set({ poiCategoryFilter }),
+  setPoiSearchQuery: (poiSearchQuery) => set({ poiSearchQuery }),
+
+  addCustomWaypoints: (wps) =>
+    set((s) => {
+      const merged = [...s.customWaypoints, ...wps];
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('ebg_custom_waypoints', JSON.stringify(merged));
+      }
+      return { customWaypoints: merged };
+    }),
+
+  clearCustomWaypoints: () => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('ebg_custom_waypoints');
+    }
+    set({ customWaypoints: [] });
+  },
 
   startRunner: () =>
     set((s) => ({
@@ -281,30 +354,78 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       runnerSpeed: 9.5,
       distanceMeters: 0,
       seedsCollected: 0,
+      bonusPoints: 0,
+      wildlifeDodges: 0,
       score: 0,
       crashReason: null,
       lane: 0,
       queuedTurn: null,
+      magnetRemaining: 0,
+      shieldRemaining: 0,
+      surgeRemaining: 0,
+      bonusToast: null,
       isPaused: false,
-      // Reset onto the obstacle-free start margin of the current directed edge
       progress: s.forward ? 0.04 : 0.96,
     })),
 
   addSeedPickup: () =>
     set((s) => {
       const seedsCollected = s.seedsCollected + 1;
-      const score = Math.floor(s.distanceMeters) + seedsCollected * 25;
+      const mult = s.surgeRemaining > 0 ? 1.5 : 1;
+      const bonusPoints = s.bonusPoints + (mult > 1 ? 12 : 0);
+      const score = Math.floor(s.distanceMeters) + seedsCollected * 25 + bonusPoints;
       const highScore = Math.max(s.highScore, score);
       if (typeof window !== 'undefined' && highScore > s.highScore) {
         window.localStorage.setItem('ebg_high_score', String(highScore));
       }
-      return { seedsCollected, score, highScore };
+      return { seedsCollected, bonusPoints, score, highScore };
+    }),
+
+  addBonus: (points, toast, isWildlifeDodge = false) =>
+    set((s) => {
+      const bonusPoints = s.bonusPoints + points;
+      const wildlifeDodges = s.wildlifeDodges + (isWildlifeDodge ? 1 : 0);
+      const score = Math.floor(s.distanceMeters) + s.seedsCollected * 25 + bonusPoints;
+      const highScore = Math.max(s.highScore, score);
+      if (typeof window !== 'undefined' && highScore > s.highScore) {
+        window.localStorage.setItem('ebg_high_score', String(highScore));
+      }
+      return { bonusPoints, wildlifeDodges, score, highScore, bonusToast: toast };
+    }),
+
+  activatePowerUp: (kind) =>
+    set((s) => {
+      if (kind === 'magnet') {
+        return { magnetRemaining: 8, bonusToast: 'Pollen Magnet Active (8s)!' };
+      }
+      if (kind === 'shield') {
+        return { shieldRemaining: 10, bonusToast: 'Canopy Shield Active (10s)!' };
+      }
+      return { surgeRemaining: 4.5, bonusToast: 'Tarzan Liana Surge (1.5x Score)!' };
+    }),
+
+  consumeShieldHit: () =>
+    set({
+      shieldRemaining: 0,
+      bonusToast: 'Canopy Shield Absorbed Impact!',
+    }),
+
+  tickPowerUps: (dt) =>
+    set((s) => {
+      if (s.magnetRemaining <= 0 && s.shieldRemaining <= 0 && s.surgeRemaining <= 0) {
+        return s;
+      }
+      return {
+        magnetRemaining: Math.max(0, s.magnetRemaining - dt),
+        shieldRemaining: Math.max(0, s.shieldRemaining - dt),
+        surgeRemaining: Math.max(0, s.surgeRemaining - dt),
+      };
     }),
 
   addRunnerDistance: (meters, speed) =>
     set((s) => {
       const distanceMeters = s.distanceMeters + meters;
-      const score = Math.floor(distanceMeters) + s.seedsCollected * 25;
+      const score = Math.floor(distanceMeters) + s.seedsCollected * 25 + s.bonusPoints;
       const highScore = Math.max(s.highScore, score);
       if (typeof window !== 'undefined' && highScore > s.highScore) {
         window.localStorage.setItem('ebg_high_score', String(highScore));
@@ -317,6 +438,12 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       if (typeof window !== 'undefined') {
         window.localStorage.setItem('ebg_high_score', String(s.highScore));
       }
-      return { runnerState: 'crashed', crashReason };
+      return {
+        runnerState: 'crashed',
+        crashReason,
+        magnetRemaining: 0,
+        shieldRemaining: 0,
+        surgeRemaining: 0,
+      };
     }),
 }));

@@ -16,6 +16,7 @@ import {
 } from '@/lib/gis/splineMath';
 import {
   checkObstacleCollision,
+  computeWildlifeLaneOffset,
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
 import { useGardenStore } from '@/lib/store/useGardenStore';
@@ -29,11 +30,14 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const { camera, gl } = useThree();
 
   const characterRef = useRef<THREE.Group>(null);
-  const leftLegRef = useRef<THREE.Mesh>(null);
-  const rightLegRef = useRef<THREE.Mesh>(null);
-  const leftArmRef = useRef<THREE.Mesh>(null);
-  const rightArmRef = useRef<THREE.Mesh>(null);
+  const leftLegRef = useRef<THREE.Group>(null);
+  const rightLegRef = useRef<THREE.Group>(null);
+  const leftKneeRef = useRef<THREE.Group>(null);
+  const rightKneeRef = useRef<THREE.Group>(null);
+  const leftArmRef = useRef<THREE.Group>(null);
+  const rightArmRef = useRef<THREE.Group>(null);
   const torsoRef = useRef<THREE.Group>(null);
+  const shieldAuraRef = useRef<THREE.Mesh>(null);
 
   // Smooth physics state refs (avoid React re-renders at 60fps)
   const lanePosRef = useRef(0);
@@ -110,9 +114,14 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     }
   }, [runnerState, collectedSeedIds]);
 
-  useFrame((_, rawDelta) => {
+  useFrame(({ clock }, rawDelta) => {
     const delta = Math.min(0.05, rawDelta);
     const state = useGardenStore.getState();
+
+    // Tick active power-up timers
+    if (state.mode === 'runner' && state.runnerState === 'playing') {
+      state.tickPowerUps(delta);
+    }
 
     // Gently decay free-look offset when moving in runner mode or released
     if (state.mode === 'runner' || (!isDraggingLookRef.current && state.tourSpeed > 0.5)) {
@@ -159,14 +168,15 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const targetLane = state.mode === 'runner' ? state.lane : 0;
     lanePosRef.current += (targetLane - lanePosRef.current) * Math.min(1, delta * 14);
 
-    // Compute active speed
+    // Compute active speed (boosted during Tarzan Liana Surge)
     let speed = 0;
     if (!state.isPaused) {
       if (state.mode === 'runner') {
-        speed =
+        const base =
           state.runnerState === 'playing'
             ? Math.min(20, state.runnerSpeed + delta * 0.14)
             : 0;
+        speed = state.surgeRemaining > 0 ? base * 1.32 : base;
       } else {
         speed = state.tourSpeed;
       }
@@ -255,7 +265,8 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const sample = samplePolylineAtProgress(activePts, dirProgress);
     const [wx, wz] = getLaneWorldXZ(sample, lanePosRef.current);
     const groundY = sampleElevation(wx, wz, gardensGIS.elevationGrid) + 0.12;
-    const wy = groundY + jumpHeightRef.current;
+    const surgeLift = state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
+    const wy = groundY + jumpHeightRef.current + surgeLift;
 
     // Smooth heading wrap
     let dh = sample.heading - smoothHeadingRef.current;
@@ -293,12 +304,26 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         torsoRef.current.rotation.z = -(targetLane - lanePosRef.current) * 0.28;
       }
       if (leftLegRef.current && rightLegRef.current) {
-        leftLegRef.current.rotation.x = isSliding ? 0.85 : swing;
+        leftLegRef.current.rotation.x = isSliding ? 0.95 : swing;
         rightLegRef.current.rotation.x = isSliding ? 0.55 : -swing;
+      }
+      if (leftKneeRef.current && rightKneeRef.current) {
+        leftKneeRef.current.rotation.x = isSliding
+          ? -0.35
+          : Math.max(0, -swing) * 0.85;
+        rightKneeRef.current.rotation.x = isSliding
+          ? -0.25
+          : Math.max(0, swing) * 0.85;
       }
       if (leftArmRef.current && rightArmRef.current) {
         leftArmRef.current.rotation.x = -swing * 0.85;
         rightArmRef.current.rotation.x = swing * 0.85;
+      }
+      if (shieldAuraRef.current) {
+        shieldAuraRef.current.visible = state.shieldRemaining > 0;
+        if (state.shieldRemaining > 0) {
+          shieldAuraRef.current.rotation.y += delta * 1.8;
+        }
       }
     }
 
@@ -308,8 +333,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     }
 
     if (state.mode === 'runner' && state.runnerState === 'playing') {
-      const { obstacles, seeds } = getEdgeFeatures(activeEdge);
+      const { obstacles, seeds, powerUps, wildlife } = getEdgeFeatures(activeEdge);
       const isSliding = slideTimerRef.current > 0;
+      const hasSurge = state.surgeRemaining > 0;
 
       if (graceTimerRef.current <= 0) {
         for (const obs of obstacles) {
@@ -321,28 +347,72 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
               lane: state.lane,
               playerJumpHeight: jumpHeightRef.current,
               isSliding,
+              hasLianaSurge: hasSurge,
             })
           ) {
-            soundscape.playCrash();
-            const reasonMap = {
-              root_log:
-                'Tripped over a rainforest buttress root! Jump (W / Space / Swipe Up) next time.',
-              low_branch:
-                'Clipped a hanging liana branch! Slide (S / Swipe Down) underneath.',
-              termite_mound:
-                'Collided with a red-earth termite mound! Switch lanes (A / D).',
-            };
-            state.crashRunner(reasonMap[obs.kind]);
+            if (state.shieldRemaining > 0) {
+              state.consumeShieldHit();
+              graceTimerRef.current = 0.9;
+              soundscape.playPowerUp();
+            } else {
+              soundscape.playCrash();
+              const reasonMap = {
+                root_log:
+                  'Tripped over a rainforest buttress root! Jump (W / Space / Swipe Up) next time.',
+                low_branch:
+                  'Clipped a hanging liana branch! Slide (S / Swipe Down) underneath.',
+                termite_mound:
+                  'Collided with a red-earth termite mound! Switch lanes (A / D).',
+              };
+              state.crashRunner(reasonMap[obs.kind]);
+            }
             break;
           }
         }
       }
 
+      // Dynamic Vervet Monkey Crossing Encounters
+      const elapsed = clock.elapsedTime;
+      for (const w of wildlife) {
+        const distAlong = Math.abs(storedProgress - w.progress) * activeEdge.length;
+        if (distAlong < 1.1) {
+          const monkeyLane = computeWildlifeLaneOffset(w, elapsed);
+          const sameLane = Math.abs(monkeyLane - lanePosRef.current) < 0.52;
+          if (sameLane && jumpHeightRef.current < 0.7 && !hasSurge && graceTimerRef.current <= 0) {
+            if (state.shieldRemaining > 0) {
+              state.consumeShieldHit();
+              graceTimerRef.current = 0.9;
+              soundscape.playPowerUp();
+            } else {
+              soundscape.playCrash();
+              state.crashRunner('Startled a playful Vervet Monkey crossing the trail! Dodge or vault over it.');
+            }
+          } else if (!collectedSeedIds.current.has(w.id)) {
+            collectedSeedIds.current.add(w.id);
+            soundscape.playSeedPickup();
+            state.addBonus(50, '+50 Wildlife Dodge Bonus!', true);
+          }
+        }
+      }
+
+      // Power-Up Totem Pickups
+      for (const pu of powerUps) {
+        if (collectedSeedIds.current.has(pu.id)) continue;
+        const d = Math.hypot(pu.x - wx, pu.z - wz);
+        if (d < 1.55) {
+          collectedSeedIds.current.add(pu.id);
+          soundscape.playPowerUp();
+          state.activatePowerUp(pu.kind);
+        }
+      }
+
+      // Seed Pickups (Pollen Magnet pulls across all 3 lanes!)
+      const pickupRadius = state.magnetRemaining > 0 ? 4.8 : 1.35;
       for (const seed of seeds) {
         if (collectedSeedIds.current.has(seed.id)) continue;
         const d = Math.hypot(seed.x - wx, seed.z - wz);
         const dy = Math.abs(seed.y - (wy + 0.9));
-        if (d < 1.35 && dy < 1.55) {
+        if (d < pickupRadius && (state.magnetRemaining > 0 || dy < 1.55)) {
           collectedSeedIds.current.add(seed.id);
           soundscape.playSeedPickup();
           state.addSeedPickup();
@@ -434,50 +504,131 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
   return (
     <group ref={characterRef} position={[-220, 2.5, -25]}>
+      {/* Canopy Shield Translucent Aura */}
+      <mesh ref={shieldAuraRef} position={[0, 1.05, 0]} visible={false}>
+        <icosahedronGeometry args={[1.05, 2]} />
+        <meshStandardMaterial
+          color="#34d399"
+          emissive="#10b981"
+          emissiveIntensity={0.6}
+          transparent
+          opacity={0.28}
+          wireframe
+        />
+      </mesh>
+
       <group ref={torsoRef} position={[0, 1.05, 0]}>
-        {/* Explorer Safari Torso */}
-        <mesh position={[0, 0.25, 0]} castShadow>
-          <boxGeometry args={[0.46, 0.56, 0.28]} />
-          <meshStandardMaterial color="#bfa06a" roughness={0.85} />
+        {/* Sculpted Safari Ranger Torso */}
+        <mesh position={[0, 0.24, 0]} castShadow>
+          <capsuleGeometry args={[0.2, 0.34, 8, 14]} />
+          <meshStandardMaterial color="#bfa06a" roughness={0.82} />
         </mesh>
-        {/* Field Backpack */}
-        <mesh position={[0, 0.27, -0.2]} castShadow>
-          <boxGeometry args={[0.36, 0.44, 0.16]} />
-          <meshStandardMaterial color="#2f5233" roughness={0.9} />
+        {/* Utility Belt */}
+        <mesh position={[0, 0.02, 0]} castShadow>
+          <cylinderGeometry args={[0.21, 0.21, 0.08, 12]} />
+          <meshStandardMaterial color="#4a321d" roughness={0.88} />
         </mesh>
-        {/* Head */}
-        <mesh position={[0, 0.72, 0]} castShadow>
-          <sphereGeometry args={[0.19, 12, 12]} />
+        {/* Field Backpack & Rolled Rain Poncho */}
+        <mesh position={[0, 0.27, -0.22]} castShadow>
+          <capsuleGeometry args={[0.14, 0.24, 6, 10]} />
+          <meshStandardMaterial color="#2f5233" roughness={0.88} />
+        </mesh>
+        <mesh position={[0, 0.48, -0.22]} rotation={[0, 0, Math.PI / 2]} castShadow>
+          <cylinderGeometry args={[0.065, 0.065, 0.34, 10]} />
+          <meshStandardMaterial color="#a88b5a" roughness={0.9} />
+        </mesh>
+        {/* Field Binoculars on Chest */}
+        <mesh position={[-0.05, 0.34, 0.2]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.035, 0.04, 0.1, 8]} />
+          <meshStandardMaterial color="#1f2937" roughness={0.5} metalness={0.35} />
+        </mesh>
+        <mesh position={[0.05, 0.34, 0.2]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.035, 0.04, 0.1, 8]} />
+          <meshStandardMaterial color="#1f2937" roughness={0.5} metalness={0.35} />
+        </mesh>
+        {/* Neck & Sculpted Head */}
+        <mesh position={[0, 0.56, 0]} castShadow>
+          <cylinderGeometry args={[0.075, 0.09, 0.12, 10]} />
           <meshStandardMaterial color="#5c3a24" roughness={0.75} />
         </mesh>
-        {/* Explorer Brim Hat */}
-        <mesh position={[0, 0.87, 0]} castShadow>
-          <cylinderGeometry args={[0.34, 0.36, 0.05, 14]} />
-          <meshStandardMaterial color="#8f7249" roughness={0.9} />
+        <mesh position={[0, 0.72, 0]} castShadow>
+          <sphereGeometry args={[0.18, 14, 14]} />
+          <meshStandardMaterial color="#5c3a24" roughness={0.74} />
         </mesh>
-        <mesh position={[0, 0.94, 0]} castShadow>
-          <cylinderGeometry args={[0.17, 0.2, 0.14, 12]} />
-          <meshStandardMaterial color="#8f7249" roughness={0.9} />
+        {/* Contoured Explorer Hat with Dark Band */}
+        <mesh position={[0, 0.86, 0]} castShadow>
+          <cylinderGeometry args={[0.35, 0.38, 0.04, 16]} />
+          <meshStandardMaterial color="#96784e" roughness={0.88} />
         </mesh>
-        {/* Arms */}
-        <mesh ref={leftArmRef} position={[-0.31, 0.26, 0]} castShadow>
-          <boxGeometry args={[0.14, 0.52, 0.14]} />
-          <meshStandardMaterial color="#5c3a24" roughness={0.8} />
+        <mesh position={[0, 0.89, 0]} castShadow>
+          <cylinderGeometry args={[0.195, 0.2, 0.05, 14]} />
+          <meshStandardMaterial color="#3b2818" roughness={0.9} />
         </mesh>
-        <mesh ref={rightArmRef} position={[0.31, 0.26, 0]} castShadow>
-          <boxGeometry args={[0.14, 0.52, 0.14]} />
-          <meshStandardMaterial color="#5c3a24" roughness={0.8} />
+        <mesh position={[0, 0.96, 0]} castShadow>
+          <cylinderGeometry args={[0.16, 0.19, 0.12, 14]} />
+          <meshStandardMaterial color="#96784e" roughness={0.88} />
         </mesh>
+
+        {/* Articulated Left Arm */}
+        <group ref={leftArmRef} position={[-0.27, 0.44, 0]}>
+          <mesh position={[0, -0.14, 0]} castShadow>
+            <capsuleGeometry args={[0.065, 0.18, 6, 10]} />
+            <meshStandardMaterial color="#bfa06a" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, -0.36, 0.04]} rotation={[0.32, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.055, 0.2, 6, 10]} />
+            <meshStandardMaterial color="#5c3a24" roughness={0.78} />
+          </mesh>
+        </group>
+
+        {/* Articulated Right Arm */}
+        <group ref={rightArmRef} position={[0.27, 0.44, 0]}>
+          <mesh position={[0, -0.14, 0]} castShadow>
+            <capsuleGeometry args={[0.065, 0.18, 6, 10]} />
+            <meshStandardMaterial color="#bfa06a" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, -0.36, 0.04]} rotation={[0.32, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.055, 0.2, 6, 10]} />
+            <meshStandardMaterial color="#5c3a24" roughness={0.78} />
+          </mesh>
+        </group>
       </group>
-      {/* Legs */}
-      <mesh ref={leftLegRef} position={[-0.13, 0.48, 0]} castShadow>
-        <boxGeometry args={[0.16, 0.66, 0.17]} />
-        <meshStandardMaterial color="#3c4f35" roughness={0.88} />
-      </mesh>
-      <mesh ref={rightLegRef} position={[0.13, 0.48, 0]} castShadow>
-        <boxGeometry args={[0.16, 0.66, 0.17]} />
-        <meshStandardMaterial color="#3c4f35" roughness={0.88} />
-      </mesh>
+
+      {/* Articulated Left Leg (Thigh + Knee + Calf + Hiking Boot) */}
+      <group ref={leftLegRef} position={[-0.12, 0.88, 0]}>
+        <mesh position={[0, -0.2, 0]} castShadow>
+          <capsuleGeometry args={[0.085, 0.26, 6, 10]} />
+          <meshStandardMaterial color="#3c4f35" roughness={0.88} />
+        </mesh>
+        <group ref={leftKneeRef} position={[0, -0.4, 0]}>
+          <mesh position={[0, -0.18, 0]} castShadow>
+            <capsuleGeometry args={[0.072, 0.24, 6, 10]} />
+            <meshStandardMaterial color="#3c4f35" roughness={0.88} />
+          </mesh>
+          <mesh position={[0, -0.38, 0.05]} castShadow>
+            <boxGeometry args={[0.14, 0.11, 0.24]} />
+            <meshStandardMaterial color="#422c1b" roughness={0.92} />
+          </mesh>
+        </group>
+      </group>
+
+      {/* Articulated Right Leg (Thigh + Knee + Calf + Hiking Boot) */}
+      <group ref={rightLegRef} position={[0.12, 0.88, 0]}>
+        <mesh position={[0, -0.2, 0]} castShadow>
+          <capsuleGeometry args={[0.085, 0.26, 6, 10]} />
+          <meshStandardMaterial color="#3c4f35" roughness={0.88} />
+        </mesh>
+        <group ref={rightKneeRef} position={[0, -0.4, 0]}>
+          <mesh position={[0, -0.18, 0]} castShadow>
+            <capsuleGeometry args={[0.072, 0.24, 6, 10]} />
+            <meshStandardMaterial color="#3c4f35" roughness={0.88} />
+          </mesh>
+          <mesh position={[0, -0.38, 0.05]} castShadow>
+            <boxGeometry args={[0.14, 0.11, 0.24]} />
+            <meshStandardMaterial color="#422c1b" roughness={0.92} />
+          </mesh>
+        </group>
+      </group>
     </group>
   );
 }

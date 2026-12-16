@@ -6,8 +6,18 @@ import {
 } from '@/lib/gis/splineMath';
 import {
   checkObstacleCollision,
+  computeWildlifeLaneOffset,
   generateEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
+import {
+  createButtressTrunkGeometry,
+  createCurvedPalmTrunkGeometry,
+  createHardwoodCanopyGeometry,
+  createHardwoodTrunkGeometry,
+  createMultiLobeCanopyGeometry,
+  createPalmCrownGeometry,
+  createPapyrusUmbelGeometry,
+} from '@/lib/geometry/botanicalGeometries';
 import { gardensGIS } from '@/lib/gis/data';
 
 describe('Temple Run 3-Lane Spline & Obstacle Collision Math', () => {
@@ -98,5 +108,59 @@ describe('Temple Run 3-Lane Spline & Obstacle Collision Math', () => {
         isSliding: true,
       })
     ).toBe(false);
+
+    // Tarzan Liana Surge grants full obstacle immunity
+    expect(
+      checkObstacleCollision({
+        obstacle: logObs,
+        edgeLength: 60,
+        progress: 0.5,
+        lane: 0,
+        playerJumpHeight: 0,
+        isSliding: false,
+        hasLianaSurge: true,
+      })
+    ).toBe(false);
+  });
+
+  it('generates power-ups and bounded Vervet Monkey lane crossings', () => {
+    let totalPowerUps = 0;
+    let totalWildlife = 0;
+    for (const edge of gardensGIS.edges) {
+      const { powerUps, wildlife } = generateEdgeFeatures(edge);
+      totalPowerUps += powerUps.length;
+      totalWildlife += wildlife.length;
+      for (const w of wildlife) {
+        const off = computeWildlifeLaneOffset(w, 2.5);
+        expect(off).toBeGreaterThanOrEqual(-1.11);
+        expect(off).toBeLessThanOrEqual(1.11);
+      }
+    }
+    expect(totalPowerUps).toBeGreaterThan(5);
+    expect(totalWildlife).toBeGreaterThan(2);
+  });
+
+  it('builds all sculpted botanical geometries with finite positions and zero NaN radii', () => {
+    const geos = [
+      createButtressTrunkGeometry(),
+      createMultiLobeCanopyGeometry(),
+      createCurvedPalmTrunkGeometry(),
+      createPalmCrownGeometry(),
+      createHardwoodTrunkGeometry(),
+      createHardwoodCanopyGeometry(),
+      createPapyrusUmbelGeometry(),
+    ];
+    for (const geo of geos) {
+      geo.computeBoundingSphere();
+      expect(Number.isFinite(geo.boundingSphere?.radius)).toBe(true);
+      expect(geo.boundingSphere!.radius).toBeGreaterThan(0);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        expect(Number.isFinite(pos.getX(i))).toBe(true);
+        expect(Number.isFinite(pos.getY(i))).toBe(true);
+        expect(Number.isFinite(pos.getZ(i))).toBe(true);
+      }
+      geo.dispose();
+    }
   });
 });

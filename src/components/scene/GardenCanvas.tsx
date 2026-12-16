@@ -10,13 +10,75 @@ import { BotanicalFoliage } from './BotanicalFoliage';
 import { ExplorerCharacter } from './ExplorerCharacter';
 import { RunnerEntities } from './RunnerEntities';
 import { InteractiveMarkers } from './InteractiveMarkers';
-import { useGardenStore } from '@/lib/store/useGardenStore';
+import { WeatherAndShoreEffects } from './WeatherAndShoreEffects';
+import { useGardenStore, type TimeOfDay } from '@/lib/store/useGardenStore';
+
+const ATMOSPHERE: Record<
+  TimeOfDay,
+  {
+    sunPosition: [number, number, number];
+    lightPosition: [number, number, number];
+    sunColor: string;
+    sunIntensity: number;
+    hemiSky: string;
+    hemiGround: string;
+    hemiIntensity: number;
+    fogColor: string;
+    fogDensity: number;
+    turbidity: number;
+    rayleigh: number;
+  }
+> = {
+  morning: {
+    sunPosition: [260, 48, 35],
+    lightPosition: [220, 95, 45],
+    sunColor: '#ffe0b5',
+    sunIntensity: 1.95,
+    hemiSky: '#fde7d2',
+    hemiGround: '#244024',
+    hemiIntensity: 0.78,
+    fogColor: '#d9e3da',
+    fogDensity: 0.0018,
+    turbidity: 6.5,
+    rayleigh: 1.7,
+  },
+  noon: {
+    sunPosition: [160, 125, 70],
+    lightPosition: [180, 190, 95],
+    sunColor: '#fff6e3',
+    sunIntensity: 2.4,
+    hemiSky: '#d8f3ff',
+    hemiGround: '#2d4a26',
+    hemiIntensity: 0.75,
+    fogColor: '#c8e6da',
+    fogDensity: 0.0011,
+    turbidity: 4.0,
+    rayleigh: 1.05,
+  },
+  sunset: {
+    sunPosition: [290, 18, -80],
+    lightPosition: [240, 42, -65],
+    sunColor: '#ff8a47',
+    sunIntensity: 1.85,
+    hemiSky: '#fca572',
+    hemiGround: '#1c2920',
+    hemiIntensity: 0.58,
+    fogColor: '#5c4b51',
+    fogDensity: 0.0016,
+    turbidity: 9.5,
+    rayleigh: 2.8,
+  },
+};
 
 export function GardenCanvas() {
   const quality = useGardenStore((s) => s.quality);
+  const timeOfDay = useGardenStore((s) => s.timeOfDay);
+  const weather = useGardenStore((s) => s.weather);
   const collectedSeedIds = useRef<Set<string>>(new Set());
 
   const shadowMapSize = quality === 'ultra' ? 2048 : quality === 'high' ? 1024 : 512;
+  const atm = ATMOSPHERE[timeOfDay];
+  const isRain = weather === 'rain';
 
   return (
     <Canvas
@@ -26,28 +88,31 @@ export function GardenCanvas() {
       gl={{
         antialias: true,
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: 1.05,
+        toneMappingExposure: isRain ? 0.88 : timeOfDay === 'sunset' ? 1.1 : 1.05,
         powerPreference: 'high-performance',
       }}
       className="h-full w-full"
     >
-      {/* Equatorial Sky & Atmospheric Fog */}
+      {/* Dynamic Equatorial Sky & Atmospheric Fog */}
       <Sky
         distance={4500}
-        sunPosition={[160, 110, 80]}
-        inclination={0.48}
-        azimuth={0.22}
-        turbidity={4.2}
-        rayleigh={1.1}
+        sunPosition={atm.sunPosition}
+        turbidity={isRain ? 12 : atm.turbidity}
+        rayleigh={isRain ? 0.6 : atm.rayleigh}
       />
-      <fogExp2 attach="fog" args={['#c8e6da', 0.0011]} />
+      <fogExp2
+        attach="fog"
+        args={[isRain ? '#697b7a' : atm.fogColor, isRain ? atm.fogDensity + 0.0014 : atm.fogDensity]}
+      />
 
-      {/* Warm Equatorial Sunlight + Forest Fill */}
-      <hemisphereLight args={['#d8f3ff', '#2d4a26', 0.72]} />
+      {/* Dynamic Equatorial Sunlight + Forest Fill */}
+      <hemisphereLight
+        args={[isRain ? '#94a3b8' : atm.hemiSky, atm.hemiGround, isRain ? 0.62 : atm.hemiIntensity]}
+      />
       <directionalLight
-        position={[180, 190, 95]}
-        intensity={2.4}
-        color="#fff6e3"
+        position={atm.lightPosition}
+        intensity={isRain ? atm.sunIntensity * 0.45 : atm.sunIntensity}
+        color={isRain ? '#cbd5e1' : atm.sunColor}
         castShadow={quality !== 'balanced'}
         shadow-mapSize-width={shadowMapSize}
         shadow-mapSize-height={shadowMapSize}
@@ -63,6 +128,7 @@ export function GardenCanvas() {
       {/* World Layers */}
       <TerrainAndShore />
       <BotanicalFoliage />
+      <WeatherAndShoreEffects />
       <RunnerEntities collectedSeedIds={collectedSeedIds} />
       <ExplorerCharacter collectedSeedIds={collectedSeedIds} />
       <InteractiveMarkers />
@@ -71,8 +137,8 @@ export function GardenCanvas() {
       {quality !== 'balanced' && (
         <EffectComposer>
           <Bloom
-            intensity={0.35}
-            luminanceThreshold={0.85}
+            intensity={timeOfDay === 'sunset' ? 0.55 : 0.35}
+            luminanceThreshold={0.82}
             luminanceSmoothing={0.25}
           />
           <Vignette eskil={false} offset={0.22} darkness={0.38} />
