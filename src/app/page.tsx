@@ -7,6 +7,7 @@ import { MiniMap } from '@/components/hud/MiniMap';
 import { ZoneSelector } from '@/components/hud/ZoneSelector';
 import { SpecimenDrawer } from '@/components/hud/SpecimenDrawer';
 import { RunnerHUD } from '@/components/hud/RunnerHUD';
+import { LiveGPSController } from '@/components/hud/LiveGPSController';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
 
@@ -137,6 +138,7 @@ export default function HomePage() {
     >
       <GardenCanvas />
       <TopBar />
+      <LiveGPSController />
       <MiniMap />
       <ZoneSelector />
       <SpecimenDrawer />

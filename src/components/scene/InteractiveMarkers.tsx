@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import {
+  ENTRY_GATES,
   gardensGIS,
   poiWorldPositions,
   speciesPOIs,
@@ -73,6 +74,69 @@ export function InteractiveMarkers() {
 
   return (
     <group>
+      {/* Clearly Labeled 3D Architectural Entry Gate Archways */}
+      {ENTRY_GATES.map((gate) => {
+        const gy = sampleElevation(gate.x, gate.z, gardensGIS.elevationGrid);
+        const dist = Math.hypot(gate.x - worldX, gate.z - worldZ);
+        const showGateLabel = dist < 240;
+        return (
+          <group
+            key={gate.id}
+            position={[gate.x, gy, gate.z]}
+            rotation={[0, gate.headingRad, 0]}
+            onClick={(e) => {
+              e.stopPropagation();
+              selectPOI(gate.poiId);
+            }}
+          >
+            {/* Left & Right Stone Gate Pillars */}
+            <mesh position={[-3.2, 2.2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[0.9, 4.4, 0.9]} />
+              <meshStandardMaterial color="#8c7a62" roughness={0.9} />
+            </mesh>
+            <mesh position={[3.2, 2.2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[0.9, 4.4, 0.9]} />
+              <meshStandardMaterial color="#8c7a62" roughness={0.9} />
+            </mesh>
+            {/* Overhead Timber Entry Archway Signboard */}
+            <mesh position={[0, 4.5, 0]} castShadow>
+              <boxGeometry args={[7.8, 0.95, 0.55]} />
+              <meshStandardMaterial color="#14532d" roughness={0.72} />
+            </mesh>
+            <mesh position={[0, 5.18, 0]} castShadow>
+              <boxGeometry args={[8.2, 0.28, 1.1]} />
+              <meshStandardMaterial color="#5c3a21" roughness={0.85} />
+            </mesh>
+            {/* Ticket & Visitor Reception Kiosk */}
+            <mesh position={[-5.1, 1.4, 0.5]} castShadow receiveShadow>
+              <boxGeometry args={[2.4, 2.8, 2.2]} />
+              <meshStandardMaterial color="#d4c3a3" roughness={0.85} />
+            </mesh>
+            <mesh position={[-5.1, 3.3, 0.5]} castShadow>
+              <coneGeometry args={[2.1, 1.3, 4]} />
+              <meshStandardMaterial color="#5c3a21" roughness={0.9} />
+            </mesh>
+            {/* High-Contrast Always-Readable Entry Gate Label */}
+            <Html position={[0, 6.4, 0]} center distanceFactor={55} zIndexRange={[15, 0]}>
+              <button
+                type="button"
+                onClick={() => selectPOI(gate.poiId)}
+                className={`cursor-pointer whitespace-nowrap rounded-xl border-2 border-emerald-300 bg-emerald-900/95 px-3 py-1.5 text-center shadow-2xl backdrop-blur-md transition hover:scale-105 ${
+                  showGateLabel
+                    ? 'pointer-events-auto opacity-100'
+                    : 'pointer-events-none opacity-0'
+                }`}
+              >
+                <div className="text-[11px] font-extrabold tracking-wider text-amber-300">
+                  ★ {gate.shortLabel}
+                </div>
+                <div className="text-[10px] font-medium text-emerald-100">{gate.road}</div>
+              </button>
+            </Html>
+          </group>
+        );
+      })}
+
       {/* Interactive GIS Specimen & Landmark Beacons */}
       {markers.map(({ poi, x, y, z }) => {
         const color = CATEGORY_COLORS[poi.category];

@@ -56,6 +56,10 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const lookPitchOffsetRef = useRef(0);
   const isDraggingLookRef = useRef(false);
   const graceTimerRef = useRef(0);
+  const localEdgeIdRef = useRef('');
+  const localForwardRef = useRef(true);
+  const localProgressRef = useRef(0.08);
+  const lastStoreProgressRef = useRef(0.08);
 
   // Mouse / touch free-look drag in Tour mode
   useEffect(() => {
@@ -182,8 +186,20 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       }
     }
 
+    // Sync local 60fps progress ref when external teleport / route jump / startRunner mutates store
+    if (
+      state.currentEdgeId !== localEdgeIdRef.current ||
+      state.forward !== localForwardRef.current ||
+      Math.abs(state.progress - lastStoreProgressRef.current) > 0.001
+    ) {
+      localEdgeIdRef.current = state.currentEdgeId;
+      localForwardRef.current = state.forward;
+      localProgressRef.current = state.progress;
+      lastStoreProgressRef.current = state.progress;
+    }
+
     // Advance along directed edge (directedProgress goes 0 -> 1)
-    let dirProgress = state.forward ? state.progress : 1 - state.progress;
+    let dirProgress = state.forward ? localProgressRef.current : 1 - localProgressRef.current;
     const stepMeters = speed * delta;
     dirProgress += stepMeters / edgeLength;
 
@@ -262,6 +278,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     }
 
     const storedProgress = activeForward ? dirProgress : 1 - dirProgress;
+    localEdgeIdRef.current = activeEdge.id;
+    localForwardRef.current = activeForward;
+    localProgressRef.current = storedProgress;
     const sample = samplePolylineAtProgress(activePts, dirProgress);
     const [wx, wz] = getLaneWorldXZ(sample, lanePosRef.current);
     const groundY = sampleElevation(wx, wz, gardensGIS.elevationGrid) + 0.12;
@@ -466,10 +485,11 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       camera.updateProjectionMatrix();
     }
 
-    // Throttle store & spatial audio updates (~12 Hz)
+    // Throttle React HUD & spatial audio updates (~5 Hz) while 3D refs stay native 60fps
     hudSyncTimerRef.current += delta;
-    if (hudSyncTimerRef.current >= 0.08) {
+    if (hudSyncTimerRef.current >= 0.2) {
       hudSyncTimerRef.current = 0;
+      lastStoreProgressRef.current = storedProgress;
       const arrivalNodeId = activeForward ? activeEdge.to : activeEdge.from;
       const turns = trailGraph.getTurnOptions(
         arrivalNodeId,
@@ -491,14 +511,6 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         activeEdge.zone,
         distanceToLakeVictoria(wx, wz)
       );
-    } else {
-      // Keep store progress tight on frame transitions
-      useGardenStore.setState({
-        progress: storedProgress,
-        worldX: wx,
-        worldZ: wz,
-        heading: smoothHeadingRef.current,
-      });
     }
   });
 

@@ -3,9 +3,11 @@
 import { useMemo } from 'react';
 import { Maximize2, Minimize2, Navigation } from 'lucide-react';
 import {
+  ENTRY_GATES,
   gardensGIS,
   gardenZones,
   poiWorldPositions,
+  satelliteMeta,
   speciesPOIs,
 } from '@/lib/gis/data';
 import { enuToLatLon } from '@/lib/gis/projection';
@@ -27,6 +29,9 @@ export function MiniMap() {
   const selectedPoiId = useGardenStore((s) => s.selectedPoiId);
   const poiCategoryFilter = useGardenStore((s) => s.poiCategoryFilter);
   const customWaypoints = useGardenStore((s) => s.customWaypoints);
+  const satelliteEnabled = useGardenStore((s) => s.satelliteEnabled);
+  const gpsMode = useGardenStore((s) => s.gpsMode);
+  const gpsAccuracy = useGardenStore((s) => s.gpsAccuracy);
 
   const setFullMapOpen = useGardenStore((s) => s.setFullMapOpen);
   const selectPOI = useGardenStore((s) => s.selectPOI);
@@ -40,14 +45,12 @@ export function MiniMap() {
     const shorePts = shore.map((p) => `${p[0]},${p[1]}`).join(' ');
     const firstZ = shore[0]?.[1] ?? 780;
     const lastZ = shore[shore.length - 1]?.[1] ?? -760;
-    const waterPolyPts = [
-      ...shore,
-      [900, lastZ],
-      [900, firstZ],
-    ]
+    const waterPolyPts = [...shore, [900, lastZ], [900, firstZ]]
       .map((p) => `${p[0]},${p[1]}`)
       .join(' ');
-    return { boundaryPts, shorePts, waterPolyPts };
+    const satWidth = satelliteMeta.maxX - satelliteMeta.minX;
+    const satHeight = satelliteMeta.maxZ - satelliteMeta.minZ;
+    return { boundaryPts, shorePts, waterPolyPts, satWidth, satHeight };
   }, []);
 
   const routePathD = useMemo(() => {
@@ -68,27 +71,41 @@ export function MiniMap() {
 
   const renderMapSVG = (expanded: boolean) => (
     <svg
-      viewBox="-310 -570 920 1160"
+      viewBox="-330 -570 960 1160"
       className="h-full w-full select-none"
       preserveAspectRatio="xMidYMid meet"
     >
-      {/* Lake Victoria Water */}
-      <polygon points={svgShapes.waterPolyPts} fill="#0b4660" opacity="0.9" />
+      {/* Real Esri World Imagery Satellite Basemap */}
+      {satelliteEnabled ? (
+        <image
+          href="/textures/entebbe-satellite.jpg"
+          x={satelliteMeta.minX}
+          y={satelliteMeta.minZ}
+          width={svgShapes.satWidth}
+          height={svgShapes.satHeight}
+          preserveAspectRatio="none"
+          opacity="0.92"
+        />
+      ) : (
+        <polygon points={svgShapes.waterPolyPts} fill="#0b4660" opacity="0.9" />
+      )}
+
+      {/* Lake Victoria Shoreline Highlight */}
       <polyline
         points={svgShapes.shorePts}
         fill="none"
         stroke="#38bdf8"
         strokeWidth={expanded ? 3.5 : 5}
-        opacity="0.85"
+        opacity="0.8"
       />
 
-      {/* Park Boundary */}
+      {/* Park Boundary Outline */}
       <polygon
         points={svgShapes.boundaryPts}
-        fill="#143322"
+        fill={satelliteEnabled ? 'rgba(16, 48, 28, 0.18)' : '#143322'}
         stroke="#4ade80"
-        strokeWidth={expanded ? 3 : 4}
-        strokeOpacity="0.65"
+        strokeWidth={expanded ? 3.5 : 5}
+        strokeOpacity="0.85"
       />
 
       {/* Zone Labels in Expanded GIS View */}
@@ -99,10 +116,13 @@ export function MiniMap() {
             x={z.center[0]}
             y={z.center[1]}
             textAnchor="middle"
-            fill={z.color}
+            fill="#ffffff"
+            stroke="#04130b"
+            strokeWidth="4"
+            paintOrder="stroke"
             fontSize="22"
             fontWeight="700"
-            opacity="0.7"
+            opacity="0.88"
           >
             {z.shortName}
           </text>
@@ -114,11 +134,11 @@ export function MiniMap() {
           key={edge.id}
           points={edge.points.map((p) => `${p[0]},${p[1]}`).join(' ')}
           fill="none"
-          stroke="#d6a57a"
+          stroke={satelliteEnabled ? '#fde68a' : '#d6a57a'}
           strokeWidth={expanded ? 4.5 : 6.5}
           strokeLinecap="round"
           strokeLinejoin="round"
-          opacity="0.78"
+          opacity={satelliteEnabled ? '0.88' : '0.78'}
         />
       ))}
 
@@ -128,15 +148,52 @@ export function MiniMap() {
           d={routePathD}
           fill="none"
           stroke="#38bdf8"
-          strokeWidth={expanded ? 7 : 9}
+          strokeWidth={expanded ? 8 : 10}
           strokeDasharray="14 10"
           strokeLinecap="round"
         />
       )}
 
+      {/* Clearly Labeled Entry Gates (Main North Gate & South Gate) */}
+      {ENTRY_GATES.map((gate) => (
+        <g
+          key={gate.id}
+          transform={`translate(${gate.x}, ${gate.z})`}
+          className="cursor-pointer"
+          onClick={(e) => {
+            e.stopPropagation();
+            selectPOI(gate.poiId);
+            if (expanded) navigateToPOI(gate.poiId, gate.name, false);
+          }}
+        >
+          <rect
+            x={expanded ? -68 : -54}
+            y={expanded ? -34 : -26}
+            width={expanded ? 136 : 108}
+            height={expanded ? 28 : 22}
+            rx="8"
+            fill="#065f46"
+            stroke="#fde047"
+            strokeWidth="3.5"
+          />
+          <text
+            x="0"
+            y={expanded ? -15 : -11}
+            textAnchor="middle"
+            fill="#fef08a"
+            fontSize={expanded ? '15' : '12'}
+            fontWeight="800"
+          >
+            {gate.id === 'gate-north-main' ? '★ MAIN ENTRY' : '★ SOUTH ENTRY'}
+          </text>
+          <circle r={expanded ? 13 : 10} fill="#10b981" stroke="#fef08a" strokeWidth="4" />
+        </g>
+      ))}
+
       {/* Botanical & Wildlife POI Markers */}
       {speciesPOIs
         .filter((poi) => poiCategoryFilter === 'all' || poi.category === poiCategoryFilter)
+        .filter((poi) => poi.id !== 'poi-north-gate' && poi.id !== 'poi-south-gate')
         .map((poi) => {
           const [px, pz] = poiWorldPositions[poi.id];
           const isSelected = selectedPoiId === poi.id;
@@ -152,17 +209,20 @@ export function MiniMap() {
               }}
             >
               <circle
-                r={isSelected ? 19 : expanded ? 14 : 11}
+                r={isSelected ? 19 : expanded ? 13 : 10}
                 fill={CATEGORY_COLORS[poi.category]}
                 stroke="#04130b"
-                strokeWidth="4"
+                strokeWidth="3.5"
               />
               {expanded && (
                 <text
-                  x="18"
+                  x="16"
                   y="6"
                   fill="#ecfdf5"
-                  fontSize="16"
+                  stroke="#04130b"
+                  strokeWidth="3.5"
+                  paintOrder="stroke"
+                  fontSize="15"
                   fontWeight="600"
                 >
                   {poi.title}
@@ -184,21 +244,37 @@ export function MiniMap() {
         </g>
       ))}
 
-      {/* Live Player Position & Heading Cone */}
+      {/* Live Phone GPS Accuracy Ring & Pulsing Blue Dot / Heading Cone */}
+      {gpsMode !== 'off' && (
+        <g transform={`translate(${worldX}, ${worldZ})`}>
+          <circle
+            r={Math.max(18, Math.min(55, gpsAccuracy ?? 16))}
+            fill="rgba(56, 189, 248, 0.25)"
+            stroke="#38bdf8"
+            strokeWidth="3"
+          />
+          <circle r="13" fill="#0284c7" stroke="#ffffff" strokeWidth="4" />
+        </g>
+      )}
       <g transform={`translate(${worldX}, ${worldZ}) rotate(${-headingDeg})`}>
-        <polygon points="0,34 -18,-18 0,-8 18,-18" fill="#facc15" stroke="#052e16" strokeWidth="4" />
+        <polygon
+          points="0,34 -18,-18 0,-8 18,-18"
+          fill={gpsMode !== 'off' ? '#38bdf8' : '#facc15'}
+          stroke="#052e16"
+          strokeWidth="4"
+        />
       </g>
     </svg>
   );
 
   return (
     <>
-      {/* Compact Corner GIS Mini-Map */}
-      <div className="pointer-events-auto fixed right-3 top-20 z-20 flex w-44 flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-emerald-950/80 shadow-2xl backdrop-blur-md sm:right-4 sm:w-52">
+      {/* Compact Corner GIS Satellite Mini-Map */}
+      <div className="pointer-events-auto fixed right-3 top-20 z-20 flex w-44 flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-emerald-950/85 shadow-2xl backdrop-blur-md sm:right-4 sm:w-56">
         <div className="flex items-center justify-between border-b border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-100">
           <span className="flex items-center gap-1">
             <Navigation className="h-3 w-3 text-emerald-300" />
-            GIS Trail Map
+            {satelliteEnabled ? 'Satellite GIS Map' : 'Vector GIS Map'}
           </span>
           <button
             type="button"
@@ -215,23 +291,23 @@ export function MiniMap() {
         >
           {renderMapSVG(false)}
         </div>
-        <div className="flex items-center justify-between bg-black/30 px-2.5 py-1 font-mono text-[10px] text-emerald-200/80">
+        <div className="flex items-center justify-between bg-black/35 px-2.5 py-1 font-mono text-[10px] text-emerald-200/85">
           <span>{ll.lat.toFixed(5)}°N</span>
           <span>{ll.lon.toFixed(5)}°E</span>
         </div>
       </div>
 
-      {/* Expanded Full Park GIS Map Modal */}
+      {/* Expanded Full Park Satellite GIS Map Modal */}
       {isFullMapOpen && (
         <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="flex h-[86vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-emerald-400/30 bg-emerald-950/95 shadow-2xl">
+          <div className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-emerald-400/30 bg-emerald-950/95 shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
               <div>
                 <h2 className="text-base font-semibold text-white">
-                  Entebbe Botanical Gardens — Live GIS & Trail Topology
+                  Entebbe Botanical Gardens — Live Satellite &amp; Entry Gate Navigator
                 </h2>
                 <p className="text-xs text-emerald-200/75">
-                  Click any marker to inspect specimen details and compute an A* trail route.
+                  Tap either Entry Gate or any species pin to calculate a walking trail route.
                 </p>
               </div>
               <button
@@ -244,22 +320,30 @@ export function MiniMap() {
             </div>
             <div className="relative min-h-0 flex-1 overflow-hidden bg-[#071f17] p-3">
               {renderMapSVG(true)}
-              <div className="absolute bottom-4 left-4 flex flex-wrap gap-3 rounded-xl border border-white/15 bg-emerald-950/90 px-3 py-2 text-xs text-emerald-100">
-                <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                  Landmark
+              <div className="absolute bottom-4 left-4 flex flex-wrap gap-3 rounded-xl border border-white/15 bg-emerald-950/92 px-3 py-2 text-xs text-emerald-100">
+                <span className="flex items-center gap-1.5 font-semibold text-amber-200">
+                  <span className="h-2.5 w-2.5 rounded-full border border-amber-300 bg-emerald-500" />
+                  Entry Gates
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-                  Botanical Flora
+                  Flora
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-lime-400" />
+                  Medicinal
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
-                  Wildlife Habitat
+                  Wildlife
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-yellow-300" />
-                  You ({ll.lat.toFixed(5)}°N, {ll.lon.toFixed(5)}°E)
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      gpsMode !== 'off' ? 'bg-sky-400' : 'bg-yellow-300'
+                    }`}
+                  />
+                  {gpsMode !== 'off' ? 'Phone GPS' : 'You'} ({ll.lat.toFixed(5)}°N, {ll.lon.toFixed(5)}°E)
                 </span>
               </div>
             </div>

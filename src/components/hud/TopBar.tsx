@@ -5,7 +5,9 @@ import {
   Compass,
   Eye,
   Footprints,
+  LocateFixed,
   MapPin,
+  Satellite,
   Sparkles,
   Sun,
   Sunrise,
@@ -35,6 +37,8 @@ export function TopBar() {
   const quality = useGardenStore((s) => s.quality);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const weather = useGardenStore((s) => s.weather);
+  const satelliteEnabled = useGardenStore((s) => s.satelliteEnabled);
+  const gpsMode = useGardenStore((s) => s.gpsMode);
   const audioEnabled = useGardenStore((s) => s.audioEnabled);
   const currentZoneId = useGardenStore((s) => s.currentZoneId);
   const isZonePanelOpen = useGardenStore((s) => s.isZonePanelOpen);
@@ -44,6 +48,8 @@ export function TopBar() {
   const setQuality = useGardenStore((s) => s.setQuality);
   const setTimeOfDay = useGardenStore((s) => s.setTimeOfDay);
   const toggleWeather = useGardenStore((s) => s.toggleWeather);
+  const toggleSatellite = useGardenStore((s) => s.toggleSatellite);
+  const setGpsMode = useGardenStore((s) => s.setGpsMode);
   const toggleAudio = useGardenStore((s) => s.toggleAudio);
   const setZonePanelOpen = useGardenStore((s) => s.setZonePanelOpen);
   const startRunner = useGardenStore((s) => s.startRunner);
@@ -121,6 +127,34 @@ export function TopBar() {
             <span>Trail Runner</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setGpsMode(gpsMode === 'off' ? 'live' : 'off')}
+          title="Live Phone GPS On-Site Walking Navigator"
+          className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
+            gpsMode !== 'off'
+              ? 'border-sky-300 bg-sky-500 text-slate-950 font-semibold'
+              : 'border-white/15 bg-emerald-950/75 text-emerald-100 hover:border-sky-400/50'
+          }`}
+        >
+          <LocateFixed className="h-3.5 w-3.5" />
+          <span>{gpsMode !== 'off' ? 'GPS On' : 'Phone GPS'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleSatellite}
+          title="Toggle Real Esri Satellite Imagery Overlay"
+          className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
+            satelliteEnabled
+              ? 'border-emerald-300 bg-emerald-900/90 text-emerald-100'
+              : 'border-white/15 bg-emerald-950/75 text-emerald-100/70 hover:text-white'
+          }`}
+        >
+          <Satellite className="h-3.5 w-3.5 text-emerald-300" />
+          <span className="hidden xl:inline">Satellite</span>
+        </button>
 
         <button
           type="button"

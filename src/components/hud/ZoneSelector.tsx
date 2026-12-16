@@ -10,7 +10,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { gardenZones, speciesPOIs } from '@/lib/gis/data';
+import { ENTRY_GATES, gardenZones, speciesPOIs } from '@/lib/gis/data';
 import {
   buildParkGeoJSON,
   buildRouteGPX,
@@ -193,6 +193,48 @@ export function ZoneSelector() {
               >
                 {chip.label}
               </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Park Entry Gates Quick Access */}
+        <div>
+          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+            Park Entry Gates (Berkeley Rd)
+          </h3>
+          <div className="space-y-2">
+            {ENTRY_GATES.map((gate) => (
+              <div
+                key={gate.id}
+                className="rounded-2xl border border-amber-300/35 bg-emerald-900/40 p-2.5"
+              >
+                <div className="text-xs font-bold text-amber-200">★ {gate.name}</div>
+                <div className="text-[10px] text-emerald-200/80">{gate.road}</div>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigateToPOI(gate.poiId, gate.name, false);
+                      setZonePanelOpen(false);
+                    }}
+                    className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg bg-sky-500/25 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/40"
+                  >
+                    <Navigation className="h-3 w-3" />
+                    Route to Gate
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigateToPOI(gate.poiId, gate.name, true);
+                      setZonePanelOpen(false);
+                    }}
+                    className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg bg-emerald-500/30 py-1 text-[11px] font-medium text-emerald-100 hover:bg-emerald-500/45"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Start Here
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         </div>

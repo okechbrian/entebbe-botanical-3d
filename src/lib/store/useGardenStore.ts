@@ -11,6 +11,14 @@ export type LaneIndex = -1 | 0 | 1;
 export type TimeOfDay = 'morning' | 'noon' | 'sunset';
 export type WeatherMode = 'clear' | 'rain';
 export type PowerUpKind = 'magnet' | 'shield' | 'liana_surge';
+export type GPSMode = 'off' | 'live' | 'simulated';
+export type GPSStatus =
+  | 'idle'
+  | 'locating'
+  | 'on_site'
+  | 'off_site'
+  | 'denied'
+  | 'unsupported';
 
 function findStartEdge(): { edgeId: string; forward: boolean; zone: ZoneId } {
   const gateNode = trailGraph.findNearestNode(-220, -25, 'heritage_gate') ?? gardensGIS.nodes[0];
@@ -41,6 +49,14 @@ interface GardenStore {
   quality: QualityTier;
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
+  satelliteEnabled: boolean;
+  gpsMode: GPSMode;
+  gpsStatus: GPSStatus;
+  gpsLat: number | null;
+  gpsLon: number | null;
+  gpsAccuracy: number | null;
+  gpsDistanceToPark: number | null;
+  gpsMessage: string | null;
   audioEnabled: boolean;
   isPaused: boolean;
   tourSpeed: number;
@@ -99,6 +115,16 @@ interface GardenStore {
   setQuality: (q: QualityTier) => void;
   setTimeOfDay: (tod: TimeOfDay) => void;
   toggleWeather: () => void;
+  toggleSatellite: () => void;
+  setGpsMode: (mode: GPSMode) => void;
+  updateGpsState: (partial: {
+    gpsStatus?: GPSStatus;
+    gpsLat?: number | null;
+    gpsLon?: number | null;
+    gpsAccuracy?: number | null;
+    gpsDistanceToPark?: number | null;
+    gpsMessage?: string | null;
+  }) => void;
   toggleAudio: () => void;
   togglePause: () => void;
   setTourSpeed: (speed: number) => void;
@@ -144,6 +170,14 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   quality: 'high',
   timeOfDay: 'noon',
   weather: 'clear',
+  satelliteEnabled: true,
+  gpsMode: 'off',
+  gpsStatus: 'idle',
+  gpsLat: null,
+  gpsLon: null,
+  gpsAccuracy: null,
+  gpsDistanceToPark: null,
+  gpsMessage: null,
   audioEnabled: true,
   isPaused: false,
   tourSpeed: 4.5,
@@ -217,6 +251,28 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   setQuality: (quality) => set({ quality }),
   setTimeOfDay: (timeOfDay) => set({ timeOfDay }),
   toggleWeather: () => set((s) => ({ weather: s.weather === 'clear' ? 'rain' : 'clear' })),
+  toggleSatellite: () => set((s) => ({ satelliteEnabled: !s.satelliteEnabled })),
+  setGpsMode: (gpsMode) =>
+    set((s) => ({
+      gpsMode,
+      mode: gpsMode !== 'off' ? 'tour' : s.mode,
+      gpsStatus:
+        gpsMode === 'off'
+          ? 'idle'
+          : gpsMode === 'simulated'
+            ? 'on_site'
+            : 'locating',
+      gpsMessage:
+        gpsMode === 'off'
+          ? null
+          : gpsMode === 'simulated'
+            ? 'Simulated On-Site Phone GPS active (Main Entry Gate)'
+            : 'Acquiring phone GPS fix...',
+      gpsAccuracy: gpsMode === 'simulated' ? 4 : s.gpsAccuracy,
+      isPaused: gpsMode === 'live' ? true : false,
+      tourSpeed: gpsMode === 'simulated' ? 3.2 : s.tourSpeed,
+    })),
+  updateGpsState: (partial) => set((s) => ({ ...s, ...partial })),
   toggleAudio: () => set((s) => ({ audioEnabled: !s.audioEnabled })),
   togglePause: () => set((s) => ({ isPaused: !s.isPaused })),
   setTourSpeed: (tourSpeed) => set({ tourSpeed, isPaused: false }),

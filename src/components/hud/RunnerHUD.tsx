@@ -108,7 +108,7 @@ export function RunnerHUD() {
     <>
       {/* Approaching Trail Fork Prompt */}
       {hasFork && (
-        <div className="pointer-events-auto fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-2xl border border-amber-300/35 bg-emerald-950/85 px-4 py-2 text-center shadow-xl backdrop-blur-md">
+        <div className="pointer-events-auto fixed left-1/2 top-32 z-20 -translate-x-1/2 rounded-2xl border border-amber-300/35 bg-emerald-950/85 px-4 py-2 text-center shadow-xl backdrop-blur-md">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
             Trail Junction Ahead — Choose Branch
           </div>
@@ -141,7 +141,7 @@ export function RunnerHUD() {
 
       {/* Active A* Guided Route Banner */}
       {routeLabel && plannedRoute.length > 0 && (
-        <div className="pointer-events-auto fixed left-1/2 top-24 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-sky-400/40 bg-sky-950/85 px-4 py-1.5 text-xs text-sky-100 shadow-xl backdrop-blur-md">
+        <div className="pointer-events-auto fixed left-1/2 top-32 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-sky-400/40 bg-sky-950/85 px-4 py-1.5 text-xs text-sky-100 shadow-xl backdrop-blur-md">
           <Navigation className="h-3.5 w-3.5 animate-pulse text-sky-300" />
           <span className="font-medium">
             {routeLabel} ({plannedRoute.length} trail segments left)

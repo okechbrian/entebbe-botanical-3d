@@ -6,7 +6,12 @@ import {
   ORIGIN_LON,
   sampleElevation,
 } from '@/lib/gis/projection';
-import { gardensGIS, trailGraph } from '@/lib/gis/data';
+import { ENTRY_GATES, gardensGIS, satelliteMeta, trailGraph } from '@/lib/gis/data';
+import {
+  distanceFromEntebbeGardensMeters,
+  getCardinalDirection,
+  snapWorldToNearestTrail,
+} from '@/lib/gis/phoneGps';
 
 describe('Entebbe Botanical Gardens GIS Projection & Trail Graph', () => {
   it('projects origin lat/lon to (0, 0) and inverts accurately', () => {
@@ -40,5 +45,23 @@ describe('Entebbe Botanical Gardens GIS Projection & Trail Graph', () => {
     expect(hInland).toBeGreaterThan(0.3);
     expect(hLakeEdge).toBeGreaterThan(0.3);
     expect(hInland).toBeGreaterThan(hLakeEdge);
+  });
+
+  it('defines both Entry Gates, full satellite coverage, and accurate Phone GPS snapping', () => {
+    expect(ENTRY_GATES).toHaveLength(2);
+    expect(satelliteMeta.minX).toBeLessThan(-280);
+    expect(satelliteMeta.maxX).toBeGreaterThan(560);
+    expect(satelliteMeta.minZ).toBeLessThan(-560);
+    expect(satelliteMeta.maxZ).toBeGreaterThan(560);
+
+    // Main Entry Gate should be within 500m of park center
+    const gate = ENTRY_GATES[0];
+    expect(distanceFromEntebbeGardensMeters(gate.lat, gate.lon)).toBeLessThan(500);
+
+    // Snapping Main Gate onto trail network should land close to a trail edge
+    const snap = snapWorldToNearestTrail(gate.x, gate.z);
+    expect(snap.distanceMeters).toBeLessThan(45);
+    expect(getCardinalDirection(0, 0, 100, 0)).toBe('East');
+    expect(getCardinalDirection(0, 0, 0, -100)).toBe('North');
   });
 });

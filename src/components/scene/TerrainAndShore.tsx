@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { gardensGIS } from '@/lib/gis/data';
+import { useTexture } from '@react-three/drei';
+import { gardensGIS, satelliteMeta } from '@/lib/gis/data';
 import { pointInPolygon2D, sampleElevation } from '@/lib/gis/projection';
 import { getProceduralTextures } from '@/lib/textures/proceduralPBR';
 import { useGardenStore } from '@/lib/store/useGardenStore';
@@ -28,14 +29,26 @@ export function TerrainAndShore() {
   const quality = useGardenStore((s) => s.quality);
   const weather = useGardenStore((s) => s.weather);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
+  const satelliteEnabled = useGardenStore((s) => s.satelliteEnabled);
+
   const textures = useMemo(() => getProceduralTextures(), []);
+  const satelliteTexture = useTexture('/textures/entebbe-satellite.jpg');
   const waterMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
 
-  // 1. Displaced terrain geometry matching real elevation + Lake Victoria shoreline drop-off
+  useEffect(() => {
+    satelliteTexture.colorSpace = THREE.SRGBColorSpace;
+    satelliteTexture.anisotropy = 8;
+    satelliteTexture.needsUpdate = true;
+  }, [satelliteTexture]);
+
+  // 1. Displaced DEM terrain geometry aligned 1:1 with the Esri World Imagery satellite mosaic bounds
   const terrainGeometry = useMemo(() => {
-    const segs = quality === 'balanced' ? 96 : 140;
-    const width = 1280;
-    const depth = 1420;
+    const segs = quality === 'balanced' ? 104 : 156;
+    const width = satelliteMeta.maxX - satelliteMeta.minX;
+    const depth = satelliteMeta.maxZ - satelliteMeta.minZ;
+    const centerX = (satelliteMeta.minX + satelliteMeta.maxX) / 2;
+    const centerZ = (satelliteMeta.minZ + satelliteMeta.maxZ) / 2;
+
     const geo = new THREE.PlaneGeometry(width, depth, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -45,33 +58,32 @@ export function TerrainAndShore() {
     const color = new THREE.Color();
 
     for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i) + 120; // center around park peninsula x=120
-      const z = pos.getZ(i);
+      const x = pos.getX(i) + centerX;
+      const z = pos.getZ(i) + centerZ;
       pos.setX(i, x);
+      pos.setZ(i, z);
 
       const shoreX = shoreXAtZ(z);
       const distEastOfShore = x - shoreX;
       let y = sampleElevation(x, z, gardensGIS.elevationGrid);
 
       if (distEastOfShore > -4) {
-        // Smooth beach & lakebed transition beneath Lake Victoria (y=0)
         const sink = Math.min(4.8, (distEastOfShore + 4) * 0.14);
         y = Math.max(-3.6, y - sink);
       }
 
       pos.setY(i, y);
 
-      // Biome vertex coloring
       if (distEastOfShore > -2.5) {
-        color.set('#b89f74'); // wet sandy shoreline
+        color.set('#b89f74');
       } else if (z < -60 && x > -50 && x < 210) {
-        color.set('#284c27'); // dark humid Tarzan rainforest humus
+        color.set('#284c27');
       } else if (x >= -190 && x <= 20 && z >= -60 && z <= 130) {
-        color.set('#3f6e33'); // medicinal beds
+        color.set('#3f6e33');
       } else if (!pointInPolygon2D(x, z, gardensGIS.parkBoundary)) {
-        color.set('#35532c'); // surrounding Entebbe greenery
+        color.set('#35532c');
       } else {
-        color.set('#4c7d3b'); // sunlit equatorial lawns
+        color.set('#4c7d3b');
       }
 
       colors[i * 3] = color.r;
@@ -84,9 +96,15 @@ export function TerrainAndShore() {
     return geo;
   }, [quality]);
 
+  useEffect(() => {
+    return () => {
+      terrainGeometry.dispose();
+    };
+  }, [terrainGeometry]);
+
   // 2. Trail ribbon geometry for every real OSM path/footway/steps in the park
   const trailMeshes = useMemo(() => {
-    const halfW = 1.95; // 3.9m wide to fit 3 Temple Run lanes smoothly
+    const halfW = 1.95;
     const meshes: {
       id: string;
       geo: THREE.BufferGeometry;
@@ -98,7 +116,6 @@ export function TerrainAndShore() {
       const pts = edge.points;
       if (pts.length < 2) continue;
 
-      // Resample polyline every ~3.5m so ribbon hugs elevation smoothly
       const sampled: [number, number][] = [];
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i];
@@ -178,7 +195,6 @@ export function TerrainAndShore() {
       .slice(0, 12);
   }, []);
 
-  // Animate Lake Victoria wave normals
   useFrame((_, delta) => {
     if (waterMatRef.current?.normalMap) {
       waterMatRef.current.normalMap.offset.x += delta * 0.015;
@@ -188,14 +204,24 @@ export function TerrainAndShore() {
 
   return (
     <group>
-      {/* Displaced Botanical Gardens Peninsula */}
+      {/* Displaced Botanical Gardens Peninsula (Real Satellite Imagery or Procedural Turf) */}
       <mesh geometry={terrainGeometry} receiveShadow>
-        <meshStandardMaterial
-          map={textures.grassMap}
-          vertexColors
-          roughness={0.92}
-          metalness={0.02}
-        />
+        {satelliteEnabled ? (
+          <meshStandardMaterial
+            key="sat-mat"
+            map={satelliteTexture}
+            roughness={weather === 'rain' ? 0.65 : 0.92}
+            metalness={0.02}
+          />
+        ) : (
+          <meshStandardMaterial
+            key="turf-mat"
+            map={textures.grassMap}
+            vertexColors
+            roughness={0.92}
+            metalness={0.02}
+          />
+        )}
       </mesh>
 
       {/* Real OSM Trails (Laterite Murram, Stone Steps, Timber Boardwalks) */}
@@ -207,6 +233,8 @@ export function TerrainAndShore() {
             bumpScale={t.isSteps ? 0.14 : 0.06}
             color={t.isSteps ? '#9c8c78' : t.isBoardwalk ? '#8c6239' : '#c98863'}
             roughness={weather === 'rain' ? 0.52 : t.isBoardwalk ? 0.78 : 0.9}
+            transparent={satelliteEnabled}
+            opacity={satelliteEnabled ? 0.78 : 1}
           />
         </mesh>
       ))}
