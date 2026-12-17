@@ -10,8 +10,8 @@ import {
 } from '@/lib/gis/data';
 import { sampleElevation } from '@/lib/gis/projection';
 import {
+  expDampFactor,
   getLaneWorldXZ,
-  LANE_WIDTH_METERS,
   samplePolylineAtProgress,
 } from '@/lib/gis/splineMath';
 import {
@@ -21,6 +21,9 @@ import {
 } from '@/lib/runner/edgeFeatures';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
+import { computeRangerExpression } from '@/lib/character/rangerExpressions';
+import { RangerAvatarMesh } from './RangerAvatarMesh';
+import { poiWorldPositions } from '@/lib/gis/data';
 
 interface ExplorerCharacterProps {
   collectedSeedIds: React.MutableRefObject<Set<string>>;
@@ -28,6 +31,10 @@ interface ExplorerCharacterProps {
 
 export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) {
   const { camera, gl } = useThree();
+  const pov = useGardenStore((s) => s.pov);
+  const wardrobe = useGardenStore((s) => s.wardrobe);
+  const expression = useGardenStore((s) => s.expression);
+  const shieldActive = useGardenStore((s) => s.shieldRemaining > 0);
 
   const characterRef = useRef<THREE.Group>(null);
   const leftLegRef = useRef<THREE.Group>(null);
@@ -55,6 +62,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const lookYawOffsetRef = useRef(0);
   const lookPitchOffsetRef = useRef(0);
   const isDraggingLookRef = useRef(false);
+  const freeLookHoldRef = useRef(0);
   const graceTimerRef = useRef(0);
   const localEdgeIdRef = useRef('');
   const localForwardRef = useRef(true);
@@ -79,17 +87,21 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
+      freeLookHoldRef.current = 3.0; // Hold manual look angle for 3s after drag so user can inspect canopy/lake
       lookYawOffsetRef.current = Math.max(
-        -1.5,
-        Math.min(1.5, lookYawOffsetRef.current - dx * 0.004)
+        -1.65,
+        Math.min(1.65, lookYawOffsetRef.current - dx * 0.0042)
       );
       lookPitchOffsetRef.current = Math.max(
-        -0.45,
-        Math.min(0.55, lookPitchOffsetRef.current - dy * 0.003)
+        -0.48,
+        Math.min(0.6, lookPitchOffsetRef.current - dy * 0.0032)
       );
     };
     const onUp = () => {
-      isDraggingLookRef.current = false;
+      if (isDraggingLookRef.current) {
+        isDraggingLookRef.current = false;
+        freeLookHoldRef.current = 3.0;
+      }
     };
 
     dom.addEventListener('pointerdown', onDown);
@@ -127,10 +139,20 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       state.tickPowerUps(delta);
     }
 
-    // Gently decay free-look offset when moving in runner mode or released
-    if (state.mode === 'runner' || (!isDraggingLookRef.current && state.tourSpeed > 0.5)) {
-      lookYawOffsetRef.current *= Math.pow(0.25, delta);
-      lookPitchOffsetRef.current *= Math.pow(0.25, delta);
+    // Respect 3-second free-look hold after dragging before smoothly re-centering camera
+    if (state.mode === 'runner') {
+      freeLookHoldRef.current = 0;
+      const recenter = expDampFactor(4.5, delta);
+      lookYawOffsetRef.current *= 1 - recenter;
+      lookPitchOffsetRef.current *= 1 - recenter;
+    } else if (!isDraggingLookRef.current) {
+      if (freeLookHoldRef.current > 0) {
+        freeLookHoldRef.current = Math.max(0, freeLookHoldRef.current - delta);
+      } else if (state.tourSpeed > 0.5) {
+        const recenter = expDampFactor(1.6, delta);
+        lookYawOffsetRef.current *= 1 - recenter;
+        lookPitchOffsetRef.current *= 1 - recenter;
+      }
     }
 
     const edge = trailGraph.edgesById.get(state.currentEdgeId);
@@ -168,9 +190,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       slideTimerRef.current = Math.max(0, slideTimerRef.current - delta);
     }
 
-    // Smooth lateral lane interpolation
+    // Frame-rate independent smooth lateral lane interpolation
     const targetLane = state.mode === 'runner' ? state.lane : 0;
-    lanePosRef.current += (targetLane - lanePosRef.current) * Math.min(1, delta * 14);
+    lanePosRef.current += (targetLane - lanePosRef.current) * expDampFactor(14, delta);
 
     // Compute active speed (boosted during Tarzan Liana Surge)
     let speed = 0;
@@ -287,15 +309,19 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const surgeLift = state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
     const wy = groundY + jumpHeightRef.current + surgeLift;
 
-    // Smooth heading wrap
+    // Curve look-ahead sample (~6m ahead along Catmull-Rom curve) for anticipating corners
+    const lookAheadProgress = Math.min(1, dirProgress + 6 / Math.max(8, activeEdge.length));
+    const aheadSample = samplePolylineAtProgress(activePts, lookAheadProgress);
+
+    // Frame-rate independent smooth heading wrap blending instant + curve look-ahead tangent
     let dh = sample.heading - smoothHeadingRef.current;
     while (dh > Math.PI) dh -= Math.PI * 2;
     while (dh < -Math.PI) dh += Math.PI * 2;
-    smoothHeadingRef.current += dh * Math.min(1, delta * 9);
+    smoothHeadingRef.current += dh * expDampFactor(8.5, delta);
 
-    // Animate 3rd-person Explorer Rig
+    // Animate 3rd-person / Selfie Explorer Rig
     if (characterRef.current) {
-      characterRef.current.visible = state.pov === 'third';
+      characterRef.current.visible = state.pov !== 'first';
       characterRef.current.position.set(wx, wy, wz);
       characterRef.current.rotation.set(0, smoothHeadingRef.current, 0);
 
@@ -443,10 +469,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       }
     }
 
-    // Update Camera (3rd-person Temple Run Chase Cam vs 1st-person Sightseeing POV)
+    // Update Camera with frame-rate independent exponential damping & curve look-ahead
     const totalYaw = smoothHeadingRef.current + lookYawOffsetRef.current;
     const fx = Math.sin(totalYaw);
     const fz = Math.cos(totalYaw);
+    const camPosAlpha = expDampFactor(state.pov === 'first' ? 14 : 7.5, delta);
+    const camLookAlpha = expDampFactor(state.pov === 'first' ? 14 : 9.5, delta);
 
     if (state.pov === 'first') {
       const eyeY = groundY + jumpHeightRef.current + (slideTimerRef.current > 0 ? 0.85 : 1.62);
@@ -456,24 +484,44 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         eyeY + lookPitchOffsetRef.current * 8,
         wz + fz * 14
       );
-      camPosRef.current.lerp(targetCam, Math.min(1, delta * 14));
-      camLookRef.current.lerp(targetLook, Math.min(1, delta * 14));
+      camPosRef.current.lerp(targetCam, camPosAlpha);
+      camLookRef.current.lerp(targetLook, camLookAlpha);
+    } else if (state.pov === 'selfie') {
+      // Cinematic 3/4 Front Selfie / Character Inspection Camera
+      const orbitYaw = smoothHeadingRef.current + 0.34 + lookYawOffsetRef.current;
+      const sx = Math.sin(orbitYaw);
+      const sz = Math.cos(orbitYaw);
+      const targetCam = new THREE.Vector3(
+        wx + sx * 2.15,
+        wy + 1.72 + lookPitchOffsetRef.current * 1.1,
+        wz + sz * 2.15
+      );
+      const targetLook = new THREE.Vector3(wx, wy + 1.56, wz);
+      camPosRef.current.lerp(targetCam, expDampFactor(10, delta));
+      camLookRef.current.lerp(targetLook, expDampFactor(12, delta));
     } else {
       const chaseBack = state.mode === 'runner' ? 5.1 : 5.8;
       const chaseUp = state.mode === 'runner' ? 2.9 : 3.2;
-      const bob = speed > 0.5 && jumpHeightRef.current < 0.05 ? Math.abs(Math.sin(stridePhaseRef.current)) * 0.08 : 0;
+      const bob =
+        speed > 0.5 && jumpHeightRef.current < 0.05
+          ? Math.abs(Math.sin(stridePhaseRef.current)) * 0.075
+          : 0;
       const targetCam = new THREE.Vector3(
         wx - fx * chaseBack,
         groundY + chaseUp + jumpHeightRef.current * 0.45 + bob,
         wz - fz * chaseBack
       );
+      // Blend manual look yaw with curve look-ahead point for buttery turns
+      const hasManualLook = Math.abs(lookYawOffsetRef.current) > 0.04;
+      const lookTargetX = hasManualLook ? wx + fx * 9.5 : aheadSample.x + fx * 4.2;
+      const lookTargetZ = hasManualLook ? wz + fz * 9.5 : aheadSample.z + fz * 4.2;
       const targetLook = new THREE.Vector3(
-        wx + fx * 8.5,
+        lookTargetX,
         groundY + 1.35 + lookPitchOffsetRef.current * 6,
-        wz + fz * 8.5
+        lookTargetZ
       );
-      camPosRef.current.lerp(targetCam, Math.min(1, delta * 9));
-      camLookRef.current.lerp(targetLook, Math.min(1, delta * 11));
+      camPosRef.current.lerp(targetCam, camPosAlpha);
+      camLookRef.current.lerp(targetLook, camLookAlpha);
     }
 
     camera.position.copy(camPosRef.current);
@@ -481,7 +529,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
     if (camera instanceof THREE.PerspectiveCamera) {
       const targetFov = state.mode === 'runner' ? 62 + Math.max(0, speed - 9.5) * 1.1 : 56;
-      camera.fov += (targetFov - camera.fov) * Math.min(1, delta * 6);
+      camera.fov += (targetFov - camera.fov) * expDampFactor(6, delta);
       camera.updateProjectionMatrix();
     }
 
@@ -490,6 +538,23 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     if (hudSyncTimerRef.current >= 0.2) {
       hudSyncTimerRef.current = 0;
       lastStoreProgressRef.current = storedProgress;
+      const colobus = poiWorldPositions['poi-colobus-troop'] ?? [55, -110];
+      const kingfisher = poiWorldPositions['poi-pied-kingfisher'] ?? [265, 100];
+      const nearWildlife =
+        Math.hypot(wx - colobus[0], wz - colobus[1]) < 32 ||
+        Math.hypot(wx - kingfisher[0], wz - kingfisher[1]) < 32;
+      const nextExpr = computeRangerExpression({
+        mode: state.mode,
+        runnerState: state.runnerState,
+        jumpHeight: jumpHeightRef.current,
+        surgeRemaining: state.surgeRemaining,
+        selectedPoiId: state.selectedPoiId,
+        nearWildlife,
+      });
+      if (nextExpr !== state.expression) {
+        state.setExpression(nextExpr);
+      }
+
       const arrivalNodeId = activeForward ? activeEdge.to : activeEdge.from;
       const turns = trailGraph.getTurnOptions(
         arrivalNodeId,
@@ -516,131 +581,20 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
   return (
     <group ref={characterRef} position={[-220, 2.5, -25]}>
-      {/* Canopy Shield Translucent Aura */}
-      <mesh ref={shieldAuraRef} position={[0, 1.05, 0]} visible={false}>
-        <icosahedronGeometry args={[1.05, 2]} />
-        <meshStandardMaterial
-          color="#34d399"
-          emissive="#10b981"
-          emissiveIntensity={0.6}
-          transparent
-          opacity={0.28}
-          wireframe
-        />
-      </mesh>
-
-      <group ref={torsoRef} position={[0, 1.05, 0]}>
-        {/* Sculpted Safari Ranger Torso */}
-        <mesh position={[0, 0.24, 0]} castShadow>
-          <capsuleGeometry args={[0.2, 0.34, 8, 14]} />
-          <meshStandardMaterial color="#bfa06a" roughness={0.82} />
-        </mesh>
-        {/* Utility Belt */}
-        <mesh position={[0, 0.02, 0]} castShadow>
-          <cylinderGeometry args={[0.21, 0.21, 0.08, 12]} />
-          <meshStandardMaterial color="#4a321d" roughness={0.88} />
-        </mesh>
-        {/* Field Backpack & Rolled Rain Poncho */}
-        <mesh position={[0, 0.27, -0.22]} castShadow>
-          <capsuleGeometry args={[0.14, 0.24, 6, 10]} />
-          <meshStandardMaterial color="#2f5233" roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 0.48, -0.22]} rotation={[0, 0, Math.PI / 2]} castShadow>
-          <cylinderGeometry args={[0.065, 0.065, 0.34, 10]} />
-          <meshStandardMaterial color="#a88b5a" roughness={0.9} />
-        </mesh>
-        {/* Field Binoculars on Chest */}
-        <mesh position={[-0.05, 0.34, 0.2]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.035, 0.04, 0.1, 8]} />
-          <meshStandardMaterial color="#1f2937" roughness={0.5} metalness={0.35} />
-        </mesh>
-        <mesh position={[0.05, 0.34, 0.2]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.035, 0.04, 0.1, 8]} />
-          <meshStandardMaterial color="#1f2937" roughness={0.5} metalness={0.35} />
-        </mesh>
-        {/* Neck & Sculpted Head */}
-        <mesh position={[0, 0.56, 0]} castShadow>
-          <cylinderGeometry args={[0.075, 0.09, 0.12, 10]} />
-          <meshStandardMaterial color="#5c3a24" roughness={0.75} />
-        </mesh>
-        <mesh position={[0, 0.72, 0]} castShadow>
-          <sphereGeometry args={[0.18, 14, 14]} />
-          <meshStandardMaterial color="#5c3a24" roughness={0.74} />
-        </mesh>
-        {/* Contoured Explorer Hat with Dark Band */}
-        <mesh position={[0, 0.86, 0]} castShadow>
-          <cylinderGeometry args={[0.35, 0.38, 0.04, 16]} />
-          <meshStandardMaterial color="#96784e" roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 0.89, 0]} castShadow>
-          <cylinderGeometry args={[0.195, 0.2, 0.05, 14]} />
-          <meshStandardMaterial color="#3b2818" roughness={0.9} />
-        </mesh>
-        <mesh position={[0, 0.96, 0]} castShadow>
-          <cylinderGeometry args={[0.16, 0.19, 0.12, 14]} />
-          <meshStandardMaterial color="#96784e" roughness={0.88} />
-        </mesh>
-
-        {/* Articulated Left Arm */}
-        <group ref={leftArmRef} position={[-0.27, 0.44, 0]}>
-          <mesh position={[0, -0.14, 0]} castShadow>
-            <capsuleGeometry args={[0.065, 0.18, 6, 10]} />
-            <meshStandardMaterial color="#bfa06a" roughness={0.85} />
-          </mesh>
-          <mesh position={[0, -0.36, 0.04]} rotation={[0.32, 0, 0]} castShadow>
-            <capsuleGeometry args={[0.055, 0.2, 6, 10]} />
-            <meshStandardMaterial color="#5c3a24" roughness={0.78} />
-          </mesh>
-        </group>
-
-        {/* Articulated Right Arm */}
-        <group ref={rightArmRef} position={[0.27, 0.44, 0]}>
-          <mesh position={[0, -0.14, 0]} castShadow>
-            <capsuleGeometry args={[0.065, 0.18, 6, 10]} />
-            <meshStandardMaterial color="#bfa06a" roughness={0.85} />
-          </mesh>
-          <mesh position={[0, -0.36, 0.04]} rotation={[0.32, 0, 0]} castShadow>
-            <capsuleGeometry args={[0.055, 0.2, 6, 10]} />
-            <meshStandardMaterial color="#5c3a24" roughness={0.78} />
-          </mesh>
-        </group>
-      </group>
-
-      {/* Articulated Left Leg (Thigh + Knee + Calf + Hiking Boot) */}
-      <group ref={leftLegRef} position={[-0.12, 0.88, 0]}>
-        <mesh position={[0, -0.2, 0]} castShadow>
-          <capsuleGeometry args={[0.085, 0.26, 6, 10]} />
-          <meshStandardMaterial color="#3c4f35" roughness={0.88} />
-        </mesh>
-        <group ref={leftKneeRef} position={[0, -0.4, 0]}>
-          <mesh position={[0, -0.18, 0]} castShadow>
-            <capsuleGeometry args={[0.072, 0.24, 6, 10]} />
-            <meshStandardMaterial color="#3c4f35" roughness={0.88} />
-          </mesh>
-          <mesh position={[0, -0.38, 0.05]} castShadow>
-            <boxGeometry args={[0.14, 0.11, 0.24]} />
-            <meshStandardMaterial color="#422c1b" roughness={0.92} />
-          </mesh>
-        </group>
-      </group>
-
-      {/* Articulated Right Leg (Thigh + Knee + Calf + Hiking Boot) */}
-      <group ref={rightLegRef} position={[0.12, 0.88, 0]}>
-        <mesh position={[0, -0.2, 0]} castShadow>
-          <capsuleGeometry args={[0.085, 0.26, 6, 10]} />
-          <meshStandardMaterial color="#3c4f35" roughness={0.88} />
-        </mesh>
-        <group ref={rightKneeRef} position={[0, -0.4, 0]}>
-          <mesh position={[0, -0.18, 0]} castShadow>
-            <capsuleGeometry args={[0.072, 0.24, 6, 10]} />
-            <meshStandardMaterial color="#3c4f35" roughness={0.88} />
-          </mesh>
-          <mesh position={[0, -0.38, 0.05]} castShadow>
-            <boxGeometry args={[0.14, 0.11, 0.24]} />
-            <meshStandardMaterial color="#422c1b" roughness={0.92} />
-          </mesh>
-        </group>
-      </group>
+      <RangerAvatarMesh
+        visible={pov !== 'first'}
+        wardrobe={wardrobe}
+        expression={expression}
+        shieldActive={shieldActive}
+        torsoRef={torsoRef}
+        leftLegRef={leftLegRef}
+        rightLegRef={rightLegRef}
+        leftKneeRef={leftKneeRef}
+        rightKneeRef={rightKneeRef}
+        leftArmRef={leftArmRef}
+        rightArmRef={rightArmRef}
+        shieldAuraRef={shieldAuraRef}
+      />
     </group>
   );
 }

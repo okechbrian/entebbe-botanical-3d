@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useFrame } from '@react-three/fiber';
 import { useTexture } from '@react-three/drei';
 import { gardensGIS, satelliteMeta } from '@/lib/gis/data';
@@ -102,15 +103,12 @@ export function TerrainAndShore() {
     };
   }, [terrainGeometry]);
 
-  // 2. Trail ribbon geometry for every real OSM path/footway/steps in the park
-  const trailMeshes = useMemo(() => {
+  // 2. Material-batched trail geometry: merges 61 OSM trail segments into 3 draw calls (murram, stone steps, boardwalk)
+  const batchedTrails = useMemo(() => {
     const halfW = 1.95;
-    const meshes: {
-      id: string;
-      geo: THREE.BufferGeometry;
-      isSteps: boolean;
-      isBoardwalk: boolean;
-    }[] = [];
+    const murramParts: THREE.BufferGeometry[] = [];
+    const stepsParts: THREE.BufferGeometry[] = [];
+    const boardwalkParts: THREE.BufferGeometry[] = [];
 
     for (const edge of gardensGIS.edges) {
       const pts = edge.points;
@@ -168,16 +166,35 @@ export function TerrainAndShore() {
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
       geo.setIndex(indices);
       geo.computeVertexNormals();
+      const nonIndexed = geo.toNonIndexed();
+      geo.dispose();
 
-      meshes.push({
-        id: edge.id,
-        geo,
-        isSteps: edge.highway === 'steps',
-        isBoardwalk: edge.zone === 'lakeshore' && edge.highway === 'footway',
-      });
+      if (edge.highway === 'steps') stepsParts.push(nonIndexed);
+      else if (edge.zone === 'lakeshore' && edge.highway === 'footway') boardwalkParts.push(nonIndexed);
+      else murramParts.push(nonIndexed);
     }
-    return meshes;
+
+    const mergeGroup = (list: THREE.BufferGeometry[]) => {
+      if (list.length === 0) return null;
+      const merged = mergeGeometries(list, false);
+      list.forEach((g) => g.dispose());
+      return merged;
+    };
+
+    return {
+      murram: mergeGroup(murramParts),
+      steps: mergeGroup(stepsParts),
+      boardwalk: mergeGroup(boardwalkParts),
+    };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      batchedTrails.murram?.dispose();
+      batchedTrails.steps?.dispose();
+      batchedTrails.boardwalk?.dispose();
+    };
+  }, [batchedTrails]);
 
   // 3. Real OSM Park Pavilions / Lakeside Cafes
   const buildingBlocks = useMemo(() => {
@@ -224,20 +241,46 @@ export function TerrainAndShore() {
         )}
       </mesh>
 
-      {/* Real OSM Trails (Laterite Murram, Stone Steps, Timber Boardwalks) */}
-      {trailMeshes.map((t) => (
-        <mesh key={t.id} geometry={t.geo} receiveShadow>
+      {/* Batched OSM Trails (3 Draw Calls: Laterite Murram, Stone Steps, Timber Boardwalks) */}
+      {batchedTrails.murram && (
+        <mesh geometry={batchedTrails.murram} receiveShadow>
           <meshStandardMaterial
             map={textures.murramMap}
             bumpMap={textures.murramBump}
-            bumpScale={t.isSteps ? 0.14 : 0.06}
-            color={t.isSteps ? '#9c8c78' : t.isBoardwalk ? '#8c6239' : '#c98863'}
-            roughness={weather === 'rain' ? 0.52 : t.isBoardwalk ? 0.78 : 0.9}
+            bumpScale={0.06}
+            color="#c98863"
+            roughness={weather === 'rain' ? 0.52 : 0.9}
             transparent={satelliteEnabled}
             opacity={satelliteEnabled ? 0.78 : 1}
           />
         </mesh>
-      ))}
+      )}
+      {batchedTrails.steps && (
+        <mesh geometry={batchedTrails.steps} receiveShadow>
+          <meshStandardMaterial
+            map={textures.murramMap}
+            bumpMap={textures.murramBump}
+            bumpScale={0.14}
+            color="#9c8c78"
+            roughness={weather === 'rain' ? 0.52 : 0.9}
+            transparent={satelliteEnabled}
+            opacity={satelliteEnabled ? 0.85 : 1}
+          />
+        </mesh>
+      )}
+      {batchedTrails.boardwalk && (
+        <mesh geometry={batchedTrails.boardwalk} receiveShadow>
+          <meshStandardMaterial
+            map={textures.murramMap}
+            bumpMap={textures.murramBump}
+            bumpScale={0.08}
+            color="#8c6239"
+            roughness={weather === 'rain' ? 0.52 : 0.78}
+            transparent={satelliteEnabled}
+            opacity={satelliteEnabled ? 0.86 : 1}
+          />
+        </mesh>
+      )}
 
       {/* Lake Victoria Water Surface */}
       <mesh position={[850, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>

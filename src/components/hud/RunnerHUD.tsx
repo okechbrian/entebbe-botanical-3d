@@ -11,14 +11,12 @@ import {
   Footprints,
   Gauge,
   Magnet,
-  Navigation,
   Pause,
   Play,
   RotateCcw,
   Send,
   Shield,
   Trophy,
-  X,
 } from 'lucide-react';
 import { getZoneById } from '@/lib/gis/data';
 import { useGardenStore } from '@/lib/store/useGardenStore';
@@ -28,7 +26,6 @@ export function RunnerHUD() {
   const mode = useGardenStore((s) => s.mode);
   const isPaused = useGardenStore((s) => s.isPaused);
   const tourSpeed = useGardenStore((s) => s.tourSpeed);
-  const routeLabel = useGardenStore((s) => s.routeLabel);
   const plannedRoute = useGardenStore((s) => s.plannedRoute);
   const currentZoneId = useGardenStore((s) => s.currentZoneId);
 
@@ -51,7 +48,6 @@ export function RunnerHUD() {
 
   const togglePause = useGardenStore((s) => s.togglePause);
   const setTourSpeed = useGardenStore((s) => s.setTourSpeed);
-  const clearRoute = useGardenStore((s) => s.clearRoute);
   const queueTurn = useGardenStore((s) => s.queueTurn);
   const shiftLane = useGardenStore((s) => s.shiftLane);
   const triggerJump = useGardenStore((s) => s.triggerJump);
@@ -108,7 +104,7 @@ export function RunnerHUD() {
     <>
       {/* Approaching Trail Fork Prompt */}
       {hasFork && (
-        <div className="pointer-events-auto fixed left-1/2 top-32 z-20 -translate-x-1/2 rounded-2xl border border-amber-300/35 bg-emerald-950/85 px-4 py-2 text-center shadow-xl backdrop-blur-md">
+        <div className="pointer-events-auto fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-2xl border border-amber-300/35 bg-emerald-950/85 px-4 py-2 text-center shadow-xl backdrop-blur-md">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
             Trail Junction Ahead — Choose Branch
           </div>
@@ -136,24 +132,6 @@ export function RunnerHUD() {
               );
             })}
           </div>
-        </div>
-      )}
-
-      {/* Active A* Guided Route Banner */}
-      {routeLabel && plannedRoute.length > 0 && (
-        <div className="pointer-events-auto fixed left-1/2 top-32 z-20 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-sky-400/40 bg-sky-950/85 px-4 py-1.5 text-xs text-sky-100 shadow-xl backdrop-blur-md">
-          <Navigation className="h-3.5 w-3.5 animate-pulse text-sky-300" />
-          <span className="font-medium">
-            {routeLabel} ({plannedRoute.length} trail segments left)
-          </span>
-          <button
-            type="button"
-            onClick={clearRoute}
-            className="cursor-pointer rounded-full p-0.5 text-sky-200 hover:bg-white/15"
-            title="Cancel Auto-Navigation"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
         </div>
       )}
 

@@ -11,6 +11,7 @@ import { ExplorerCharacter } from './ExplorerCharacter';
 import { RunnerEntities } from './RunnerEntities';
 import { InteractiveMarkers } from './InteractiveMarkers';
 import { WeatherAndShoreEffects } from './WeatherAndShoreEffects';
+import { RouteGuidanceRibbon } from './RouteGuidanceRibbon';
 import { useGardenStore, type TimeOfDay } from '@/lib/store/useGardenStore';
 
 const ATMOSPHERE: Record<
@@ -87,6 +88,7 @@ export function GardenCanvas() {
       camera={{ fov: 56, near: 0.25, far: 1800, position: [-226, 6, -28] }}
       gl={{
         antialias: true,
+        preserveDrawingBuffer: true,
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: isRain ? 0.88 : timeOfDay === 'sunset' ? 1.1 : 1.05,
         powerPreference: 'high-performance',
@@ -127,6 +129,7 @@ export function GardenCanvas() {
 
       {/* World Layers */}
       <TerrainAndShore />
+      <RouteGuidanceRibbon />
       <BotanicalFoliage />
       <WeatherAndShoreEffects />
       <RunnerEntities collectedSeedIds={collectedSeedIds} />

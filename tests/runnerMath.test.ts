@@ -155,11 +155,18 @@ describe('Temple Run 3-Lane Spline & Obstacle Collision Math', () => {
       expect(Number.isFinite(geo.boundingSphere?.radius)).toBe(true);
       expect(geo.boundingSphere!.radius).toBeGreaterThan(0);
       const pos = geo.attributes.position;
+      let allFinite = true;
       for (let i = 0; i < pos.count; i++) {
-        expect(Number.isFinite(pos.getX(i))).toBe(true);
-        expect(Number.isFinite(pos.getY(i))).toBe(true);
-        expect(Number.isFinite(pos.getZ(i))).toBe(true);
+        if (
+          !Number.isFinite(pos.getX(i)) ||
+          !Number.isFinite(pos.getY(i)) ||
+          !Number.isFinite(pos.getZ(i))
+        ) {
+          allFinite = false;
+          break;
+        }
       }
+      expect(allFinite).toBe(true);
       geo.dispose();
     }
   });

@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
-import { Maximize2, Minimize2, Navigation } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { LocateFixed, Maximize2, Minimize2, Minus, Navigation, Plus } from 'lucide-react';
 import {
   ENTRY_GATES,
   gardensGIS,
@@ -37,6 +37,19 @@ export function MiniMap() {
   const selectPOI = useGardenStore((s) => s.selectPOI);
   const navigateToPOI = useGardenStore((s) => s.navigateToPOI);
 
+  // Interactive pan & zoom state for the expanded Full Satellite Park Map
+  const [mapZoom, setMapZoom] = useState(1);
+  const [mapCenter, setMapCenter] = useState<[number, number]>([150, 10]);
+  const panDragRef = useRef<{ x: number; y: number; cx: number; cz: number } | null>(null);
+
+  const zoomViewBox = useMemo(() => {
+    const baseW = 960;
+    const baseH = 1160;
+    const w = baseW / mapZoom;
+    const h = baseH / mapZoom;
+    return `${mapCenter[0] - w / 2} ${mapCenter[1] - h / 2} ${w} ${h}`;
+  }, [mapZoom, mapCenter]);
+
   const ll = enuToLatLon(worldX, worldZ);
 
   const svgShapes = useMemo(() => {
@@ -71,9 +84,48 @@ export function MiniMap() {
 
   const renderMapSVG = (expanded: boolean) => (
     <svg
-      viewBox="-330 -570 960 1160"
-      className="h-full w-full select-none"
+      viewBox={expanded ? zoomViewBox : '-330 -570 960 1160'}
+      className={`h-full w-full select-none ${expanded ? 'cursor-grab active:cursor-grabbing' : ''}`}
       preserveAspectRatio="xMidYMid meet"
+      onWheel={
+        expanded
+          ? (e) => {
+              e.preventDefault();
+              setMapZoom((z) =>
+                Math.max(1, Math.min(4.5, Number((z * (e.deltaY < 0 ? 1.2 : 0.84)).toFixed(2))))
+              );
+            }
+          : undefined
+      }
+      onPointerDown={
+        expanded
+          ? (e) => {
+              panDragRef.current = {
+                x: e.clientX,
+                y: e.clientY,
+                cx: mapCenter[0],
+                cz: mapCenter[1],
+              };
+            }
+          : undefined
+      }
+      onPointerMove={
+        expanded
+          ? (e) => {
+              if (!panDragRef.current) return;
+              const scale = 1.4 / mapZoom;
+              const dx = (e.clientX - panDragRef.current.x) * scale;
+              const dy = (e.clientY - panDragRef.current.y) * scale;
+              setMapCenter([
+                Math.max(-320, Math.min(620, panDragRef.current.cx - dx)),
+                Math.max(-540, Math.min(540, panDragRef.current.cz - dy)),
+              ]);
+            }
+          : undefined
+      }
+      onPointerUp={() => {
+        panDragRef.current = null;
+      }}
     >
       {/* Real Esri World Imagery Satellite Basemap */}
       {satelliteEnabled ? (
@@ -269,11 +321,11 @@ export function MiniMap() {
 
   return (
     <>
-      {/* Compact Corner GIS Satellite Mini-Map */}
-      <div className="pointer-events-auto fixed right-3 top-20 z-20 flex w-44 flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-emerald-950/85 shadow-2xl backdrop-blur-md sm:right-4 sm:w-56">
-        <div className="flex items-center justify-between border-b border-white/10 px-2.5 py-1.5 text-[11px] font-medium text-emerald-100">
-          <span className="flex items-center gap-1">
-            <Navigation className="h-3 w-3 text-emerald-300" />
+      {/* Compact Corner GIS Satellite Mini-Map (bottom-right on phones so top nav pill never overlaps; top-right on desktop) */}
+      <div className="pointer-events-auto fixed bottom-28 right-3 z-20 flex w-36 flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-emerald-950/85 shadow-2xl backdrop-blur-md sm:bottom-auto sm:right-4 sm:top-20 sm:w-56">
+        <div className="flex items-center justify-between border-b border-white/10 px-2 py-1 text-[10px] font-medium text-emerald-100 sm:px-2.5 sm:py-1.5 sm:text-[11px]">
+          <span className="flex items-center gap-1 truncate">
+            <Navigation className="h-3 w-3 shrink-0 text-emerald-300" />
             {satelliteEnabled ? 'Satellite GIS Map' : 'Vector GIS Map'}
           </span>
           <button
@@ -287,7 +339,7 @@ export function MiniMap() {
         </div>
         <div
           onClick={() => setFullMapOpen(true)}
-          className="h-44 w-full cursor-pointer bg-[#071f17] p-1"
+          className="h-32 w-full cursor-pointer bg-[#071f17] p-1 sm:h-44"
         >
           {renderMapSVG(false)}
         </div>
@@ -320,6 +372,36 @@ export function MiniMap() {
             </div>
             <div className="relative min-h-0 flex-1 overflow-hidden bg-[#071f17] p-3">
               {renderMapSVG(true)}
+              {/* Map Zoom & Recenter Controls */}
+              <div className="absolute right-4 top-4 flex flex-col gap-1.5 rounded-2xl border border-white/15 bg-emerald-950/90 p-1.5 shadow-xl backdrop-blur-md">
+                <button
+                  type="button"
+                  onClick={() => setMapZoom((z) => Math.min(4.5, Number((z * 1.35).toFixed(2))))}
+                  className="cursor-pointer rounded-xl bg-white/10 p-2 text-white hover:bg-white/20"
+                  title="Zoom In"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapZoom((z) => Math.max(1, Number((z / 1.35).toFixed(2))))}
+                  className="cursor-pointer rounded-xl bg-white/10 p-2 text-white hover:bg-white/20"
+                  title="Zoom Out"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMapZoom(2.2);
+                    setMapCenter([worldX, worldZ]);
+                  }}
+                  className="cursor-pointer rounded-xl bg-sky-500/25 p-2 text-sky-200 hover:bg-sky-500/40"
+                  title="Center on My Position"
+                >
+                  <LocateFixed className="h-4 w-4" />
+                </button>
+              </div>
               <div className="absolute bottom-4 left-4 flex flex-wrap gap-3 rounded-xl border border-white/15 bg-emerald-950/92 px-3 py-2 text-xs text-emerald-100">
                 <span className="flex items-center gap-1.5 font-semibold text-amber-200">
                   <span className="h-2.5 w-2.5 rounded-full border border-amber-300 bg-emerald-500" />

@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import type { CustomFieldWaypoint, POICategory, ZoneId } from '../gis/types';
+import type { RangerExpression, WardrobePreset } from '../character/rangerExpressions';
 import { gardensGIS, gardenZones, poiWorldPositions, trailGraph } from '../gis/data';
 import type { DirectedEdgeRef, TurnOption } from '../gis/trailGraph';
 
 export type ExperienceMode = 'tour' | 'runner';
-export type POVMode = 'third' | 'first';
+export type POVMode = 'third' | 'first' | 'selfie';
 export type QualityTier = 'ultra' | 'high' | 'balanced';
 export type RunnerState = 'ready' | 'playing' | 'crashed';
 export type LaneIndex = -1 | 0 | 1;
@@ -46,6 +47,8 @@ const INITIAL_EDGE = findStartEdge();
 interface GardenStore {
   mode: ExperienceMode;
   pov: POVMode;
+  wardrobe: WardrobePreset;
+  expression: RangerExpression;
   quality: QualityTier;
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -112,6 +115,9 @@ interface GardenStore {
   // Actions
   setMode: (mode: ExperienceMode) => void;
   togglePOV: () => void;
+  toggleSelfieView: () => void;
+  setWardrobe: (wardrobe: WardrobePreset) => void;
+  setExpression: (expression: RangerExpression) => void;
   setQuality: (q: QualityTier) => void;
   setTimeOfDay: (tod: TimeOfDay) => void;
   toggleWeather: () => void;
@@ -167,6 +173,8 @@ interface GardenStore {
 export const useGardenStore = create<GardenStore>((set, get) => ({
   mode: 'tour',
   pov: 'third',
+  wardrobe: 'park_ranger',
+  expression: 'curious_smile',
   quality: 'high',
   timeOfDay: 'noon',
   weather: 'clear',
@@ -247,7 +255,12 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       crashReason: null,
     })),
 
-  togglePOV: () => set((s) => ({ pov: s.pov === 'third' ? 'first' : 'third' })),
+  togglePOV: () =>
+    set((s) => ({ pov: s.pov === 'first' ? 'third' : 'first' })),
+  toggleSelfieView: () =>
+    set((s) => ({ pov: s.pov === 'selfie' ? 'third' : 'selfie' })),
+  setWardrobe: (wardrobe) => set({ wardrobe }),
+  setExpression: (expression) => set({ expression }),
   setQuality: (quality) => set({ quality }),
   setTimeOfDay: (timeOfDay) => set({ timeOfDay }),
   toggleWeather: () => set((s) => ({ weather: s.weather === 'clear' ? 'rain' : 'clear' })),

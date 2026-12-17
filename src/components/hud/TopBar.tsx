@@ -1,6 +1,8 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import {
+  Camera,
   CloudRain,
   Compass,
   Eye,
@@ -8,6 +10,8 @@ import {
   LocateFixed,
   MapPin,
   Satellite,
+  Shirt,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   Sunrise,
@@ -17,6 +21,10 @@ import {
   Zap,
 } from 'lucide-react';
 import { getZoneById } from '@/lib/gis/data';
+import {
+  WARDROBE_PALETTES,
+  type WardrobePreset,
+} from '@/lib/character/rangerExpressions';
 import {
   useGardenStore,
   type QualityTier,
@@ -34,6 +42,7 @@ const TOD_LABELS: Record<TimeOfDay, string> = {
 export function TopBar() {
   const mode = useGardenStore((s) => s.mode);
   const pov = useGardenStore((s) => s.pov);
+  const wardrobe = useGardenStore((s) => s.wardrobe);
   const quality = useGardenStore((s) => s.quality);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const weather = useGardenStore((s) => s.weather);
@@ -45,6 +54,8 @@ export function TopBar() {
 
   const setMode = useGardenStore((s) => s.setMode);
   const togglePOV = useGardenStore((s) => s.togglePOV);
+  const toggleSelfieView = useGardenStore((s) => s.toggleSelfieView);
+  const setWardrobe = useGardenStore((s) => s.setWardrobe);
   const setQuality = useGardenStore((s) => s.setQuality);
   const setTimeOfDay = useGardenStore((s) => s.setTimeOfDay);
   const toggleWeather = useGardenStore((s) => s.toggleWeather);
@@ -53,6 +64,18 @@ export function TopBar() {
   const toggleAudio = useGardenStore((s) => s.toggleAudio);
   const setZonePanelOpen = useGardenStore((s) => s.setZonePanelOpen);
   const startRunner = useGardenStore((s) => s.startRunner);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Auto-adapt graphics quality to 'balanced' on narrow touch-first phones for cool 60 FPS walking
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(max-width: 768px) and (pointer: coarse)').matches
+    ) {
+      setQuality('balanced');
+    }
+  }, [setQuality]);
 
   const zone = getZoneById(currentZoneId);
 
@@ -74,57 +97,52 @@ export function TopBar() {
   };
 
   return (
-    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4">
-      {/* Brand & Live GIS Zone */}
-      <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-emerald-400/20 bg-emerald-950/75 px-3.5 py-2 shadow-xl backdrop-blur-md">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
-          <Compass className="h-5 w-5" />
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
+      {/* Brand & Live GIS Zone (Compact Single Row) */}
+      <div className="pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-950/82 px-3 py-1.5 shadow-xl backdrop-blur-md">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+          <Compass className="h-4 w-4" />
         </div>
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-sm font-semibold tracking-tight text-white sm:text-base">
-              Entebbe Botanical Gardens 3D
-            </h1>
-            <span className="hidden rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 xl:inline-block">
-              0.063°N · 32.478°E
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 text-xs text-emerald-200/80">
+        <div className="min-w-0">
+          <h1 className="truncate text-xs font-semibold tracking-tight text-white sm:text-sm">
+            Entebbe Botanical Gardens 3D
+          </h1>
+          <div className="flex items-center gap-1.5 text-[11px] text-emerald-200/80">
             <span
-              className="inline-block h-2 w-2 rounded-full"
+              className="inline-block h-2 w-2 shrink-0 rounded-full"
               style={{ backgroundColor: zone.color }}
             />
-            <span>{zone.name}</span>
+            <span className="truncate">{zone.shortName}</span>
           </div>
         </div>
       </div>
 
-      {/* Mode Switcher & Utility Controls */}
-      <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
-        <div className="flex rounded-xl border border-white/15 bg-emerald-950/80 p-1 shadow-lg backdrop-blur-md">
+      {/* Primary Action Strip (Guaranteed Single Row — No Overlapping Wrap) */}
+      <div className="pointer-events-auto relative flex shrink-0 items-center gap-1.5">
+        <div className="flex rounded-xl border border-white/15 bg-emerald-950/85 p-0.5 shadow-lg backdrop-blur-md">
           <button
             type="button"
             onClick={() => setMode('tour')}
-            className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+            className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
               mode === 'tour'
                 ? 'bg-emerald-500 text-emerald-950 shadow'
                 : 'text-emerald-100/80 hover:text-white'
             }`}
           >
             <Footprints className="h-3.5 w-3.5" />
-            <span>3D Tour</span>
+            <span className="hidden sm:inline">3D Tour</span>
           </button>
           <button
             type="button"
             onClick={() => startRunner()}
-            className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+            className={`flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition sm:px-2.5 ${
               mode === 'runner'
                 ? 'bg-amber-400 text-amber-950 shadow'
                 : 'text-emerald-100/80 hover:text-white'
             }`}
           >
             <Zap className="h-3.5 w-3.5" />
-            <span>Trail Runner</span>
+            <span className="hidden sm:inline">Runner</span>
           </button>
         </div>
 
@@ -132,119 +150,197 @@ export function TopBar() {
           type="button"
           onClick={() => setGpsMode(gpsMode === 'off' ? 'live' : 'off')}
           title="Live Phone GPS On-Site Walking Navigator"
-          className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
+          className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
             gpsMode !== 'off'
-              ? 'border-sky-300 bg-sky-500 text-slate-950 font-semibold'
-              : 'border-white/15 bg-emerald-950/75 text-emerald-100 hover:border-sky-400/50'
+              ? 'border-sky-300 bg-sky-500 font-semibold text-slate-950'
+              : 'border-white/15 bg-emerald-950/85 text-emerald-100 hover:border-sky-400/50'
           }`}
         >
           <LocateFixed className="h-3.5 w-3.5" />
-          <span>{gpsMode !== 'off' ? 'GPS On' : 'Phone GPS'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={toggleSatellite}
-          title="Toggle Real Esri Satellite Imagery Overlay"
-          className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
-            satelliteEnabled
-              ? 'border-emerald-300 bg-emerald-900/90 text-emerald-100'
-              : 'border-white/15 bg-emerald-950/75 text-emerald-100/70 hover:text-white'
-          }`}
-        >
-          <Satellite className="h-3.5 w-3.5 text-emerald-300" />
-          <span className="hidden xl:inline">Satellite</span>
+          <span className="hidden md:inline">{gpsMode !== 'off' ? 'GPS On' : 'Phone GPS'}</span>
         </button>
 
         <button
           type="button"
           onClick={() => setZonePanelOpen(!isZonePanelOpen)}
-          className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
+          title="Open Zones, Entry Gates & GIS Tools"
+          className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
             isZonePanelOpen
-              ? 'border-emerald-300 bg-emerald-500/25 text-white'
-              : 'border-white/15 bg-emerald-950/75 text-emerald-100 hover:border-emerald-400/40'
+              ? 'border-emerald-300 bg-emerald-500/30 text-white'
+              : 'border-white/15 bg-emerald-950/85 text-emerald-100 hover:border-emerald-400/40'
           }`}
         >
           <MapPin className="h-3.5 w-3.5 text-emerald-300" />
-          <span className="hidden sm:inline">Zones & GIS</span>
-        </button>
-
-        {/* Time of Day Cycle */}
-        <button
-          type="button"
-          onClick={cycleTimeOfDay}
-          title="Switch Time of Day (Morning Mist / Noon / Golden Sunset)"
-          className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-emerald-950/75 px-2.5 py-2 text-xs font-medium text-emerald-100 shadow-lg backdrop-blur-md transition hover:border-amber-300/40"
-        >
-          {timeOfDay === 'morning' ? (
-            <Sunrise className="h-3.5 w-3.5 text-amber-200" />
-          ) : timeOfDay === 'sunset' ? (
-            <Sunset className="h-3.5 w-3.5 text-orange-400" />
-          ) : (
-            <Sun className="h-3.5 w-3.5 text-yellow-300" />
-          )}
-          <span className="hidden lg:inline">{TOD_LABELS[timeOfDay]}</span>
-        </button>
-
-        {/* Tropical Rain Shower Toggle */}
-        <button
-          type="button"
-          onClick={handleWeatherToggle}
-          title="Toggle Equatorial Rain Shower"
-          className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
-            weather === 'rain'
-              ? 'border-sky-300 bg-sky-500/25 text-sky-100'
-              : 'border-white/15 bg-emerald-950/75 text-emerald-100 hover:border-sky-400/40'
-          }`}
-        >
-          <CloudRain className="h-3.5 w-3.5 text-sky-300" />
-          <span className="hidden xl:inline">{weather === 'rain' ? 'Rain' : 'Clear'}</span>
+          <span className="hidden md:inline">Zones &amp; GIS</span>
         </button>
 
         <button
           type="button"
           onClick={togglePOV}
           title="Toggle 3rd-Person / 1st-Person POV (V)"
-          className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-emerald-950/75 px-2.5 py-2 text-xs font-medium text-emerald-100 shadow-lg backdrop-blur-md transition hover:border-emerald-400/40"
+          className="hidden cursor-pointer items-center gap-1 rounded-xl border border-white/15 bg-emerald-950/85 px-2.5 py-2 text-xs font-medium text-emerald-100 shadow-lg backdrop-blur-md transition hover:border-emerald-400/40 lg:flex"
         >
           <Eye className="h-3.5 w-3.5 text-sky-300" />
-          <span className="hidden md:inline">
-            {pov === 'third' ? '3rd Person' : '1st Person'}
-          </span>
+          <span>{pov === 'third' ? '3rd Person' : '1st Person'}</span>
         </button>
 
-        <div className="hidden items-center gap-1 rounded-xl border border-white/15 bg-emerald-950/75 px-2 py-1.5 text-xs text-emerald-100 shadow-lg backdrop-blur-md lg:flex">
-          <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-          <select
-            aria-label="Graphics Quality"
-            value={quality}
-            onChange={(e) => setQuality(e.target.value as QualityTier)}
-            className="cursor-pointer bg-transparent text-xs font-medium text-emerald-100 outline-none"
-          >
-            <option value="ultra" className="bg-emerald-950">
-              Ultra
-            </option>
-            <option value="high" className="bg-emerald-950">
-              High
-            </option>
-            <option value="balanced" className="bg-emerald-950">
-              Balanced
-            </option>
-          </select>
-        </div>
-
+        {/* Collapsible Environment & Display Settings Popover */}
         <button
           type="button"
-          onClick={handleAudioToggle}
-          title="Toggle Spatial Audio (M)"
-          className="flex cursor-pointer items-center justify-center rounded-xl border border-white/15 bg-emerald-950/75 p-2 text-emerald-100 shadow-lg backdrop-blur-md transition hover:border-emerald-400/40"
+          onClick={() => setSettingsOpen((v) => !v)}
+          title="Display, Satellite, Time of Day & Weather"
+          aria-label="Display and Atmosphere Settings"
+          className={`flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
+            settingsOpen
+              ? 'border-amber-300 bg-emerald-900/95 text-white'
+              : 'border-white/15 bg-emerald-950/85 text-emerald-100 hover:border-emerald-400/40'
+          }`}
         >
-          {audioEnabled ? (
-            <Volume2 className="h-4 w-4 text-emerald-300" />
-          ) : (
-            <VolumeX className="h-4 w-4 text-rose-300" />
-          )}
+          <SlidersHorizontal className="h-3.5 w-3.5 text-amber-300" />
+          <span className="hidden xl:inline">Scene</span>
         </button>
+
+        {settingsOpen && (
+          <div className="absolute right-0 top-12 z-50 w-64 space-y-2.5 rounded-2xl border border-emerald-400/30 bg-emerald-950/96 p-3.5 text-xs shadow-2xl backdrop-blur-xl">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300/80">
+              Atmosphere &amp; Display
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleSatellite}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100 hover:bg-white/10"
+            >
+              <span className="flex items-center gap-2">
+                <Satellite className="h-3.5 w-3.5 text-emerald-300" />
+                Satellite Imagery
+              </span>
+              <span className="font-semibold text-emerald-300">
+                {satelliteEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={cycleTimeOfDay}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100 hover:bg-white/10"
+            >
+              <span className="flex items-center gap-2">
+                {timeOfDay === 'morning' ? (
+                  <Sunrise className="h-3.5 w-3.5 text-amber-200" />
+                ) : timeOfDay === 'sunset' ? (
+                  <Sunset className="h-3.5 w-3.5 text-orange-400" />
+                ) : (
+                  <Sun className="h-3.5 w-3.5 text-yellow-300" />
+                )}
+                Time of Day
+              </span>
+              <span className="font-semibold text-amber-200">{TOD_LABELS[timeOfDay]}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleWeatherToggle}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100 hover:bg-white/10"
+            >
+              <span className="flex items-center gap-2">
+                <CloudRain className="h-3.5 w-3.5 text-sky-300" />
+                Weather
+              </span>
+              <span className="font-semibold text-sky-200">
+                {weather === 'rain' ? 'Tropical Rain' : 'Clear'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={togglePOV}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100 hover:bg-white/10"
+            >
+              <span className="flex items-center gap-2">
+                <Eye className="h-3.5 w-3.5 text-sky-300" />
+                Camera View (V)
+              </span>
+              <span className="font-semibold text-white">
+                {pov === 'third' ? '3rd Person' : '1st Person'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleSelfieView}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100 hover:bg-white/10"
+            >
+              <span className="flex items-center gap-2">
+                <Camera className="h-3.5 w-3.5 text-amber-300" />
+                Selfie Inspect (C)
+              </span>
+              <span className="font-semibold text-amber-200">
+                {pov === 'selfie' ? 'ON' : 'OFF'}
+              </span>
+            </button>
+
+            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100">
+              <span className="flex items-center gap-2">
+                <Shirt className="h-3.5 w-3.5 text-emerald-300" />
+                Outfit
+              </span>
+              <select
+                aria-label="Explorer Outfit"
+                value={wardrobe}
+                onChange={(e) => setWardrobe(e.target.value as WardrobePreset)}
+                className="cursor-pointer bg-transparent font-semibold text-emerald-200 outline-none"
+              >
+                {Object.values(WARDROBE_PALETTES).map((p) => (
+                  <option key={p.id} value={p.id} className="bg-emerald-950">
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100">
+              <span className="flex items-center gap-2">
+                <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                Quality
+              </span>
+              <select
+                aria-label="Graphics Quality"
+                value={quality}
+                onChange={(e) => setQuality(e.target.value as QualityTier)}
+                className="cursor-pointer bg-transparent font-semibold text-amber-200 outline-none"
+              >
+                <option value="ultra" className="bg-emerald-950">
+                  Ultra
+                </option>
+                <option value="high" className="bg-emerald-950">
+                  High
+                </option>
+                <option value="balanced" className="bg-emerald-950">
+                  Balanced
+                </option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleAudioToggle}
+              className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100 hover:bg-white/10"
+            >
+              <span className="flex items-center gap-2">
+                {audioEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5 text-emerald-300" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 text-rose-300" />
+                )}
+                Spatial Audio (M)
+              </span>
+              <span className="font-semibold text-emerald-200">
+                {audioEnabled ? 'ON' : 'MUTED'}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

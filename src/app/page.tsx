@@ -8,6 +8,8 @@ import { ZoneSelector } from '@/components/hud/ZoneSelector';
 import { SpecimenDrawer } from '@/components/hud/SpecimenDrawer';
 import { RunnerHUD } from '@/components/hud/RunnerHUD';
 import { LiveGPSController } from '@/components/hud/LiveGPSController';
+import { QuickNavBar } from '@/components/hud/QuickNavBar';
+import { RangerPortraitBadge } from '@/components/hud/RangerPortraitBadge';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
 
@@ -79,6 +81,9 @@ export default function HomePage() {
         case 'KeyV':
           s.togglePOV();
           break;
+        case 'KeyC':
+          s.toggleSelfieView();
+          break;
         case 'KeyP':
           s.togglePause();
           break;
@@ -138,10 +143,12 @@ export default function HomePage() {
     >
       <GardenCanvas />
       <TopBar />
+      <QuickNavBar />
       <LiveGPSController />
       <MiniMap />
       <ZoneSelector />
       <SpecimenDrawer />
+      <RangerPortraitBadge />
       <RunnerHUD />
     </main>
   );

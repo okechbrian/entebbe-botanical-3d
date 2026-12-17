@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 export interface SampledPathPoint {
   x: number;
   z: number;
@@ -8,11 +10,34 @@ export interface SampledPathPoint {
   heading: number; // atan2(tx, tz)
 }
 
+const curveCache = new WeakMap<[number, number][], THREE.CatmullRomCurve3>();
+
+function getCentripetalCurve(points: [number, number][]): THREE.CatmullRomCurve3 | null {
+  if (points.length < 3) return null;
+  let cached = curveCache.get(points);
+  if (!cached) {
+    // Deduplicate near-coincident consecutive points to keep centripetal parameterization finite
+    const vecs: THREE.Vector3[] = [];
+    for (const p of points) {
+      const prev = vecs[vecs.length - 1];
+      if (!prev || Math.hypot(p[0] - prev.x, p[1] - prev.z) > 0.25) {
+        vecs.push(new THREE.Vector3(p[0], 0, p[1]));
+      }
+    }
+    if (vecs.length < 3) return null;
+    cached = new THREE.CatmullRomCurve3(vecs, false, 'centripetal', 0.5);
+    curveCache.set(points, cached);
+  }
+  return cached;
+}
+
 /**
- * Sample a polyline [x, z][] at normalized progress t in [0, 1] with smooth tangent interpolation.
- * In our coordinate system (+X east, +Z south, +Y up):
- * Forward T = (tx, 0, tz). Looking along T, Right = T x Up = (-tz, 0, tx).
- * Verify: T = (0, 0, 1) (South) -> Right = (-1, 0, 0) (West, which is to the right when facing South!).
+ * Sample a trail polyline [x, z][] at normalized arc-length progress t in [0, 1].
+ * Uses cached centripetal Catmull-Rom splines (C1-smooth corners without overshoot loops)
+ * for multi-vertex trails, falling back cleanly to exact linear tangents for 2-point segments.
+ *
+ * Coordinate convention: +X East, +Z South, +Y Up.
+ * Forward T = (tx, 0, tz), Right R = T x Up = (-tz, 0, tx).
  */
 export function samplePolylineAtProgress(
   points: [number, number][],
@@ -25,71 +50,48 @@ export function samplePolylineAtProgress(
     return { x: points[0][0], z: points[0][1], tx: 0, tz: 1, rx: -1, rz: 0, heading: 0 };
   }
 
-  const segLens: number[] = [];
-  let totalLen = 0;
-  for (let i = 1; i < points.length; i++) {
-    const l = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
-    segLens.push(l);
-    totalLen += l;
+  const u = Math.max(0, Math.min(1, progress));
+  const curve = getCentripetalCurve(points);
+  if (curve) {
+    const pt = curve.getPointAt(u);
+    const tan = curve.getTangentAt(u);
+    const tNorm = Math.hypot(tan.x, tan.z) || 1;
+    const tx = tan.x / tNorm;
+    const tz = tan.z / tNorm;
+    const rx = -tz;
+    const rz = tx;
+    return {
+      x: pt.x,
+      z: pt.z,
+      tx,
+      tz,
+      rx,
+      rz,
+      heading: Math.atan2(tx, tz),
+    };
   }
 
-  if (totalLen < 1e-5) {
-    return { x: points[0][0], z: points[0][1], tx: 0, tz: 1, rx: -1, rz: 0, heading: 0 };
-  }
-
-  const targetDist = Math.max(0, Math.min(1, progress)) * totalLen;
-  let accum = 0;
-  let segIdx = segLens.length - 1;
-  let localT = 1;
-
-  for (let i = 0; i < segLens.length; i++) {
-    if (accum + segLens[i] >= targetDist || i === segLens.length - 1) {
-      segIdx = i;
-      localT = segLens[i] > 1e-6 ? (targetDist - accum) / segLens[i] : 0;
-      break;
-    }
-    accum += segLens[i];
-  }
-
-  const a = points[segIdx];
-  const b = points[segIdx + 1];
-  const x = a[0] + (b[0] - a[0]) * localT;
-  const z = a[1] + (b[1] - a[1]) * localT;
-
-  // Smooth tangent across segment boundary near corners
-  const segDx = b[0] - a[0];
-  const segDz = b[1] - a[1];
-  const segLen = Math.hypot(segDx, segDz) || 1;
-  let tx = segDx / segLen;
-  let tz = segDz / segLen;
-
-  if (localT < 0.25 && segIdx > 0) {
-    const pPrev = points[segIdx - 1];
-    const pdx = a[0] - pPrev[0];
-    const pdz = a[1] - pPrev[1];
-    const plen = Math.hypot(pdx, pdz) || 1;
-    const w = (0.25 - localT) / 0.5; // up to 0.5 blend at vertex
-    tx = tx * (1 - w) + (pdx / plen) * w;
-    tz = tz * (1 - w) + (pdz / plen) * w;
-  } else if (localT > 0.75 && segIdx < segLens.length - 1) {
-    const pNext = points[segIdx + 2];
-    const ndx = pNext[0] - b[0];
-    const ndz = pNext[1] - b[1];
-    const nlen = Math.hypot(ndx, ndz) || 1;
-    const w = (localT - 0.75) / 0.5;
-    tx = tx * (1 - w) + (ndx / nlen) * w;
-    tz = tz * (1 - w) + (ndz / nlen) * w;
-  }
-
-  const tNorm = Math.hypot(tx, tz) || 1;
-  tx /= tNorm;
-  tz /= tNorm;
-
+  // Exact 2-point segment
+  const a = points[0];
+  const b = points[points.length - 1];
+  const x = a[0] + (b[0] - a[0]) * u;
+  const z = a[1] + (b[1] - a[1]) * u;
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const len = Math.hypot(dx, dz) || 1;
+  const tx = dx / len;
+  const tz = dz / len;
   const rx = -tz;
   const rz = tx;
-  const heading = Math.atan2(tx, tz);
-
-  return { x, z, tx, tz, rx, rz, heading };
+  return {
+    x,
+    z,
+    tx,
+    tz,
+    rx,
+    rz,
+    heading: Math.atan2(tx, tz),
+  };
 }
 
 export const LANE_WIDTH_METERS = 1.35;
@@ -103,4 +105,11 @@ export function getLaneWorldXZ(sample: SampledPathPoint, laneOffset: number): [n
     sample.x + sample.rx * offsetMeters,
     sample.z + sample.rz * offsetMeters,
   ];
+}
+
+/**
+ * Frame-rate independent exponential smoothing factor: 1 - exp(-lambda * dt).
+ */
+export function expDampFactor(lambda: number, dt: number): number {
+  return 1 - Math.exp(-lambda * Math.max(0, dt));
 }
