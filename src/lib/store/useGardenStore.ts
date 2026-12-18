@@ -3,6 +3,7 @@ import type { CustomFieldWaypoint, POICategory, ZoneId } from '../gis/types';
 import type { RangerExpression, WardrobePreset } from '../character/rangerExpressions';
 import { gardensGIS, gardenZones, poiWorldPositions, trailGraph } from '../gis/data';
 import type { DirectedEdgeRef, TurnOption } from '../gis/trailGraph';
+import { planGPSRoute } from '../gis/liveNavigation';
 
 export type ExperienceMode = 'tour' | 'runner';
 export type POVMode = 'third' | 'first' | 'selfie';
@@ -18,6 +19,10 @@ export type GPSStatus =
   | 'locating'
   | 'on_site'
   | 'off_site'
+  | 'off_trail'
+  | 'off_route'
+  | 'low_accuracy'
+  | 'stale'
   | 'denied'
   | 'unsupported';
 
@@ -60,6 +65,7 @@ interface GardenStore {
   gpsAccuracy: number | null;
   gpsDistanceToPark: number | null;
   gpsMessage: string | null;
+  gpsArrived: boolean;
   audioEnabled: boolean;
   isPaused: boolean;
   tourSpeed: number;
@@ -80,6 +86,7 @@ interface GardenStore {
   targetPoiId: string | null;
   plannedRoute: DirectedEdgeRef[];
   routeLabel: string | null;
+  routeGoalNodeId: string | null;
 
   // GIS Filter & Researcher Field Data
   poiCategoryFilter: 'all' | POICategory;
@@ -186,6 +193,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   gpsAccuracy: null,
   gpsDistanceToPark: null,
   gpsMessage: null,
+  gpsArrived: false,
   audioEnabled: true,
   isPaused: false,
   tourSpeed: 4.5,
@@ -204,6 +212,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   targetPoiId: null,
   plannedRoute: [],
   routeLabel: null,
+  routeGoalNodeId: null,
 
   poiCategoryFilter: 'all',
   poiSearchQuery: '',
@@ -238,6 +247,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   setMode: (mode) =>
     set((s) => ({
       mode,
+      gpsMode: mode === 'runner' ? 'off' : s.gpsMode,
       isPaused: false,
       lane: 0,
       queuedTurn: null,
@@ -268,6 +278,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   setGpsMode: (gpsMode) =>
     set((s) => ({
       gpsMode,
+      gpsArrived: false,
       mode: gpsMode !== 'off' ? 'tour' : s.mode,
       gpsStatus:
         gpsMode === 'off'
@@ -293,13 +304,14 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   setLane: (lane) => set({ lane }),
   shiftLane: (delta) =>
     set((s) => {
+      if (s.mode === 'runner' && s.isPaused) return s;
       const next = Math.max(-1, Math.min(1, s.lane + delta)) as LaneIndex;
       return { lane: next };
     }),
 
-  triggerJump: () => set((s) => ({ jumpNonce: s.jumpNonce + 1 })),
-  triggerSlide: () => set((s) => ({ slideNonce: s.slideNonce + 1 })),
-  queueTurn: (queuedTurn) => set({ queuedTurn }),
+  triggerJump: () => set((s) => s.mode === 'runner' && s.isPaused ? s : ({ jumpNonce: s.jumpNonce + 1 })),
+  triggerSlide: () => set((s) => s.mode === 'runner' && s.isPaused ? s : ({ slideNonce: s.slideNonce + 1 })),
+  queueTurn: (queuedTurn) => set((s) => s.mode === 'runner' && s.isPaused ? s : ({ queuedTurn })),
 
   setTraversalState: (partial) => set((s) => ({ ...s, ...partial })),
 
@@ -313,7 +325,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
 
     if (!goalNode) return;
 
-    if (jumpImmediately) {
+    if (jumpImmediately && state.gpsMode !== 'live') {
       const refs = trailGraph.adjacency.get(goalNode.id) ?? [];
       const out = refs.find((r) => r.edge.zone === zoneId) ?? refs[0];
       if (out) {
@@ -326,6 +338,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
           targetPoiId: null,
           plannedRoute: [],
           routeLabel: null,
+          routeGoalNodeId: null,
           isPaused: false,
         });
         return;
@@ -333,12 +346,17 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     }
 
     const route = trailGraph.findShortestPath(currentNodeId, goalNode.id);
+    const gpsRoute = state.gpsMode === 'live'
+      ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id) : null;
     set({
       targetZoneId: zoneId,
       targetPoiId: null,
-      plannedRoute: route,
+      plannedRoute: gpsRoute?.plannedRoute ?? route,
+      forward: gpsRoute?.forward ?? state.forward,
+      routeGoalNodeId: goalNode.id,
+      gpsArrived: false,
       routeLabel: `Route to ${label}`,
-      isPaused: false,
+      isPaused: state.gpsMode === 'live',
       mode: 'tour',
       tourSpeed: Math.max(state.tourSpeed, 5.5),
     });
@@ -351,7 +369,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     const goalNode = trailGraph.findNearestNode(pos[0], pos[1]);
     if (!goalNode) return;
 
-    if (jumpImmediately) {
+    if (jumpImmediately && state.gpsMode !== 'live') {
       const refs = trailGraph.adjacency.get(goalNode.id) ?? [];
       const out = refs[0];
       if (out) {
@@ -365,6 +383,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
           targetZoneId: null,
           plannedRoute: [],
           routeLabel: null,
+          routeGoalNodeId: null,
           isPaused: false,
         });
         return;
@@ -374,13 +393,18 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     const edge = trailGraph.edgesById.get(state.currentEdgeId);
     const currentNodeId = edge ? (state.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
     const route = trailGraph.findShortestPath(currentNodeId, goalNode.id);
+    const gpsRoute = state.gpsMode === 'live'
+      ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id) : null;
     set({
       targetPoiId: poiId,
       targetZoneId: goalNode.zone,
-      plannedRoute: route,
+      plannedRoute: gpsRoute?.plannedRoute ?? route,
+      forward: gpsRoute?.forward ?? state.forward,
+      routeGoalNodeId: goalNode.id,
+      gpsArrived: false,
       routeLabel: `Route to ${title}`,
       selectedPoiId: poiId,
-      isPaused: false,
+      isPaused: state.gpsMode === 'live',
       mode: 'tour',
       tourSpeed: Math.max(state.tourSpeed, 5.5),
     });
@@ -392,6 +416,8 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       targetPoiId: null,
       plannedRoute: [],
       routeLabel: null,
+      routeGoalNodeId: null,
+      gpsArrived: false,
     }),
 
   selectPOI: (selectedPoiId) => set({ selectedPoiId }),
@@ -419,6 +445,10 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   startRunner: () =>
     set((s) => ({
       mode: 'runner',
+      gpsMode: 'off',
+      gpsStatus: 'idle',
+      gpsMessage: null,
+      gpsArrived: false,
       runnerState: 'playing',
       runnerSpeed: 9.5,
       distanceMeters: 0,

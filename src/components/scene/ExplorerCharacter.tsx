@@ -68,6 +68,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const localForwardRef = useRef(true);
   const localProgressRef = useRef(0.08);
   const lastStoreProgressRef = useRef(0.08);
+  const gameplayTimeRef = useRef(0);
 
   // Mouse / touch free-look drag in Tour mode
   useEffect(() => {
@@ -130,9 +131,14 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     }
   }, [runnerState, collectedSeedIds]);
 
-  useFrame(({ clock }, rawDelta) => {
+  useFrame((_, rawDelta) => {
     const delta = Math.min(0.05, rawDelta);
     const state = useGardenStore.getState();
+    const isLiveGPS = state.mode === 'tour' && state.gpsMode === 'live';
+    if (state.mode === 'runner' && state.isPaused) return;
+    if (state.mode !== 'runner' || state.runnerState === 'playing') {
+      gameplayTimeRef.current += delta;
+    }
 
     // Tick active power-up timers
     if (state.mode === 'runner' && state.runnerState === 'playing') {
@@ -196,7 +202,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
     // Compute active speed (boosted during Tarzan Liana Surge)
     let speed = 0;
-    if (!state.isPaused) {
+    if (!state.isPaused && !isLiveGPS) {
       if (state.mode === 'runner') {
         const base =
           state.runnerState === 'playing'
@@ -210,6 +216,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
     // Sync local 60fps progress ref when external teleport / route jump / startRunner mutates store
     if (
+      isLiveGPS ||
       state.currentEdgeId !== localEdgeIdRef.current ||
       state.forward !== localForwardRef.current ||
       Math.abs(state.progress - lastStoreProgressRef.current) > 0.001
@@ -230,7 +237,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     let activePts = pts;
 
     // Handle node arrival / intersection branching
-    if (dirProgress >= 1) {
+    if (dirProgress >= 1 && !isLiveGPS) {
       const overshootMeters = (dirProgress - 1) * edgeLength;
       const arrivalNodeId = activeForward ? activeEdge.to : activeEdge.from;
       const arrivalSample = samplePolylineAtProgress(activePts, 1);
@@ -304,7 +311,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     localForwardRef.current = activeForward;
     localProgressRef.current = storedProgress;
     const sample = samplePolylineAtProgress(activePts, dirProgress);
-    const [wx, wz] = getLaneWorldXZ(sample, lanePosRef.current);
+    const [wx, wz] = isLiveGPS
+      ? [state.worldX, state.worldZ]
+      : getLaneWorldXZ(sample, lanePosRef.current);
     const groundY = sampleElevation(wx, wz, gardensGIS.elevationGrid) + 0.12;
     const surgeLift = state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
     const wy = groundY + jumpHeightRef.current + surgeLift;
@@ -314,7 +323,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const aheadSample = samplePolylineAtProgress(activePts, lookAheadProgress);
 
     // Frame-rate independent smooth heading wrap blending instant + curve look-ahead tangent
-    let dh = sample.heading - smoothHeadingRef.current;
+    let dh = (isLiveGPS ? state.heading : sample.heading) - smoothHeadingRef.current;
     while (dh > Math.PI) dh -= Math.PI * 2;
     while (dh < -Math.PI) dh += Math.PI * 2;
     smoothHeadingRef.current += dh * expDampFactor(8.5, delta);
@@ -417,7 +426,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       }
 
       // Dynamic Vervet Monkey Crossing Encounters
-      const elapsed = clock.elapsedTime;
+      const elapsed = gameplayTimeRef.current;
       for (const w of wildlife) {
         const distAlong = Math.abs(storedProgress - w.progress) * activeEdge.length;
         if (distAlong < 1.1) {
@@ -561,7 +570,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         activeEdge.id,
         sample.heading
       );
-      state.setTraversalState({
+      if (!isLiveGPS) state.setTraversalState({
         currentEdgeId: activeEdge.id,
         forward: activeForward,
         progress: storedProgress,

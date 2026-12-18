@@ -71,7 +71,7 @@ const ATMOSPHERE: Record<
   },
 };
 
-export function GardenCanvas() {
+export function GardenCanvas({ children }: { children?: React.ReactNode }) {
   const quality = useGardenStore((s) => s.quality);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const weather = useGardenStore((s) => s.weather);
@@ -83,9 +83,9 @@ export function GardenCanvas() {
 
   return (
     <Canvas
-      shadows={quality !== 'balanced'}
-      dpr={quality === 'ultra' ? [1, 2] : [1, 1.5]}
-      camera={{ fov: 56, near: 0.25, far: 1800, position: [-226, 6, -28] }}
+      shadows={!children && quality !== 'balanced'}
+      dpr={children ? [1, 1.25] : quality === 'ultra' ? [1, 2] : [1, 1.5]}
+      camera={{ fov: children ? 64 : 56, near: children ? 0.05 : 0.25, far: 1800, position: [-226, 6, -28] }}
       gl={{
         antialias: true,
         preserveDrawingBuffer: true,
@@ -104,7 +104,7 @@ export function GardenCanvas() {
       />
       <fogExp2
         attach="fog"
-        args={[isRain ? '#697b7a' : atm.fogColor, isRain ? atm.fogDensity + 0.0014 : atm.fogDensity]}
+        args={children ? ['#a6c4a0', 0.047] : [isRain ? '#697b7a' : atm.fogColor, isRain ? atm.fogDensity + 0.0014 : atm.fogDensity]}
       />
 
       {/* Dynamic Equatorial Sunlight + Forest Fill */}
@@ -128,6 +128,7 @@ export function GardenCanvas() {
       />
 
       {/* World Layers */}
+      {children ?? <>
       <TerrainAndShore />
       <RouteGuidanceRibbon />
       <BotanicalFoliage />
@@ -135,9 +136,10 @@ export function GardenCanvas() {
       <RunnerEntities collectedSeedIds={collectedSeedIds} />
       <ExplorerCharacter collectedSeedIds={collectedSeedIds} />
       <InteractiveMarkers />
+      </>}
 
       {/* Selective Bloom & Soft Vignette */}
-      {quality !== 'balanced' && (
+      {!children && quality !== 'balanced' && (
         <EffectComposer>
           <Bloom
             intensity={timeOfDay === 'sunset' ? 0.55 : 0.35}

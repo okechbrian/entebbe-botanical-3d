@@ -1,0 +1,32 @@
+.training {position:fixed;inset:0;background:#12392e;color:ivory;touch-action:none;--pad:max(18px,env(safe-area-inset-left),env(safe-area-inset-right));--bottom:max(24px,env(safe-area-inset-bottom))}
+.training .orbit,.training aside {position:absolute;inset:0;touch-action:none}
+.training .orbit {cursor:grab}
+.training .orbit:active {cursor:grabbing}
+.training header,.training section,.training button,.training .stick,.training .keys {background:#072d27da;border:1px solid #ffffef50;backdrop-filter:blur(8px);border-radius:20px}
+.training header {position:absolute;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:20px;align-items:center;justify-content:space-between;width:min(390px,93%);padding:10px 14px;pointer-events:none}
+.training h1 {font-size:clamp(14px,3.6vw,18px);font-weight:650}
+.training small {font-size:10px;letter-spacing:.17em;color:#ffda89;font-weight:750}
+.training button {cursor:pointer;pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;min-width:44px;font-weight:700}
+.training .moves,.training .stick {position:absolute;bottom:var(--bottom)}
+.training .stick,.training[data-left=true] .moves {left:var(--pad);right:auto}
+.training .moves,.training[data-left=true] .stick {right:var(--pad);left:auto}
+.training .stick {width:116px;height:116px;border-radius:50%;display:grid;place-items:center;background:#0c292766;touch-action:none}
+.training .stick span {width:45px;height:45px;background:#fff9daba;border-radius:50%;pointer-events:none}
+.training .moves {display:grid;grid-template-columns:repeat(2,62px);gap:7px}
+.training .moves button {height:59px;font-size:11px;flex-direction:column}
+.training .gold,.training button[aria-pressed=true] {background:#ffda84;color:#0c352c}
+.training .keys {position:absolute;bottom:18px;left:50%;transform:translateX(-50%);padding:10px 18px;font-size:12px;pointer-events:none;white-space:nowrap}
+.training aside {background:#051d1899;display:grid;place-items:center;overflow:auto;touch-action:pan-y}
+.training section {display:grid;gap:13px;padding:24px;width:min(92%,380px);text-align:center}
+.training section h1 {font:36px Georgia,serif}
+.training label {display:flex;align-items:center;justify-content:space-between;font-size:14px;accent-color:#ffda84}
+.training input[type=range]{width:42%}
+@media(max-width:1050px),(pointer:coarse){.training .keys{display:none}}
+@media(max-height:480px){.training header{top:5px;padding:4px 9px}.training .moves,.training .stick{bottom:10px}}
+.training .context {position:absolute;top:calc(max(16px,env(safe-area-inset-top)) + 85px);width:100%;display:flex;gap:6px;justify-content:center;align-items:center;pointer-events:none;font-size:13px}
+.training .context span,.training .context button {padding:9px 14px;border-radius:22px;background:#08291fea;color:ivory}
+.training .context button.gold {background:#ffda84;color:#0c352c}
+.training .finder {position:absolute;inset:13% 9%;border:2px solid #fff9;border-radius:10px;pointer-events:none;box-shadow:0 0 0 2000px #01170e44}
+.training figure img {width:100%;max-height:22vh;object-fit:contain}
+.training aside section {margin-block:auto;max-height:96dvh;overflow:auto;touch-action:pan-y}
+.training figcaption {font-size:12px;color:#ffda84}

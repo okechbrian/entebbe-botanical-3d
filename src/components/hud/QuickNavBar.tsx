@@ -101,7 +101,7 @@ export function QuickNavBar() {
       )}
 
       {/* Compact "Where to?" Quick Search Pill (Tour Mode) */}
-      {mode === 'tour' && !instruction && (
+      {mode === 'tour' && (!instruction || gpsMode !== 'off') && (
         <div className="pointer-events-auto relative w-full max-w-xs sm:max-w-sm">
           <button
             type="button"

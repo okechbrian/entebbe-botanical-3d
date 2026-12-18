@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import { getZoneById } from '@/lib/gis/data';
 import { useGardenStore } from '@/lib/store/useGardenStore';
-import type { LeaderboardEntry } from '@/app/api/leaderboard/route';
+import type { LeaderboardEntry } from '@/lib/leaderboard/types';
+import { submitScore } from '@/lib/runner/submitScore';
 
 export function RunnerHUD() {
   const mode = useGardenStore((s) => s.mode);
@@ -57,42 +58,79 @@ export function RunnerHUD() {
 
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [playerName, setPlayerName] = useState('');
-  const [submittedRun, setSubmittedRun] = useState(false);
+  const [submissionStatus, setSubmissionStatus] = useState<'idle' | 'pending' | 'success' | 'error'>('idle');
+  const submissionRef = useRef<AbortController | null>(null);
+  const leaderboardRequestRef = useRef<AbortController | null>(null);
+  const [leaderboardStatus, setLeaderboardStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+
+  const refreshLeaderboard = useCallback(async () => {
+    leaderboardRequestRef.current?.abort();
+    const controller = new AbortController();
+    leaderboardRequestRef.current = controller;
+    setLeaderboardStatus('loading');
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+    try {
+      const response = await fetch('/api/leaderboard', { cache: 'no-store', signal: controller.signal });
+      if (!response.ok) throw new Error('Leaderboard unavailable');
+      const data = await response.json();
+      if (!Array.isArray(data.entries)) throw new Error('Invalid leaderboard');
+      if (leaderboardRequestRef.current !== controller) return;
+      setLeaderboard(data.entries);
+      setLeaderboardStatus('ready');
+    } catch {
+      if (leaderboardRequestRef.current === controller) setLeaderboardStatus('error');
+    } finally {
+      window.clearTimeout(timeout);
+      if (leaderboardRequestRef.current === controller) leaderboardRequestRef.current = null;
+    }
+  }, []);
 
   // Fetch leaderboard whenever crash modal opens
   useEffect(() => {
-    if (runnerState === 'crashed') {
-      setSubmittedRun(false);
-      fetch('/api/leaderboard')
-        .then((r) => r.json())
-        .then((d: { entries?: LeaderboardEntry[] }) => {
-          if (Array.isArray(d.entries)) setLeaderboard(d.entries);
-        })
-        .catch(() => {});
+    setSubmissionStatus('idle');
+    setLeaderboard([]);
+    setLeaderboardStatus('idle');
+    if (mode === 'runner' && runnerState === 'crashed') {
+      void refreshLeaderboard();
     }
-  }, [runnerState]);
+    return () => {
+      submissionRef.current?.abort();
+      submissionRef.current = null;
+      leaderboardRequestRef.current?.abort();
+      leaderboardRequestRef.current = null;
+    };
+  }, [mode, runnerState, refreshLeaderboard]);
 
   const handleSubmitScore = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittedRun) return;
+    if (submissionRef.current || submissionStatus === 'success') return;
+    const controller = new AbortController();
+    submissionRef.current = controller;
+    setSubmissionStatus('pending');
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
     const zone = getZoneById(currentZoneId).shortName;
     try {
-      const res = await fetch('/api/leaderboard', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const entries = await submitScore(
+        {
           name: playerName.trim() || 'Entebbe Explorer',
           score,
           distanceMeters: Math.floor(distanceMeters),
           seedsCollected,
           zone,
-        }),
-      });
-      const d = (await res.json()) as { entries?: LeaderboardEntry[] };
-      if (Array.isArray(d.entries)) setLeaderboard(d.entries);
-      setSubmittedRun(true);
+        },
+        controller.signal
+      );
+      if (submissionRef.current !== controller) return;
+      leaderboardRequestRef.current?.abort();
+      leaderboardRequestRef.current = null;
+      setLeaderboard(entries);
+      setLeaderboardStatus('ready');
+      setSubmissionStatus('success');
     } catch {
-      setSubmittedRun(true);
+      if (submissionRef.current === controller) setSubmissionStatus('error');
+    } finally {
+      window.clearTimeout(timeout);
+      if (submissionRef.current === controller) submissionRef.current = null;
     }
   };
 
@@ -275,7 +313,7 @@ export function RunnerHUD() {
                 </div>
 
                 {/* Submit Score to Ranger Leaderboard */}
-                {!submittedRun ? (
+                {submissionStatus !== 'success' ? (
                   <form onSubmit={handleSubmitScore} className="mt-3 flex gap-2">
                     <input
                       type="text"
@@ -283,23 +321,42 @@ export function RunnerHUD() {
                       onChange={(e) => setPlayerName(e.target.value)}
                       placeholder="Ranger name for leaderboard..."
                       maxLength={24}
+                      disabled={submissionStatus === 'pending'}
+                      aria-label="Ranger name"
                       className="flex-1 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-emerald-200/50 focus:border-amber-300 focus:outline-none"
                     />
                     <button
                       type="submit"
+                      disabled={submissionStatus === 'pending'}
                       className="flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-500/25 px-3 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/40"
                     >
                       <Send className="h-3.5 w-3.5" />
-                      Post
+                      {submissionStatus === 'pending' ? 'Posting…' : submissionStatus === 'error' ? 'Retry' : 'Post'}
                     </button>
                   </form>
                 ) : (
-                  <div className="mt-3 rounded-xl bg-emerald-500/15 py-1.5 text-xs font-medium text-emerald-200">
+                  <div role="status" className="mt-3 rounded-xl bg-emerald-500/15 py-1.5 text-xs font-medium text-emerald-200">
                     Score posted to Entebbe Ranger Leaderboard!
                   </div>
                 )}
+                {submissionStatus === 'error' && (
+                  <p role="alert" className="mt-2 text-xs text-amber-200">
+                    Could not confirm your score was posted. Check your connection and retry.
+                  </p>
+                )}
 
                 {/* Top Ranger Runs */}
+                {leaderboardStatus === 'loading' && (
+                  <p role="status" className="mt-3 text-xs text-emerald-200">Loading leaderboard…</p>
+                )}
+                {leaderboardStatus === 'error' && (
+                  <div role="alert" className="mt-3 rounded-xl bg-amber-500/10 p-2 text-xs text-amber-200">
+                    Leaderboard unavailable. Your run is still shown above.
+                    <button type="button" onClick={() => void refreshLeaderboard()} className="ml-2 cursor-pointer underline">
+                      Retry leaderboard
+                    </button>
+                  </div>
+                )}
                 {leaderboard.length > 0 && (
                   <div className="mt-3 rounded-2xl border border-white/10 bg-black/25 p-2.5 text-left">
                     <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300">

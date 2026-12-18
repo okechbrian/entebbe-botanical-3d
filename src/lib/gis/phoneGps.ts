@@ -102,7 +102,7 @@ export function snapWorldToNearestTrail(
         bestScore = score;
         best = {
           edgeId: edge.id,
-          progress: Math.max(0.02, Math.min(0.98, (accum + t * segLens[i]) / totalLen)),
+          progress: Math.max(0, Math.min(1, (accum + t * segLens[i]) / totalLen)),
           snappedX: px,
           snappedZ: pz,
           distanceMeters: rawDist,
@@ -149,8 +149,10 @@ export function computeNextTurnInstruction(params: {
   progress: number;
   plannedRoute: DirectedEdgeRef[];
   destinationName: string;
+  arrivalThresholdMeters?: number;
 }): TurnInstruction | null {
   const { currentEdgeId, forward, progress, plannedRoute, destinationName } = params;
+  const arrivalThreshold = params.arrivalThresholdMeters ?? 22;
   const curEdge = trailGraph.edgesById.get(currentEdgeId);
   if (!curEdge) return null;
 
@@ -163,11 +165,11 @@ export function computeNextTurnInstruction(params: {
   if (plannedRoute.length === 0) {
     return {
       headline:
-        remainingOnCurrent <= 22
+        remainingOnCurrent <= arrivalThreshold
           ? `Arriving at ${destinationName}`
           : `Continue ${Math.round(remainingOnCurrent)}m to ${destinationName}`,
       subtext: `${totalRemainingMeters} m · ~${etaMinutes} min walk`,
-      direction: remainingOnCurrent <= 22 ? 'arrive' : 'straight',
+      direction: remainingOnCurrent <= arrivalThreshold ? 'arrive' : 'straight',
       totalRemainingMeters,
       etaMinutes,
     };

@@ -34,6 +34,7 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
   const seedGroupRef = useRef<THREE.Group>(null);
   const powerUpGroupRef = useRef<THREE.Group>(null);
   const wildlifeGroupRef = useRef<THREE.Group>(null);
+  const gameplayTimeRef = useRef(0);
 
   const activeEdges = useMemo(() => {
     const currentEdge = trailGraph.edgesById.get(currentEdgeId);
@@ -102,8 +103,11 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
       });
   }, [availableTurns, currentEdgeId, forward, plannedRoute, progress, queuedTurn]);
 
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
+  useFrame((_, rawDelta) => {
+    const state = useGardenStore.getState();
+    if (state.mode === 'runner' && (state.isPaused || state.runnerState !== 'playing')) return;
+    gameplayTimeRef.current += Math.min(0.05, rawDelta);
+    const t = gameplayTimeRef.current;
     if (seedGroupRef.current) {
       for (const child of seedGroupRef.current.children) {
         child.rotation.y = t * 2.4;

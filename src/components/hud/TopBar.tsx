@@ -144,6 +144,11 @@ export function TopBar() {
             <Zap className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Runner</span>
           </button>
+            {mode === 'tour' && (
+              <a href="/expedition/3d" className="rounded-lg bg-amber-200 px-2 py-1.5 text-xs font-bold text-emerald-950">
+                Story
+              </a>
+            )}
         </div>
 
         <button

@@ -1,19 +1,16 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { Compass, LocateFixed, MapPin, Navigation, X } from 'lucide-react';
 import {
   ENTRY_GATES,
-  poiWorldPositions,
   speciesPOIs,
 } from '@/lib/gis/data';
-import { enuToLatLon, latLonToENU } from '@/lib/gis/projection';
-import { KalmanGPSFilter } from '@/lib/gis/kalmanGps';
+import { enuToLatLon } from '@/lib/gis/projection';
+import { GPS_MAX_AGE_MS, LiveGPSNavigator } from '@/lib/gis/liveNavigation';
 import {
   computeNextTurnInstruction,
   distanceFromEntebbeGardensMeters,
-  getCardinalDirection,
-  snapWorldToNearestTrail,
 } from '@/lib/gis/phoneGps';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 
@@ -31,21 +28,15 @@ export function LiveGPSController() {
   const plannedRoute = useGardenStore((s) => s.plannedRoute);
   const targetPoiId = useGardenStore((s) => s.targetPoiId);
   const routeLabel = useGardenStore((s) => s.routeLabel);
+  const gpsArrived = useGardenStore((s) => s.gpsArrived);
 
   const setGpsMode = useGardenStore((s) => s.setGpsMode);
   const updateGpsState = useGardenStore((s) => s.updateGpsState);
-  const setTraversalState = useGardenStore((s) => s.setTraversalState);
   const navigateToPOI = useGardenStore((s) => s.navigateToPOI);
 
-  const kalmanRef = useRef<KalmanGPSFilter | null>(null);
-  const lastFixTimeRef = useRef<number>(0);
-
-  // Live Phone Geolocation Watcher with 2D Kalman Filtering + 250ms Dead-Reckoning Coasting
+  // Only observed, trustworthy fixes may change live traversal or route progress.
   useEffect(() => {
-    if (gpsMode !== 'live') {
-      kalmanRef.current?.reset();
-      return;
-    }
+    if (gpsMode !== 'live') return;
     if (typeof window === 'undefined' || !('geolocation' in navigator)) {
       updateGpsState({
         gpsStatus: 'unsupported',
@@ -54,70 +45,34 @@ export function LiveGPSController() {
       return;
     }
 
-    if (!kalmanRef.current) {
-      kalmanRef.current = new KalmanGPSFilter();
-    } else {
-      kalmanRef.current.reset();
-    }
-    lastFixTimeRef.current = performance.now();
-
-    const applySmoothedPosition = (
-      sx: number,
-      sz: number,
-      headingRad: number | null
-    ) => {
-      const activeEdgeId = useGardenStore.getState().currentEdgeId;
-      const snapped = snapWorldToNearestTrail(sx, sz, activeEdgeId);
-      setTraversalState({
-        currentEdgeId: snapped.edgeId,
-        progress: snapped.progress,
-        worldX: snapped.snappedX,
-        worldZ: snapped.snappedZ,
-        currentZoneId: snapped.zone,
-        heading: headingRad ?? undefined,
-      });
-    };
+    const navigatorState = new LiveGPSNavigator();
+    let active = true;
+    let lastTrustedTimestamp: number | null = null;
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        if (!active || useGardenStore.getState().gpsMode !== 'live') return;
         const { latitude, longitude, accuracy, heading } = pos.coords;
-        const distFromPark = distanceFromEntebbeGardensMeters(latitude, longitude);
-        const now = performance.now();
-        const dtSec = Math.max(0.1, (now - lastFixTimeRef.current) / 1000);
-        lastFixTimeRef.current = now;
-
-        if (distFromPark <= 1500) {
-          const [rawX, rawZ] = latLonToENU(latitude, longitude);
-          const est = kalmanRef.current!.update(rawX, rawZ, accuracy, dtSec);
-          const deviceHeading =
-            typeof heading === 'number' && Number.isFinite(heading)
-              ? (heading * Math.PI) / 180
-              : est.headingRad;
-
-          updateGpsState({
-            gpsStatus: 'on_site',
-            gpsLat: latitude,
-            gpsLon: longitude,
-            gpsAccuracy: Math.round(accuracy),
-            gpsDistanceToPark: Math.round(distFromPark),
-            gpsMessage: `Kalman On-Site GPS · ±${Math.round(accuracy)}m`,
-          });
-          applySmoothedPosition(est.x, est.z, deviceHeading);
-        } else {
-          const km = (distFromPark / 1000).toFixed(1);
-          updateGpsState({
-            gpsStatus: 'off_site',
-            gpsLat: latitude,
-            gpsLon: longitude,
-            gpsAccuracy: Math.round(accuracy),
-            gpsDistanceToPark: Math.round(distFromPark),
-            gpsMessage: `You are ${km} km from Entebbe Botanical Gardens.`,
-          });
-        }
+        const result = navigatorState.process(
+          { latitude, longitude, accuracy, heading, timestamp: pos.timestamp },
+          useGardenStore.getState()
+        );
+        if (result.traversal) lastTrustedTimestamp = pos.timestamp;
+        useGardenStore.setState({
+          gpsStatus: result.gpsStatus,
+          gpsMessage: result.gpsMessage,
+          gpsLat: Number.isFinite(latitude) ? latitude : null,
+          gpsLon: Number.isFinite(longitude) ? longitude : null,
+          gpsAccuracy: Number.isFinite(accuracy) ? Math.round(accuracy) : null,
+          gpsDistanceToPark: Number.isFinite(latitude) && Number.isFinite(longitude)
+            ? Math.round(distanceFromEntebbeGardensMeters(latitude, longitude)) : null,
+          ...(result.traversal ?? {}),
+        });
       },
       (err) => {
+        if (!active || useGardenStore.getState().gpsMode !== 'live') return;
         updateGpsState({
-          gpsStatus: 'denied',
+          gpsStatus: err.code === err.PERMISSION_DENIED ? 'denied' : 'stale',
           gpsMessage:
             err.code === err.PERMISSION_DENIED
               ? 'Location permission denied. Enable GPS or use Simulated On-Site GPS.'
@@ -131,21 +86,19 @@ export function LiveGPSController() {
       }
     );
 
-    // Smooth dead-reckoning coasting between 1 Hz GPS fixes while on-site
-    const coastInterval = window.setInterval(() => {
-      if (useGardenStore.getState().gpsStatus !== 'on_site') return;
-      if (!kalmanRef.current?.isInitialized()) return;
-      const est = kalmanRef.current.predict(0.25);
-      if (est.speedMetersPerSec > 0.25) {
-        applySmoothedPosition(est.x, est.z, est.headingRad);
+    const staleInterval = window.setInterval(() => {
+      if (lastTrustedTimestamp !== null && Date.now() - lastTrustedTimestamp > GPS_MAX_AGE_MS &&
+        useGardenStore.getState().gpsStatus === 'on_site') {
+        updateGpsState({ gpsStatus: 'stale', gpsMessage: 'GPS signal is stale. Holding your last trusted position.' });
       }
-    }, 250);
+    }, 1000);
 
     return () => {
+      active = false;
       navigator.geolocation.clearWatch(watchId);
-      window.clearInterval(coastInterval);
+      window.clearInterval(staleInterval);
     };
-  }, [gpsMode, setTraversalState, updateGpsState]);
+  }, [gpsMode, updateGpsState]);
 
   const simLatLon = enuToLatLon(worldX, worldZ);
 
@@ -159,31 +112,24 @@ export function LiveGPSController() {
     { gate: ENTRY_GATES[0], dist: Infinity }
   );
 
-  const targetPos = targetPoiId ? poiWorldPositions[targetPoiId] : null;
   const targetPoi = targetPoiId ? speciesPOIs.find((p) => p.id === targetPoiId) : null;
   const destTitle =
     targetPoi?.title ?? (routeLabel ? routeLabel.replace(/^Route to\s+/i, '') : 'Destination');
 
   const turnInstruction =
-    plannedRoute.length > 0 || targetPoi
+    plannedRoute.length > 0 || targetPoi || routeLabel
       ? computeNextTurnInstruction({
           currentEdgeId,
           forward,
           progress,
           plannedRoute,
           destinationName: destTitle,
+          arrivalThresholdMeters: gpsMode === 'live' ? -1 : undefined,
         })
       : null;
 
-  const fallbackDist = targetPos
-    ? Math.round(Math.hypot(targetPos[0] - worldX, targetPos[1] - worldZ))
-    : null;
-  const fallbackDir = targetPos
-    ? getCardinalDirection(worldX, worldZ, targetPos[0], targetPos[1])
-    : null;
-
   return (
-    <div className="pointer-events-auto fixed left-3 top-20 z-30 w-76 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-sky-400/40 bg-slate-950/92 p-3 text-xs text-sky-50 shadow-2xl backdrop-blur-xl sm:left-4">
+    <div role="region" aria-label="GPS navigation" className="pointer-events-auto fixed left-3 top-20 z-30 w-76 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-sky-400/40 bg-slate-950/92 p-3 text-xs text-sky-50 shadow-2xl backdrop-blur-xl sm:left-4">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span
@@ -221,15 +167,13 @@ export function LiveGPSController() {
                 Live Trail Guidance
               </div>
               <div className="mt-0.5 text-sm font-bold text-white">
-                {turnInstruction.headline}
+                {gpsMode === 'live' && gpsArrived
+                  ? `Reached mapped trail access for ${destTitle}`
+                  : gpsMode === 'live' && turnInstruction.totalRemainingMeters <= 8
+                    ? 'Near trail access; waiting for a precise fix'
+                    : turnInstruction.headline}
               </div>
               <div className="text-[11px] text-sky-200/90">{turnInstruction.subtext}</div>
-            </div>
-          ) : targetPoi && fallbackDist !== null && fallbackDir ? (
-            <div className="rounded-xl bg-sky-500/20 px-3 py-2">
-              <div className="text-sm font-bold text-white">
-                Head {fallbackDir} · {fallbackDist} m remaining
-              </div>
             </div>
           ) : (
             <div className="rounded-xl bg-white/5 px-3 py-2 text-[11px] text-sky-100/85">
@@ -249,7 +193,7 @@ export function LiveGPSController() {
             <span>
               {simLatLon.lat.toFixed(5)}°N, {simLatLon.lon.toFixed(5)}°E
             </span>
-            <span>±{gpsAccuracy ?? 4}m Kalman</span>
+            <span>±{gpsAccuracy ?? 4}m GPS</span>
           </div>
 
           <div className="flex gap-1.5 pt-0.5">
@@ -271,18 +215,18 @@ export function LiveGPSController() {
         </div>
       )}
 
-      {(gpsStatus === 'off_site' || gpsStatus === 'denied' || gpsStatus === 'unsupported') && (
+      {gpsStatus !== 'on_site' && gpsStatus !== 'locating' && gpsStatus !== 'idle' && (
         <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
           <p className="text-[11px] leading-relaxed text-sky-100/80">
             {gpsStatus === 'off_site' && gpsDistanceToPark
-              ? `Live phone tracking locks automatically within 1.5 km of Entebbe Botanical Gardens. Preview on-site walking guidance now:`
-              : `Use Simulated On-Site GPS to preview real-time Kalman walking navigation starting from the Main Entry Gate.`}
+              ? `Live guidance requires an accurate fix near a mapped garden trail. You can preview a simulated walk instead.`
+              : `Live guidance is on hold. Your last trusted trail position is preserved. You can also preview a simulated walk.`}
           </p>
           <button
             type="button"
             onClick={() => {
-              navigateToPOI('poi-north-gate', 'Main Entry Gate', true);
               setGpsMode('simulated');
+              navigateToPOI('poi-north-gate', 'Main Entry Gate', true);
             }}
             className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-sky-500 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
           >
