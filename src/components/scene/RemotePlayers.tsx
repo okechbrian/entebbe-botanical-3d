@@ -113,6 +113,7 @@ function RemoteRangerAvatar({
           speed={player.speed}
           isJumping={player.isJumping}
           isSliding={player.isSliding}
+          showFieldPack={activeGlbUrl === BUNDLED_RANGER_GLB_PATH}
           onError={onGlbError}
         />
       ) : (

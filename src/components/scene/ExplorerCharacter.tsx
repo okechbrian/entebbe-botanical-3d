@@ -543,11 +543,11 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       const sx = Math.sin(orbitYaw);
       const sz = Math.cos(orbitYaw);
       const targetCam = new THREE.Vector3(
-        wx + sx * 2.15,
-        wy + 1.72 + lookPitchOffsetRef.current * 1.1,
-        wz + sz * 2.15
+        wx + sx * 2.45,
+        wy + 1.5 + lookPitchOffsetRef.current * 1.1,
+        wz + sz * 2.45
       );
-      const targetLook = new THREE.Vector3(wx, wy + 1.56, wz);
+      const targetLook = new THREE.Vector3(wx, wy + 1.24, wz);
       camPosRef.current.lerp(targetCam, expDampFactor(10, delta));
       camLookRef.current.lerp(targetLook, expDampFactor(12, delta));
     } else {
@@ -649,6 +649,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
               modelUrl={activeGlbUrl}
               visible={pov !== 'first'}
               locomotionRef={glbLocomotionRef}
+              showFieldPack={activeGlbUrl === BUNDLED_RANGER_GLB_PATH}
               onError={handleGlbError}
             />
             {shieldActive && pov !== 'first' && (

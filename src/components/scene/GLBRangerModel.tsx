@@ -6,6 +6,7 @@ import { useFrame } from '@react-three/fiber';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { clone as cloneSkinnedScene } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { expDampFactor } from '@/lib/gis/splineMath';
 import {
   matchAnimationClips,
   selectLocomotionState,
@@ -83,6 +84,8 @@ export interface GLBRangerModelProps {
   isSliding?: boolean;
   locomotionRef?: React.MutableRefObject<LiveLocomotionSample>;
   targetHeightMeters?: number;
+  facingYawOffset?: number;
+  showFieldPack?: boolean;
   onError?: () => void;
 }
 
@@ -98,6 +101,8 @@ export function GLBRangerModel({
   isSliding = false,
   locomotionRef,
   targetHeightMeters = 1.78,
+  facingYawOffset = 0,
+  showFieldPack = false,
   onError,
 }: GLBRangerModelProps) {
   const [loadedGltf, setLoadedGltf] = useState<GLTF | null>(null);
@@ -105,6 +110,7 @@ export function GLBRangerModel({
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
   const actionsRef = useRef<Map<string, THREE.AnimationAction>>(new Map());
   const activeClipRef = useRef<string | null>(null);
+  const stridePhaseRef = useRef(0);
   const onErrorRef = useRef(onError);
 
   useEffect(() => {
@@ -144,17 +150,42 @@ export function GLBRangerModel({
     const scale = size.y > 0.001 ? targetHeightMeters / size.y : 1;
     cloned.scale.setScalar(scale);
     cloned.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+    if (facingYawOffset !== 0) {
+      cloned.rotation.y += facingYawOffset;
+    }
 
     cloned.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.frustumCulled = false;
+        // Recompute smooth vertex normals when trimesh/TRELLIS exports omit NORMAL attributes
+        if (obj.geometry && !obj.geometry.attributes.normal) {
+          obj.geometry.computeVertexNormals();
+        }
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            // Fix trimesh/TRELLIS glTF exports that omit metallicFactor (glTF spec defaults to 1.0)
+            if (!mat.metalnessMap && mat.metalness > 0.45) {
+              mat.metalness = 0.04;
+            }
+            mat.roughness = Math.min(mat.roughness, 0.78);
+            mat.flatShading = false;
+            // Gentle albedo fill keeps facial features, hat, and vest vibrant in rainforest shade
+            if (mat.map && !mat.emissiveMap) {
+              mat.emissiveMap = mat.map;
+              mat.emissive = new THREE.Color('#ffffff');
+              mat.emissiveIntensity = 0.34;
+            }
+            mat.needsUpdate = true;
+          }
+        }
       }
     });
 
     const clipNames = loadedGltf.animations.map((c) => c.name);
     const matched = matchAnimationClips(clipNames);
     return { scene: cloned, animations: loadedGltf.animations, matched };
-  }, [loadedGltf, targetHeightMeters]);
+  }, [loadedGltf, targetHeightMeters, facingYawOffset]);
 
   useEffect(() => {
     if (!prepared) return;
@@ -222,13 +253,36 @@ export function GLBRangerModel({
             : 1.0;
       mixerRef.current.update(dt);
     } else if (groupRef.current) {
-      // Graceful procedural bounce & slide tilt if a static unrigged .glb mesh is previewed
-      const bob =
-        curSpeed > 0.3 && !curJump
-          ? Math.abs(Math.sin(clock.elapsedTime * curSpeed * 1.3)) * 0.08
+      // Lively procedural gait, idle breathing, jump tuck, and slide lean for unrigged static .glb meshes
+      const damp = expDampFactor(11, dt);
+      if (curSpeed > 0.3 && !curJump && !curSlide) {
+        stridePhaseRef.current += dt * Math.min(18, curSpeed) * 1.45;
+      }
+      const phase = stridePhaseRef.current;
+      const isMoving = curSpeed > 0.3 && !curJump && !curSlide;
+      const targetY = curSlide
+        ? -0.4
+        : isMoving
+          ? Math.abs(Math.sin(phase)) * (curSpeed > 7 ? 0.11 : 0.065)
           : 0;
-      groupRef.current.position.y = curSlide ? -0.35 : bob;
-      groupRef.current.rotation.x = curSlide ? -0.65 : curSpeed > 7 ? 0.14 : 0;
+      const targetRotX = curSlide
+        ? -0.78
+        : curJump
+          ? -0.18
+          : curSpeed > 7
+            ? 0.16
+            : isMoving
+              ? 0.07
+              : 0;
+      const targetRotZ = isMoving ? Math.sin(phase) * (curSpeed > 7 ? 0.075 : 0.045) : 0;
+      const targetRotY = isMoving ? Math.sin(phase) * (curSpeed > 7 ? 0.1 : 0.055) : 0;
+      const breathScale = !isMoving && !curJump && !curSlide ? 1 + Math.sin(clock.elapsedTime * 2.3) * 0.012 : 1;
+
+      groupRef.current.position.y += (targetY - groupRef.current.position.y) * damp;
+      groupRef.current.rotation.x += (targetRotX - groupRef.current.rotation.x) * damp;
+      groupRef.current.rotation.z += (targetRotZ - groupRef.current.rotation.z) * damp;
+      groupRef.current.rotation.y += (targetRotY - groupRef.current.rotation.y) * damp;
+      groupRef.current.scale.set(1, breathScale, 1);
     }
   });
 
@@ -237,6 +291,34 @@ export function GLBRangerModel({
   return (
     <group ref={groupRef} visible={visible}>
       <primitive object={prepared.scene} />
+      {showFieldPack && prepared.animations.length === 0 && (
+        <group position={[0, 1.13, -0.185]}>
+          {/* Canvas Botanical Field Backpack */}
+          <mesh>
+            <boxGeometry args={[0.29, 0.36, 0.13]} />
+            <meshStandardMaterial color="#7e6a4a" roughness={0.84} />
+          </mesh>
+          {/* Forest-Green Top Flap */}
+          <mesh position={[0, 0.13, -0.015]}>
+            <boxGeometry args={[0.31, 0.12, 0.14]} />
+            <meshStandardMaterial color="#3c5e38" roughness={0.82} />
+          </mesh>
+          {/* Brass Buckles */}
+          <mesh position={[-0.08, 0.06, -0.075]}>
+            <boxGeometry args={[0.032, 0.045, 0.02]} />
+            <meshStandardMaterial color="#d8a63c" metalness={0.5} roughness={0.35} />
+          </mesh>
+          <mesh position={[0.08, 0.06, -0.075]}>
+            <boxGeometry args={[0.032, 0.045, 0.02]} />
+            <meshStandardMaterial color="#d8a63c" metalness={0.5} roughness={0.35} />
+          </mesh>
+          {/* Rolled Olive Botanical Specimen Mat */}
+          <mesh position={[0, 0.225, -0.01]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.048, 0.048, 0.32, 12]} />
+            <meshStandardMaterial color="#5c7244" roughness={0.86} />
+          </mesh>
+        </group>
+      )}
     </group>
   );
 }
