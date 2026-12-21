@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import {
@@ -24,6 +24,11 @@ import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
 import { computeRangerExpression } from '@/lib/character/rangerExpressions';
 import { RangerAvatarMesh } from './RangerAvatarMesh';
+import {
+  BUNDLED_RANGER_GLB_PATH,
+  checkBundledRangerGLB,
+  GLBRangerModel,
+} from './GLBRangerModel';
 import { poiWorldPositions } from '@/lib/gis/data';
 
 interface ExplorerCharacterProps {
@@ -35,7 +40,23 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const pov = useGardenStore((s) => s.pov);
   const wardrobe = useGardenStore((s) => s.wardrobe);
   const expression = useGardenStore((s) => s.expression);
+  const customGlbUrl = useGardenStore((s) => s.customGlbUrl);
+  const runnerState = useGardenStore((s) => s.runnerState);
   const shieldActive = useGardenStore((s) => s.shieldRemaining > 0);
+  const [hasBundledGlb, setHasBundledGlb] = useState(false);
+  const [glbFailed, setGlbFailed] = useState(false);
+  const handleGlbError = useCallback(() => setGlbFailed(true), []);
+
+  useEffect(() => {
+    void checkBundledRangerGLB().then(setHasBundledGlb);
+  }, []);
+
+  useEffect(() => {
+    setGlbFailed(false);
+  }, [customGlbUrl]);
+
+  const activeGlbUrl =
+    !glbFailed ? (customGlbUrl ?? (hasBundledGlb ? BUNDLED_RANGER_GLB_PATH : null)) : null;
 
   const characterRef = useRef<THREE.Group>(null);
   const leftLegRef = useRef<THREE.Group>(null);
@@ -72,6 +93,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const localProgressRef = useRef(0.08);
   const lastStoreProgressRef = useRef(0.08);
   const gameplayTimeRef = useRef(0);
+  const glbLocomotionRef = useRef({ speed: 0, isJumping: false, isSliding: false });
 
   // Mouse / touch free-look drag in Tour mode
   useEffect(() => {
@@ -119,7 +141,6 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   }, [gl.domElement]);
 
   // Reset collected seeds & grant spawn grace period when starting a fresh run
-  const runnerState = useGardenStore((s) => s.runnerState);
   useEffect(() => {
     if (runnerState === 'playing') {
       const dist = useGardenStore.getState().distanceMeters;
@@ -357,6 +378,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
       const swing = speed > 0.2 ? Math.sin(stridePhaseRef.current) * 0.72 : 0;
       const isSliding = slideTimerRef.current > 0;
+      glbLocomotionRef.current.speed = speed;
+      glbLocomotionRef.current.isJumping = jumpHeightRef.current > 0.08;
+      glbLocomotionRef.current.isSliding = isSliding;
 
       if (torsoRef.current) {
         torsoRef.current.position.y = isSliding ? 0.58 : 1.05;
@@ -619,20 +643,44 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         <meshBasicMaterial color="#05160c" transparent opacity={0.38} depthWrite={false} />
       </mesh>
       <group ref={characterRef} position={[-220, 2.5, -25]}>
-        <RangerAvatarMesh
-          visible={pov !== 'first'}
-          wardrobe={wardrobe}
-          expression={expression}
-          shieldActive={shieldActive}
-          torsoRef={torsoRef}
-          leftLegRef={leftLegRef}
-          rightLegRef={rightLegRef}
-          leftKneeRef={leftKneeRef}
-          rightKneeRef={rightKneeRef}
-          leftArmRef={leftArmRef}
-          rightArmRef={rightArmRef}
-          shieldAuraRef={shieldAuraRef}
-        />
+        {activeGlbUrl ? (
+          <>
+            <GLBRangerModel
+              modelUrl={activeGlbUrl}
+              visible={pov !== 'first'}
+              locomotionRef={glbLocomotionRef}
+              onError={handleGlbError}
+            />
+            {shieldActive && pov !== 'first' && (
+              <mesh ref={shieldAuraRef} position={[0, 1.05, 0]}>
+                <sphereGeometry args={[0.88, 16, 12]} />
+                <meshStandardMaterial
+                  color="#34d399"
+                  emissive="#10b981"
+                  emissiveIntensity={0.6}
+                  transparent
+                  opacity={0.24}
+                  wireframe
+                />
+              </mesh>
+            )}
+          </>
+        ) : (
+          <RangerAvatarMesh
+            visible={pov !== 'first'}
+            wardrobe={wardrobe}
+            expression={expression}
+            shieldActive={shieldActive}
+            torsoRef={torsoRef}
+            leftLegRef={leftLegRef}
+            rightLegRef={rightLegRef}
+            leftKneeRef={leftKneeRef}
+            rightKneeRef={rightKneeRef}
+            leftArmRef={leftArmRef}
+            rightArmRef={rightArmRef}
+            shieldAuraRef={shieldAuraRef}
+          />
+        )}
       </group>
     </>
   );

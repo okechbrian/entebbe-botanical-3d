@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { WARDROBE_PALETTES } from '@/lib/character/rangerExpressions';
@@ -8,8 +8,21 @@ import { expDampFactor } from '@/lib/gis/splineMath';
 import { createPlayerBubbleTexture } from '@/lib/textures/spriteLabels';
 import type { RemotePlayerState } from '@/lib/multiplayer/types';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import {
+  BUNDLED_RANGER_GLB_PATH,
+  checkBundledRangerGLB,
+  GLBRangerModel,
+} from './GLBRangerModel';
 
-function RemoteRangerAvatar({ player }: { player: RemotePlayerState }) {
+function RemoteRangerAvatar({
+  player,
+  activeGlbUrl,
+  onGlbError,
+}: {
+  player: RemotePlayerState;
+  activeGlbUrl: string | null;
+  onGlbError?: () => void;
+}) {
   const palette = WARDROBE_PALETTES[player.wardrobe] ?? WARDROBE_PALETTES.park_ranger;
   const setSocialOpen = useGardenStore((s) => s.setSocialOpen);
   const navigateToWorldPoint = useGardenStore((s) => s.navigateToWorldPoint);
@@ -93,47 +106,60 @@ function RemoteRangerAvatar({ player }: { player: RemotePlayerState }) {
         <meshBasicMaterial color="#05160c" transparent opacity={0.35} depthWrite={false} />
       </mesh>
 
-      {/* Lightweight Sculpted Remote Ranger Body */}
-      <group position={[0, player.isSliding ? 0.65 : 1.05, 0]}>
-        <mesh position={[0, 0.24, 0]}>
-          <capsuleGeometry args={[0.2, 0.34, 6, 10]} />
-          <meshStandardMaterial color={palette.vest} roughness={0.84} />
-        </mesh>
-        <mesh position={[0, 0.24, -0.22]}>
-          <boxGeometry args={[0.3, 0.36, 0.16]} />
-          <meshStandardMaterial color={palette.pack} roughness={0.88} />
-        </mesh>
-        <mesh position={[0, 0.7, 0]}>
-          <sphereGeometry args={[0.175, 12, 12]} />
-          <meshStandardMaterial color="#7c4c2f" roughness={0.65} />
-        </mesh>
-        {/* Woven Hat */}
-        <mesh position={[0, 0.84, 0]}>
-          <cylinderGeometry args={[0.34, 0.38, 0.035, 14]} />
-          <meshStandardMaterial color={palette.hat} roughness={0.86} />
-        </mesh>
-        <mesh position={[0, 0.91, 0]}>
-          <cylinderGeometry args={[0.16, 0.19, 0.12, 12]} />
-          <meshStandardMaterial color={palette.hat} roughness={0.86} />
-        </mesh>
-        <mesh ref={leftArmRef} position={[-0.27, 0.24, 0]}>
-          <capsuleGeometry args={[0.06, 0.36, 5, 8]} />
-          <meshStandardMaterial color={palette.shirt} roughness={0.82} />
-        </mesh>
-        <mesh ref={rightArmRef} position={[0.27, 0.24, 0]}>
-          <capsuleGeometry args={[0.06, 0.36, 5, 8]} />
-          <meshStandardMaterial color={palette.shirt} roughness={0.82} />
-        </mesh>
-      </group>
+      {activeGlbUrl ? (
+        <GLBRangerModel
+          modelUrl={activeGlbUrl}
+          visible
+          speed={player.speed}
+          isJumping={player.isJumping}
+          isSliding={player.isSliding}
+          onError={onGlbError}
+        />
+      ) : (
+        <>
+          {/* Lightweight Sculpted Remote Ranger Body */}
+          <group position={[0, player.isSliding ? 0.65 : 1.05, 0]}>
+            <mesh position={[0, 0.24, 0]}>
+              <capsuleGeometry args={[0.2, 0.34, 6, 10]} />
+              <meshStandardMaterial color={palette.vest} roughness={0.84} />
+            </mesh>
+            <mesh position={[0, 0.24, -0.22]}>
+              <boxGeometry args={[0.3, 0.36, 0.16]} />
+              <meshStandardMaterial color={palette.pack} roughness={0.88} />
+            </mesh>
+            <mesh position={[0, 0.7, 0]}>
+              <sphereGeometry args={[0.175, 12, 12]} />
+              <meshStandardMaterial color="#7c4c2f" roughness={0.65} />
+            </mesh>
+            {/* Woven Hat */}
+            <mesh position={[0, 0.84, 0]}>
+              <cylinderGeometry args={[0.34, 0.38, 0.035, 14]} />
+              <meshStandardMaterial color={palette.hat} roughness={0.86} />
+            </mesh>
+            <mesh position={[0, 0.91, 0]}>
+              <cylinderGeometry args={[0.16, 0.19, 0.12, 12]} />
+              <meshStandardMaterial color={palette.hat} roughness={0.86} />
+            </mesh>
+            <mesh ref={leftArmRef} position={[-0.27, 0.24, 0]}>
+              <capsuleGeometry args={[0.06, 0.36, 5, 8]} />
+              <meshStandardMaterial color={palette.shirt} roughness={0.82} />
+            </mesh>
+            <mesh ref={rightArmRef} position={[0.27, 0.24, 0]}>
+              <capsuleGeometry args={[0.06, 0.36, 5, 8]} />
+              <meshStandardMaterial color={palette.shirt} roughness={0.82} />
+            </mesh>
+          </group>
 
-      <mesh ref={leftLegRef} position={[-0.12, 0.46, 0]}>
-        <capsuleGeometry args={[0.08, 0.56, 5, 8]} />
-        <meshStandardMaterial color={palette.trousers} roughness={0.88} />
-      </mesh>
-      <mesh ref={rightLegRef} position={[0.12, 0.46, 0]}>
-        <capsuleGeometry args={[0.08, 0.56, 5, 8]} />
-        <meshStandardMaterial color={palette.trousers} roughness={0.88} />
-      </mesh>
+          <mesh ref={leftLegRef} position={[-0.12, 0.46, 0]}>
+            <capsuleGeometry args={[0.08, 0.56, 5, 8]} />
+            <meshStandardMaterial color={palette.trousers} roughness={0.88} />
+          </mesh>
+          <mesh ref={rightLegRef} position={[0.12, 0.46, 0]}>
+            <capsuleGeometry args={[0.08, 0.56, 5, 8]} />
+            <meshStandardMaterial color={palette.trousers} roughness={0.88} />
+          </mesh>
+        </>
+      )}
 
       {/* GPU Sprite Nametag + Floating Chat/Emote Speech Bubble */}
       <sprite
@@ -148,13 +174,34 @@ function RemoteRangerAvatar({ player }: { player: RemotePlayerState }) {
 
 export function RemotePlayers() {
   const remotePlayers = useGardenStore((s) => s.remotePlayers);
+  const customGlbUrl = useGardenStore((s) => s.customGlbUrl);
+  const [hasBundledGlb, setHasBundledGlb] = useState(false);
+  const [glbFailed, setGlbFailed] = useState(false);
+  const handleGlbError = useCallback(() => setGlbFailed(true), []);
+
+  useEffect(() => {
+    void checkBundledRangerGLB().then(setHasBundledGlb);
+  }, []);
+
+  useEffect(() => {
+    setGlbFailed(false);
+  }, [customGlbUrl]);
+
+  const activeGlbUrl = !glbFailed
+    ? (customGlbUrl ?? (hasBundledGlb ? BUNDLED_RANGER_GLB_PATH : null))
+    : null;
   const list = Object.values(remotePlayers);
   if (list.length === 0) return null;
 
   return (
     <group>
       {list.map((player) => (
-        <RemoteRangerAvatar key={player.id} player={player} />
+        <RemoteRangerAvatar
+          key={player.id}
+          player={player}
+          activeGlbUrl={activeGlbUrl}
+          onGlbError={handleGlbError}
+        />
       ))}
     </group>
   );

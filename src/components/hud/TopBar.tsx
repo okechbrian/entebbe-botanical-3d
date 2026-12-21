@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   CloudRain,
@@ -9,6 +9,7 @@ import {
   Footprints,
   LocateFixed,
   MapPin,
+  RotateCcw,
   Satellite,
   Shirt,
   SlidersHorizontal,
@@ -16,6 +17,7 @@ import {
   Sun,
   Sunrise,
   Sunset,
+  Upload,
   Users,
   Volume2,
   VolumeX,
@@ -44,6 +46,8 @@ export function TopBar() {
   const mode = useGardenStore((s) => s.mode);
   const pov = useGardenStore((s) => s.pov);
   const wardrobe = useGardenStore((s) => s.wardrobe);
+  const customGlbUrl = useGardenStore((s) => s.customGlbUrl);
+  const customGlbName = useGardenStore((s) => s.customGlbName);
   const quality = useGardenStore((s) => s.quality);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const weather = useGardenStore((s) => s.weather);
@@ -59,6 +63,7 @@ export function TopBar() {
   const togglePOV = useGardenStore((s) => s.togglePOV);
   const toggleSelfieView = useGardenStore((s) => s.toggleSelfieView);
   const setWardrobe = useGardenStore((s) => s.setWardrobe);
+  const setCustomGlb = useGardenStore((s) => s.setCustomGlb);
   const setQuality = useGardenStore((s) => s.setQuality);
   const setTimeOfDay = useGardenStore((s) => s.setTimeOfDay);
   const toggleWeather = useGardenStore((s) => s.toggleWeather);
@@ -70,6 +75,7 @@ export function TopBar() {
   const startRunner = useGardenStore((s) => s.startRunner);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const glbInputRef = useRef<HTMLInputElement>(null);
 
   // Auto-adapt graphics quality to 'balanced' on narrow touch-first phones for cool 60 FPS walking
   useEffect(() => {
@@ -323,6 +329,44 @@ export function TopBar() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            {/* Instant Custom 3D .glb Ranger Model Loader (Tripo3D / Mixamo) */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100">
+              <button
+                type="button"
+                onClick={() => glbInputRef.current?.click()}
+                className="flex flex-1 cursor-pointer items-center gap-2 text-left hover:text-white"
+                title="Preview a Tripo3D or Mixamo rigged .glb character live"
+              >
+                <Upload className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                <span className="truncate font-medium">
+                  {customGlbName ? `3D: ${customGlbName}` : 'Load .glb Ranger'}
+                </span>
+              </button>
+              {customGlbUrl && (
+                <button
+                  type="button"
+                  onClick={() => setCustomGlb(null, null)}
+                  title="Reset to Built-In Ranger"
+                  className="cursor-pointer rounded p-1 text-rose-300 hover:bg-white/10"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <input
+                ref={glbInputRef}
+                type="file"
+                accept=".glb,.gltf"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const blobUrl = URL.createObjectURL(file);
+                  setCustomGlb(blobUrl, file.name);
+                  e.target.value = '';
+                }}
+              />
             </div>
 
             <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100">

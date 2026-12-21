@@ -73,6 +73,8 @@ interface GardenStore {
   pov: POVMode;
   wardrobe: WardrobePreset;
   expression: RangerExpression;
+  customGlbUrl: string | null;
+  customGlbName: string | null;
   quality: QualityTier;
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
@@ -155,6 +157,7 @@ interface GardenStore {
   toggleSelfieView: () => void;
   setWardrobe: (wardrobe: WardrobePreset) => void;
   setExpression: (expression: RangerExpression) => void;
+  setCustomGlb: (url: string | null, name?: string | null) => void;
   setQuality: (q: QualityTier) => void;
   setTimeOfDay: (tod: TimeOfDay) => void;
   toggleWeather: () => void;
@@ -224,6 +227,8 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   pov: 'third',
   wardrobe: 'park_ranger',
   expression: 'curious_smile',
+  customGlbUrl: null,
+  customGlbName: null,
   quality: 'balanced',
   timeOfDay: 'noon',
   weather: 'clear',
@@ -323,6 +328,13 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     set((s) => ({ pov: s.pov === 'selfie' ? 'third' : 'selfie' })),
   setWardrobe: (wardrobe) => set({ wardrobe }),
   setExpression: (expression) => set({ expression }),
+  setCustomGlb: (url, name = null) =>
+    set((s) => {
+      if (s.customGlbUrl && s.customGlbUrl.startsWith('blob:') && s.customGlbUrl !== url) {
+        URL.revokeObjectURL(s.customGlbUrl);
+      }
+      return { customGlbUrl: url, customGlbName: name };
+    }),
   setQuality: (quality) => set({ quality }),
   setTimeOfDay: (timeOfDay) => set({ timeOfDay }),
   toggleWeather: () => set((s) => ({ weather: s.weather === 'clear' ? 'rain' : 'clear' })),
