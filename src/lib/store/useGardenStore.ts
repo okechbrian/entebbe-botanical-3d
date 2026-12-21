@@ -119,6 +119,8 @@ interface GardenStore {
   runnerSpeed: number;
   distanceMeters: number;
   seedsCollected: number;
+  comboStreak: number;
+  comboMultiplier: number;
   bonusPoints: number;
   wildlifeDodges: number;
   score: number;
@@ -229,7 +231,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   expression: 'curious_smile',
   customGlbUrl: null,
   customGlbName: null,
-  quality: 'balanced',
+  quality: 'high',
   timeOfDay: 'noon',
   weather: 'clear',
   satelliteEnabled: true,
@@ -266,9 +268,11 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   customWaypoints: loadCustomWaypoints(),
 
   runnerState: 'ready',
-  runnerSpeed: 11.5,
+  runnerSpeed: 14.5,
   distanceMeters: 0,
   seedsCollected: 0,
+  comboStreak: 0,
+  comboMultiplier: 1,
   bonusPoints: 0,
   wildlifeDodges: 0,
   score: 0,
@@ -309,9 +313,11 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       lane: 0,
       queuedTurn: null,
       runnerState: mode === 'runner' ? 'playing' : s.runnerState,
-      runnerSpeed: mode === 'runner' ? 11.5 : s.runnerSpeed,
+      runnerSpeed: mode === 'runner' ? 14.5 : s.runnerSpeed,
       distanceMeters: mode === 'runner' ? 0 : s.distanceMeters,
       seedsCollected: mode === 'runner' ? 0 : s.seedsCollected,
+      comboStreak: mode === 'runner' ? 0 : s.comboStreak,
+      comboMultiplier: mode === 'runner' ? 1 : s.comboMultiplier,
       bonusPoints: mode === 'runner' ? 0 : s.bonusPoints,
       wildlifeDodges: mode === 'runner' ? 0 : s.wildlifeDodges,
       score: mode === 'runner' ? 0 : s.score,
@@ -598,9 +604,11 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       lane: 0,
       queuedTurn: null,
       runnerState: 'playing',
-      runnerSpeed: 11.5,
+      runnerSpeed: 14.5,
       distanceMeters: 0,
       seedsCollected: 0,
+      comboStreak: 0,
+      comboMultiplier: 1,
       bonusPoints: 0,
       wildlifeDodges: 0,
       score: 0,
@@ -637,9 +645,11 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       gpsMessage: null,
       gpsArrived: false,
       runnerState: 'playing',
-      runnerSpeed: 11.5,
+      runnerSpeed: 14.5,
       distanceMeters: 0,
       seedsCollected: 0,
+      comboStreak: 0,
+      comboMultiplier: 1,
       bonusPoints: 0,
       wildlifeDodges: 0,
       score: 0,
@@ -657,26 +667,53 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   addSeedPickup: () =>
     set((s) => {
       const seedsCollected = s.seedsCollected + 1;
-      const mult = s.surgeRemaining > 0 ? 1.5 : 1;
-      const bonusPoints = s.bonusPoints + (mult > 1 ? 12 : 0);
+      const comboStreak = s.comboStreak + 1;
+      const comboMultiplier = Math.min(5, 1 + Math.floor(comboStreak / 6));
+      const surgeMult = s.surgeRemaining > 0 ? 1.5 : 1;
+      const seedValue = Math.round(25 * comboMultiplier * surgeMult);
+      const extraBonus = seedValue - 25;
+      const bonusPoints = s.bonusPoints + extraBonus;
       const score = Math.floor(s.distanceMeters) + seedsCollected * 25 + bonusPoints;
       const highScore = Math.max(s.highScore, score);
       if (typeof window !== 'undefined' && highScore > s.highScore) {
         window.localStorage.setItem('ebg_high_score', String(highScore));
       }
-      return { seedsCollected, bonusPoints, score, highScore };
+      const milestoneToast =
+        comboStreak > 0 && comboStreak % 6 === 0 && comboMultiplier <= 5
+          ? `${comboMultiplier}x Combo Streak!`
+          : s.bonusToast;
+      return {
+        seedsCollected,
+        comboStreak,
+        comboMultiplier,
+        bonusPoints,
+        score,
+        highScore,
+        bonusToast: milestoneToast,
+      };
     }),
 
   addBonus: (points, toast, isWildlifeDodge = false) =>
     set((s) => {
-      const bonusPoints = s.bonusPoints + points;
+      const comboStreak = s.comboStreak + 2;
+      const comboMultiplier = Math.min(5, 1 + Math.floor(comboStreak / 6));
+      const scaledPoints = Math.round(points * comboMultiplier);
+      const bonusPoints = s.bonusPoints + scaledPoints;
       const wildlifeDodges = s.wildlifeDodges + (isWildlifeDodge ? 1 : 0);
       const score = Math.floor(s.distanceMeters) + s.seedsCollected * 25 + bonusPoints;
       const highScore = Math.max(s.highScore, score);
       if (typeof window !== 'undefined' && highScore > s.highScore) {
         window.localStorage.setItem('ebg_high_score', String(highScore));
       }
-      return { bonusPoints, wildlifeDodges, score, highScore, bonusToast: toast };
+      return {
+        comboStreak,
+        comboMultiplier,
+        bonusPoints,
+        wildlifeDodges,
+        score,
+        highScore,
+        bonusToast: comboMultiplier > 1 ? `${toast} (${comboMultiplier}x)` : toast,
+      };
     }),
 
   activatePowerUp: (kind) =>
@@ -693,6 +730,8 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   consumeShieldHit: () =>
     set({
       shieldRemaining: 0,
+      comboStreak: 0,
+      comboMultiplier: 1,
       bonusToast: 'Canopy Shield Absorbed Impact!',
     }),
 
@@ -727,6 +766,8 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       return {
         runnerState: 'crashed',
         crashReason,
+        comboStreak: 0,
+        comboMultiplier: 1,
         magnetRemaining: 0,
         shieldRemaining: 0,
         surgeRemaining: 0,

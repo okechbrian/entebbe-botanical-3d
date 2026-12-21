@@ -27,6 +27,7 @@ function buildShorelineEastXLookup(): (z: number) => number {
 }
 
 export function TerrainAndShore() {
+  const mode = useGardenStore((s) => s.mode);
   const quality = useGardenStore((s) => s.quality);
   const weather = useGardenStore((s) => s.weather);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
@@ -103,12 +104,13 @@ export function TerrainAndShore() {
     };
   }, [terrainGeometry]);
 
-  // 2. Material-batched trail geometry: merges 61 OSM trail segments into 3 draw calls (murram, stone steps, boardwalk)
+  // 2. Material-batched trail geometry: merges 61 OSM trail segments into 3 draw calls + subtle 3-lane arcade runner dividers
   const batchedTrails = useMemo(() => {
-    const halfW = 1.95;
+    const halfW = 2.15;
     const murramParts: THREE.BufferGeometry[] = [];
     const stepsParts: THREE.BufferGeometry[] = [];
     const boardwalkParts: THREE.BufferGeometry[] = [];
+    const laneStripeParts: THREE.BufferGeometry[] = [];
 
     for (const edge of gardensGIS.edges) {
       const pts = edge.points;
@@ -172,6 +174,41 @@ export function TerrainAndShore() {
       if (edge.highway === 'steps') stepsParts.push(nonIndexed);
       else if (edge.zone === 'lakeshore' && edge.highway === 'footway') boardwalkParts.push(nonIndexed);
       else murramParts.push(nonIndexed);
+
+      // Build subtle 3-lane divider ribbons at ±0.675m (halfway between center lane 0 and outer lanes ±1.35m)
+      for (const dividerX of [-0.675, 0.675]) {
+        const sPos: number[] = [];
+        const sIdx: number[] = [];
+        const stripeHalf = 0.045;
+        for (let i = 0; i < sampled.length; i++) {
+          const cur = sampled[i];
+          const prev = sampled[Math.max(0, i - 1)];
+          const next = sampled[Math.min(sampled.length - 1, i + 1)];
+          const tx = next[0] - prev[0];
+          const tz = next[1] - prev[1];
+          const len = Math.hypot(tx, tz) || 1;
+          const rx = -tz / len;
+          const rz = tx / len;
+          const ax = cur[0] + rx * (dividerX - stripeHalf);
+          const az = cur[1] + rz * (dividerX - stripeHalf);
+          const bx = cur[0] + rx * (dividerX + stripeHalf);
+          const bz = cur[1] + rz * (dividerX + stripeHalf);
+          const ay = sampleElevation(ax, az, gardensGIS.elevationGrid) + 0.125;
+          const by = sampleElevation(bx, bz, gardensGIS.elevationGrid) + 0.125;
+          sPos.push(ax, ay, az, bx, by, bz);
+          if (i > 0) {
+            const base = (i - 1) * 2;
+            sIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+          }
+        }
+        const sGeo = new THREE.BufferGeometry();
+        sGeo.setAttribute('position', new THREE.Float32BufferAttribute(sPos, 3));
+        sGeo.setIndex(sIdx);
+        sGeo.computeVertexNormals();
+        const sNonIdx = sGeo.toNonIndexed();
+        sGeo.dispose();
+        laneStripeParts.push(sNonIdx);
+      }
     }
 
     const mergeGroup = (list: THREE.BufferGeometry[]) => {
@@ -185,6 +222,7 @@ export function TerrainAndShore() {
       murram: mergeGroup(murramParts),
       steps: mergeGroup(stepsParts),
       boardwalk: mergeGroup(boardwalkParts),
+      laneStripes: mergeGroup(laneStripeParts),
     };
   }, []);
 
@@ -193,6 +231,7 @@ export function TerrainAndShore() {
       batchedTrails.murram?.dispose();
       batchedTrails.steps?.dispose();
       batchedTrails.boardwalk?.dispose();
+      batchedTrails.laneStripes?.dispose();
     };
   }, [batchedTrails]);
 
@@ -221,21 +260,25 @@ export function TerrainAndShore() {
 
   return (
     <group>
-      {/* Displaced Botanical Gardens Peninsula (Real Satellite Imagery or Procedural Turf) */}
+      {/* Displaced Botanical Gardens Peninsula (Real Satellite Imagery + Crisp Micro-Relief Bump) */}
       <mesh geometry={terrainGeometry} receiveShadow>
         {satelliteEnabled ? (
           <meshStandardMaterial
             key="sat-mat"
             map={satelliteTexture}
-            roughness={weather === 'rain' ? 0.65 : 0.92}
+            bumpMap={textures.murramBump}
+            bumpScale={0.075}
+            roughness={weather === 'rain' ? 0.65 : 0.88}
             metalness={0.02}
           />
         ) : (
           <meshStandardMaterial
             key="turf-mat"
             map={textures.grassMap}
+            bumpMap={textures.murramBump}
+            bumpScale={0.09}
             vertexColors
-            roughness={0.92}
+            roughness={0.9}
             metalness={0.02}
           />
         )}
@@ -247,11 +290,11 @@ export function TerrainAndShore() {
           <meshStandardMaterial
             map={textures.murramMap}
             bumpMap={textures.murramBump}
-            bumpScale={0.06}
-            color="#c98863"
-            roughness={weather === 'rain' ? 0.52 : 0.9}
+            bumpScale={0.11}
+            color="#c87a4b"
+            roughness={weather === 'rain' ? 0.52 : 0.86}
             transparent={satelliteEnabled}
-            opacity={satelliteEnabled ? 0.78 : 1}
+            opacity={satelliteEnabled ? 0.92 : 1}
           />
         </mesh>
       )}
@@ -277,7 +320,17 @@ export function TerrainAndShore() {
             color="#8c6239"
             roughness={weather === 'rain' ? 0.52 : 0.78}
             transparent={satelliteEnabled}
-            opacity={satelliteEnabled ? 0.86 : 1}
+            opacity={satelliteEnabled ? 0.92 : 1}
+          />
+        </mesh>
+      )}
+      {mode === 'runner' && batchedTrails.laneStripes && (
+        <mesh geometry={batchedTrails.laneStripes}>
+          <meshBasicMaterial
+            color="#fef08a"
+            transparent
+            opacity={0.28}
+            depthWrite={false}
           />
         </mesh>
       )}

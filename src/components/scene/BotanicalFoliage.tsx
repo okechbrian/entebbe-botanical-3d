@@ -73,6 +73,7 @@ export function BotanicalFoliage() {
   const arbCanopyRef = useRef<THREE.InstancedMesh>(null);
 
   const shrubRef = useRef<THREE.InstancedMesh>(null);
+  const blossomRef = useRef<THREE.InstancedMesh>(null);
   const papyrusStemRef = useRef<THREE.InstancedMesh>(null);
   const papyrusHeadRef = useRef<THREE.InstancedMesh>(null);
 
@@ -147,9 +148,10 @@ export function BotanicalFoliage() {
     const rand = createRng(20261898);
     const trees: TreePlacement[] = [];
     const shrubs: { x: number; y: number; z: number; scale: number; rotY: number }[] = [];
+    const blossoms: { x: number; y: number; z: number; scale: number; hue: number }[] = [];
     const papyrus: { x: number; y: number; z: number; scale: number }[] = [];
 
-    const maxAttempts = quality === 'ultra' ? 2100 : quality === 'high' ? 1250 : 680;
+    const maxAttempts = quality === 'ultra' ? 1800 : quality === 'high' ? 1200 : 650;
     const minShoreDist = 4.2;
 
     const shoreXAtZ = (z: number) => {
@@ -165,6 +167,83 @@ export function BotanicalFoliage() {
       return bestX;
     };
 
+    // 1. Dedicated Trail-Corridor Jungle & Avenue Framing (guarantees lush trees, ferns, and tropical flowers right beside every trail!)
+    const corridorStep = quality === 'balanced' ? 13 : 8.5;
+    for (const edge of gardensGIS.edges) {
+      const pts = edge.points;
+      for (let sIdx = 0; sIdx < pts.length - 1; sIdx++) {
+        const a = pts[sIdx];
+        const b = pts[sIdx + 1];
+        const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (segLen < 3) continue;
+        const tx = (b[0] - a[0]) / segLen;
+        const tz = (b[1] - a[1]) / segLen;
+        const rx = -tz;
+        const rz = tx;
+        const steps = Math.max(1, Math.floor(segLen / corridorStep));
+
+        for (let k = 0; k < steps; k++) {
+          const u = (k + 0.25 + rand() * 0.5) / steps;
+          const cx = a[0] + (b[0] - a[0]) * u;
+          const cz = a[1] + (b[1] - a[1]) * u;
+
+          for (const side of [-1, 1] as const) {
+            // Trailside fern/shrub + wildflower border (4.0m - 6.8m from centerline)
+            if (rand() < (quality === 'balanced' ? 0.52 : 0.78)) {
+              const sOff = (4.1 + rand() * 2.7) * side;
+              const sx = cx + rx * sOff + (rand() - 0.5) * 1.4;
+              const sz = cz + rz * sOff + (rand() - 0.5) * 1.4;
+              if (sx <= shoreXAtZ(sz) - 3.2 && minDistToTrails(sx, sz) >= 3.65) {
+                const sy = sampleElevation(sx, sz, gardensGIS.elevationGrid);
+                const sc = 0.75 + rand() * 0.95;
+                shrubs.push({ x: sx, y: sy, z: sz, scale: sc, rotY: rand() * Math.PI * 2 });
+                if (rand() < 0.62) {
+                  blossoms.push({
+                    x: sx + (rand() - 0.5) * 0.7,
+                    y: sy + 0.85 * sc,
+                    z: sz + (rand() - 0.5) * 0.7,
+                    scale: 0.7 + rand() * 0.7,
+                    hue: rand(),
+                  });
+                }
+              }
+            }
+
+            // Towering trailside canopy trees (5.4m - 15.5m from centerline)
+            if (rand() < (quality === 'balanced' ? 0.58 : 0.85)) {
+              const tOff = (5.5 + rand() * 10.0) * side;
+              const wx = cx + rx * tOff + (rand() - 0.5) * 2.5;
+              const wz = cz + rz * tOff + (rand() - 0.5) * 2.5;
+              if (wx <= shoreXAtZ(wz) - minShoreDist && minDistToTrails(wx, wz) >= 4.2) {
+                const wy = sampleElevation(wx, wz, gardensGIS.elevationGrid);
+                let kind: TreePlacement['kind'] = 'arboretum';
+                if (edge.zone === 'rainforest') {
+                  kind = rand() < 0.76 ? 'rainforest_fig' : 'palm';
+                } else if (edge.zone === 'lakeshore') {
+                  kind = rand() < 0.72 ? 'palm' : 'arboretum';
+                } else if (edge.zone === 'arboretum') {
+                  kind = rand() < 0.48 ? 'palm' : 'arboretum';
+                } else if (edge.zone === 'medicinal') {
+                  kind = rand() < 0.5 ? 'medicinal' : 'arboretum';
+                } else {
+                  kind = rand() < 0.38 ? 'palm' : 'arboretum';
+                }
+                trees.push({
+                  x: wx,
+                  y: wy,
+                  z: wz,
+                  scale: (kind === 'rainforest_fig' ? 1.15 : 0.92) + rand() * 0.75,
+                  rotY: rand() * Math.PI * 2,
+                  kind,
+                });
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Broader Park & Peninsula Canopy Fill
     for (let i = 0; i < maxAttempts; i++) {
       const x = -280 + rand() * 820;
       const z = -540 + rand() * 1080;
@@ -218,6 +297,7 @@ export function BotanicalFoliage() {
       palms: trees.filter((t) => t.kind === 'palm'),
       arbs: trees.filter((t) => t.kind === 'arboretum' || t.kind === 'medicinal'),
       shrubs,
+      blossoms,
       papyrus,
     };
   }, [quality]);
@@ -310,11 +390,32 @@ export function BotanicalFoliage() {
     placements.shrubs.forEach((s, i) => {
       dummy.position.set(s.x, s.y + 0.45 * s.scale, s.z);
       dummy.rotation.set(0, s.rotY, 0);
-      dummy.scale.set(s.scale * 1.2, s.scale * 0.68, s.scale * 1.2);
+      dummy.scale.set(s.scale * 1.25, s.scale * 0.72, s.scale * 1.25);
       dummy.updateMatrix();
       shrubRef.current?.setMatrixAt(i, dummy.matrix);
+      color.setHSL(0.29 + (i % 5) * 0.018, 0.58, 0.25 + (i % 4) * 0.035);
+      shrubRef.current?.setColorAt(i, color);
     });
-    if (shrubRef.current) shrubRef.current.instanceMatrix.needsUpdate = true;
+    if (shrubRef.current) {
+      shrubRef.current.instanceMatrix.needsUpdate = true;
+      if (shrubRef.current.instanceColor) shrubRef.current.instanceColor.needsUpdate = true;
+    }
+
+    // 4b. Tropical Wildflower & Heliconia Blossoms along Trails
+    const blossomPalette = ['#f43f5e', '#fb923c', '#facc15', '#e879f9', '#ff5733'];
+    placements.blossoms.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(i * 0.4, i * 1.1, 0);
+      dummy.scale.setScalar(b.scale);
+      dummy.updateMatrix();
+      blossomRef.current?.setMatrixAt(i, dummy.matrix);
+      color.set(blossomPalette[i % blossomPalette.length]);
+      blossomRef.current?.setColorAt(i, color);
+    });
+    if (blossomRef.current) {
+      blossomRef.current.instanceMatrix.needsUpdate = true;
+      if (blossomRef.current.instanceColor) blossomRef.current.instanceColor.needsUpdate = true;
+    }
 
     // 5. Papyrus Wetland Reeds with Umbel Tufts
     placements.papyrus.forEach((p, i) => {
@@ -336,10 +437,14 @@ export function BotanicalFoliage() {
 
   const sunShaftPositions = useMemo(
     () => [
+      [-185, 15, -18],
+      [-95, 15, 35],
       [35, 16, -110],
       [75, 16, -150],
       [15, 16, -180],
       [105, 16, -95],
+      [135, 15, 45],
+      [45, 15, 165],
     ],
     []
   );
@@ -360,6 +465,7 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={figTrunkRef}
             args={[assets.figTrunkGeo, undefined, placements.figs.length]}
+            frustumCulled={false}
             castShadow={quality === 'ultra'}
             receiveShadow={quality === 'ultra'}
           >
@@ -373,12 +479,14 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={figCanopyRef}
             args={[assets.figCanopyGeo, assets.figCanopyMat, placements.figs.length]}
+            frustumCulled={false}
             castShadow={quality === 'ultra'}
             receiveShadow={quality === 'ultra'}
           />
           <instancedMesh
             ref={lianaRef}
             args={[undefined, assets.lianaMat, placements.figs.length]}
+            frustumCulled={false}
           >
             <cylinderGeometry args={[0.045, 0.065, 9, 5]} />
           </instancedMesh>
@@ -391,6 +499,7 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={palmTrunkRef}
             args={[assets.palmTrunkGeo, undefined, placements.palms.length]}
+            frustumCulled={false}
             castShadow={quality === 'ultra'}
           >
             <meshStandardMaterial color="#85715c" roughness={0.92} />
@@ -398,6 +507,7 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={palmCrownRef}
             args={[assets.palmCrownGeo, assets.palmCrownMat, placements.palms.length]}
+            frustumCulled={false}
             castShadow={quality === 'ultra'}
           />
         </>
@@ -409,6 +519,7 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={arbTrunkRef}
             args={[assets.arbTrunkGeo, undefined, placements.arbs.length]}
+            frustumCulled={false}
             castShadow={quality === 'ultra'}
             receiveShadow={quality === 'ultra'}
           >
@@ -422,6 +533,7 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={arbCanopyRef}
             args={[assets.arbCanopyGeo, assets.arbCanopyMat, placements.arbs.length]}
+            frustumCulled={false}
             castShadow={quality === 'ultra'}
             receiveShadow={quality === 'ultra'}
           />
@@ -433,10 +545,28 @@ export function BotanicalFoliage() {
         <instancedMesh
           ref={shrubRef}
           args={[undefined, undefined, placements.shrubs.length]}
-          receiveShadow
+          frustumCulled={false}
+          receiveShadow={quality === 'ultra'}
         >
           <dodecahedronGeometry args={[1.05, 1]} />
-          <meshStandardMaterial color="#3c7a38" roughness={0.88} />
+          <meshStandardMaterial color="#ffffff" roughness={0.86} />
+        </instancedMesh>
+      )}
+
+      {/* Tropical Heliconia & Hibiscus Trailside Blossoms */}
+      {placements.blossoms.length > 0 && (
+        <instancedMesh
+          ref={blossomRef}
+          args={[undefined, undefined, placements.blossoms.length]}
+          frustumCulled={false}
+        >
+          <octahedronGeometry args={[0.24, 0]} />
+          <meshStandardMaterial
+            color="#ffffff"
+            emissive="#ffffff"
+            emissiveIntensity={0.22}
+            roughness={0.6}
+          />
         </instancedMesh>
       )}
 
@@ -446,6 +576,7 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={papyrusStemRef}
             args={[undefined, undefined, placements.papyrus.length]}
+            frustumCulled={false}
           >
             <cylinderGeometry args={[0.04, 0.07, 2.8, 5]} />
             <meshStandardMaterial color="#588c3b" roughness={0.85} />
@@ -453,24 +584,24 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={papyrusHeadRef}
             args={[assets.papyrusHeadGeo, assets.papyrusMat, placements.papyrus.length]}
+            frustumCulled={false}
           />
         </>
       )}
 
-      {/* Rainforest Canopy Sunbeams */}
-      {quality !== 'balanced' &&
-        sunShaftPositions.map(([sx, sy, sz], idx) => (
-          <mesh key={idx} position={[sx, sy, sz]} rotation={[0.18, 0, -0.22]}>
-            <cylinderGeometry args={[1.8, 7.5, 28, 12, 1, true]} />
-            <meshBasicMaterial
-              color={shaftColor}
-              transparent
-              opacity={timeOfDay === 'sunset' ? 0.11 : 0.075}
-              depthWrite={false}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        ))}
+      {/* Rainforest & Arboretum Dappled Canopy Sunbeams */}
+      {sunShaftPositions.map(([sx, sy, sz], idx) => (
+        <mesh key={idx} position={[sx, sy, sz]} rotation={[0.18, 0, -0.22]}>
+          <cylinderGeometry args={[1.8, 7.5, 28, 12, 1, true]} />
+          <meshBasicMaterial
+            color={shaftColor}
+            transparent
+            opacity={timeOfDay === 'sunset' ? 0.12 : 0.08}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      ))}
     </group>
   );
 }

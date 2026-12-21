@@ -63,7 +63,7 @@ function hashString(str: string): number {
 }
 
 function createRng(seed: number) {
-  let s = (seed % 2147483647) || 1;
+  let s = seed % 2147483647 || 1;
   return () => {
     s = (s * 16807) % 2147483647;
     return (s - 1) / 2147483646;
@@ -86,13 +86,33 @@ export function generateEdgeFeatures(edge: GISEdge): {
   const powerUps: EdgePowerUp[] = [];
   const wildlife: EdgeWildlife[] = [];
   const rand = createRng(hashString(edge.id) + 1898);
+  const ALL_LANES: (-1 | 0 | 1)[] = [-1, 0, 1];
 
-  if (edge.length >= 26) {
-    const startMargin = 14 / edge.length;
-    const endMargin = 1 - 14 / edge.length;
-    const spacing = 28 / edge.length;
-    let p = startMargin + rand() * 0.08;
+  const pushSeedAt = (id: string, p: number, laneFloat: number, laneTag: -1 | 0 | 1, heightAboveGround: number) => {
+    const clampedP = Math.max(0.03, Math.min(0.97, p));
+    const s = samplePolylineAtProgress(edge.points, clampedP);
+    const [sx, sz] = getLaneWorldXZ(s, laneFloat);
+    const sy = sampleElevation(sx, sz, gardensGIS.elevationGrid) + heightAboveGround;
+    seeds.push({
+      id,
+      edgeId: edge.id,
+      progress: clampedP,
+      lane: laneTag,
+      x: sx,
+      y: sy,
+      z: sz,
+    });
+  };
+
+  // Action-packed Temple Run obstacle + guided coin-arc cadence on all trails >= 15m!
+  if (edge.length >= 15) {
+    const marginMeters = Math.min(6.5, edge.length * 0.2);
+    const startMargin = marginMeters / edge.length;
+    const endMargin = 1 - marginMeters / edge.length;
+    const spacing = 15.5 / edge.length;
+    let p = startMargin + rand() * Math.min(0.06, spacing * 0.35);
     let idx = 0;
+    let prevSafeLane: -1 | 0 | 1 = 0;
 
     while (p < endMargin) {
       const sample = samplePolylineAtProgress(edge.points, p);
@@ -101,13 +121,28 @@ export function generateEdgeFeatures(edge: GISEdge): {
         roll < 0.36 ? 'root_log' : roll < 0.68 ? 'low_branch' : 'termite_mound';
 
       let lanes: (-1 | 0 | 1)[] = [-1, 0, 1];
+      let guideLane: -1 | 0 | 1 = prevSafeLane;
+
       if (kind === 'termite_mound') {
-        const allLanes: (-1 | 0 | 1)[] = [-1, 0, 1];
         const openIdx = Math.floor(rand() * 3);
-        lanes = allLanes.filter((_, i) => i !== openIdx);
+        guideLane = ALL_LANES[openIdx];
+        // Block either 2 lanes (classic Temple Run gate) or 1 lane
+        if (rand() < 0.75) {
+          lanes = ALL_LANES.filter((_, i) => i !== openIdx);
+        } else {
+          const blockedIdx = (openIdx + 1 + Math.floor(rand() * 2)) % 3;
+          lanes = [ALL_LANES[blockedIdx]];
+        }
+      } else {
+        guideLane = ALL_LANES[Math.floor(rand() * 3)];
       }
 
-      const centerOffset = lanes.length === 2 ? (lanes[0] + lanes[1]) / 2 : 0;
+      const centerOffset =
+        lanes.length === 2
+          ? (lanes[0] + lanes[1]) / 2
+          : lanes.length === 1
+            ? lanes[0]
+            : 0;
       const [wx, wz] = getLaneWorldXZ(sample, centerOffset);
       const wy = sampleElevation(wx, wz, gardensGIS.elevationGrid);
 
@@ -123,30 +158,60 @@ export function generateEdgeFeatures(edge: GISEdge): {
         heading: sample.heading,
       });
 
+      // Spawn signature 5-seed Temple Run coin ribbons matched to obstacle maneuver!
+      const stepDp = 1.95 / edge.length;
       if (kind === 'root_log') {
-        const lane = ([-1, 0, 1] as const)[Math.floor(rand() * 3)];
-        const [sx, sz] = getLaneWorldXZ(sample, lane);
-        seeds.push({
-          id: `${edge.id}-seed-${idx}-arc`,
-          edgeId: edge.id,
-          progress: p,
-          lane,
-          x: sx,
-          y: wy + 1.85,
-          z: sz,
-        });
+        // 5-seed parabolic rainbow jump arc over the buttress log
+        const arcHeights = [0.92, 1.68, 2.08, 1.68, 0.92];
+        for (let k = -2; k <= 2; k++) {
+          pushSeedAt(
+            `${edge.id}-seed-${idx}-jump-${k + 2}`,
+            p + k * stepDp,
+            guideLane,
+            guideLane,
+            arcHeights[k + 2]
+          );
+        }
+      } else if (kind === 'low_branch') {
+        // 5-seed low ground streak encouraging a crisp dirt slide underneath the vine arch
+        for (let k = -2; k <= 2; k++) {
+          pushSeedAt(
+            `${edge.id}-seed-${idx}-slide-${k + 2}`,
+            p + k * stepDp,
+            guideLane,
+            guideLane,
+            0.52
+          );
+        }
+      } else {
+        // 5-seed smooth S-curve lane-switch ribbon guiding into the open lane past the termite spires
+        for (let k = -2; k <= 2; k++) {
+          const blend = (k + 2) / 4;
+          const laneInterp =
+            k < 0 ? prevSafeLane + (guideLane - prevSafeLane) * (blend * 1.5) : guideLane;
+          const clampedLane = Math.max(-1, Math.min(1, laneInterp));
+          pushSeedAt(
+            `${edge.id}-seed-${idx}-dodge-${k + 2}`,
+            p + k * stepDp,
+            clampedLane,
+            guideLane,
+            0.88
+          );
+        }
       }
+
+      prevSafeLane = guideLane;
       idx++;
-      p += spacing * (0.85 + rand() * 0.4);
+      p += spacing * (0.86 + rand() * 0.34);
     }
 
-    // Spawn 1 botanical power-up on edges >= 34m
-    if (edge.length >= 34 && rand() < 0.68) {
-      const puProgress = 0.28 + rand() * 0.44;
+    // Spawn botanical power-up totems more frequently (edges >= 22m)
+    if (edge.length >= 22 && rand() < 0.78) {
+      const puProgress = 0.25 + rand() * 0.5;
       const sample = samplePolylineAtProgress(edge.points, puProgress);
-      const lane = ([-1, 0, 1] as const)[Math.floor(rand() * 3)];
+      const lane = prevSafeLane;
       const [px, pz] = getLaneWorldXZ(sample, lane);
-      const py = sampleElevation(px, pz, gardensGIS.elevationGrid) + 1.15;
+      const py = sampleElevation(px, pz, gardensGIS.elevationGrid) + 1.18;
       const kinds: PowerUpKind[] = ['magnet', 'shield', 'liana_surge'];
       const kind = kinds[Math.floor(rand() * kinds.length)];
       powerUps.push({
@@ -161,9 +226,9 @@ export function generateEdgeFeatures(edge: GISEdge): {
       });
     }
 
-    // Spawn a playful darting Vervet Monkey on edges >= 44m
-    if (edge.length >= 44 && rand() < 0.58) {
-      const wProgress = 0.52 + rand() * 0.22;
+    // Spawn playful darting Vervet Monkeys on edges >= 28m
+    if (edge.length >= 28 && rand() < 0.72) {
+      const wProgress = 0.48 + rand() * 0.26;
       const sample = samplePolylineAtProgress(edge.points, wProgress);
       const baseY = sampleElevation(sample.x, sample.z, gardensGIS.elevationGrid);
       wildlife.push({
@@ -171,7 +236,7 @@ export function generateEdgeFeatures(edge: GISEdge): {
         edgeId: edge.id,
         progress: wProgress,
         phase: rand() * Math.PI * 2,
-        speed: 1.85 + rand() * 0.7,
+        speed: 2.15 + rand() * 0.85,
         sampleX: sample.x,
         sampleZ: sample.z,
         rx: sample.rx,
@@ -180,24 +245,14 @@ export function generateEdgeFeatures(edge: GISEdge): {
         baseY,
       });
     }
-  }
-
-  const seedCount = Math.max(2, Math.floor(edge.length / 22));
-  const chosenLane = ([-1, 0, 1] as const)[Math.floor(rand() * 3)];
-  for (let i = 0; i < seedCount; i++) {
-    const p = 0.18 + (i / Math.max(1, seedCount)) * 0.64;
-    const sample = samplePolylineAtProgress(edge.points, p);
-    const [sx, sz] = getLaneWorldXZ(sample, chosenLane);
-    const sy = sampleElevation(sx, sz, gardensGIS.elevationGrid);
-    seeds.push({
-      id: `${edge.id}-seed-trail-${i}`,
-      edgeId: edge.id,
-      progress: p,
-      lane: chosenLane,
-      x: sx,
-      y: sy + 0.85,
-      z: sz,
-    });
+  } else {
+    // Short connector trails (< 15m): crisp 4-5 seed sprint ribbon so there are zero empty stretches!
+    const count = Math.max(3, Math.floor(edge.length / 2.4));
+    const chosenLane = ALL_LANES[Math.floor(rand() * 3)];
+    for (let i = 0; i < count; i++) {
+      const p = 0.14 + (i / Math.max(1, count - 1)) * 0.72;
+      pushSeedAt(`${edge.id}-seed-short-${i}`, p, chosenLane, chosenLane, 0.88);
+    }
   }
 
   return { obstacles, seeds, powerUps, wildlife };
@@ -226,7 +281,7 @@ export function checkObstacleCollision(params: {
   const { obstacle, edgeLength, progress, lane, playerJumpHeight, isSliding, hasLianaSurge } = params;
   if (hasLianaSurge) return false;
   const distAlong = Math.abs(progress - obstacle.progress) * edgeLength;
-  if (distAlong > 0.85) return false;
+  if (distAlong > 0.82) return false;
   if (!obstacle.lanes.includes(lane)) return false;
 
   if (obstacle.kind === 'root_log') {

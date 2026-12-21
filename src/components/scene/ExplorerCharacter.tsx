@@ -19,7 +19,10 @@ import {
   computeWildlifeLaneOffset,
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
-import { RUNNER_PHYSICS } from '@/lib/runner/inputPhysics';
+import {
+  liveTraversalSnapshot,
+  RUNNER_PHYSICS,
+} from '@/lib/runner/inputPhysics';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
 import { computeRangerExpression } from '@/lib/character/rangerExpressions';
@@ -80,6 +83,10 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const stridePhaseRef = useRef(0);
   const lastStepHalfRef = useRef(0);
   const smoothHeadingRef = useRef(1.2);
+  const camYawRef = useRef(1.2);
+  const camLaneRef = useRef(0);
+  const camYRef = useRef(5.5);
+  const camLookYRef = useRef(3.8);
   const camPosRef = useRef(new THREE.Vector3(-226, 6, -28));
   const camLookRef = useRef(new THREE.Vector3(-215, 3, -25));
   const hudSyncTimerRef = useRef(0);
@@ -93,7 +100,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const localProgressRef = useRef(0.08);
   const lastStoreProgressRef = useRef(0.08);
   const gameplayTimeRef = useRef(0);
-  const glbLocomotionRef = useRef({ speed: 0, isJumping: false, isSliding: false });
+  const glbLocomotionRef = useRef({
+    speed: 0,
+    isJumping: false,
+    isSliding: false,
+    lateralVelocity: 0,
+  });
 
   // Mouse / touch free-look drag in Tour mode
   useEffect(() => {
@@ -215,7 +227,10 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
     if (jumpHeightRef.current > 0 || jumpVelRef.current > 0) {
       jumpHeightRef.current += jumpVelRef.current * delta;
-      jumpVelRef.current -= RUNNER_PHYSICS.GRAVITY * delta;
+      // Snappy asymmetric Temple Run gravity: crisp rise, fast non-floaty descent!
+      const activeGravity =
+        jumpVelRef.current > 0 ? RUNNER_PHYSICS.GRAVITY : RUNNER_PHYSICS.FALL_GRAVITY;
+      jumpVelRef.current -= activeGravity * delta;
       if (jumpHeightRef.current <= 0) {
         jumpHeightRef.current = 0;
         jumpVelRef.current = 0;
@@ -227,21 +242,24 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
     // Ultra-snappy frame-rate independent lateral lane switch
     const targetLane = state.mode === 'runner' ? state.lane : 0;
+    const prevLanePos = lanePosRef.current;
     lanePosRef.current +=
       (targetLane - lanePosRef.current) * expDampFactor(RUNNER_PHYSICS.LANE_DAMP_LAMBDA, delta);
+    const lateralVelocity = delta > 1e-5 ? (lanePosRef.current - prevLanePos) / delta : 0;
 
-    // Compute active speed (snappy Temple Run pace + Liana Surge boost)
+    // Compute active speed (keep un-surged baseRunnerSpeed clean so Liana Surge never corrupts store speed)
     let speed = 0;
+    let baseRunnerSpeed = state.runnerSpeed;
     if (!state.isPaused && !isLiveGPS) {
       if (state.mode === 'runner') {
-        const base =
+        baseRunnerSpeed =
           state.runnerState === 'playing'
             ? Math.min(
                 RUNNER_PHYSICS.MAX_SPEED,
                 state.runnerSpeed + delta * RUNNER_PHYSICS.ACCEL_PER_SEC
               )
             : 0;
-        speed = state.surgeRemaining > 0 ? base * 1.32 : base;
+        speed = state.surgeRemaining > 0 ? baseRunnerSpeed * 1.34 : baseRunnerSpeed;
       } else {
         speed = state.tourSpeed;
       }
@@ -351,15 +369,19 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const surgeLift = state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
     const wy = groundY + jumpHeightRef.current + surgeLift;
 
-    // Curve look-ahead sample (~6m ahead along Catmull-Rom curve) for anticipating corners
-    const lookAheadProgress = Math.min(1, dirProgress + 6 / Math.max(8, activeEdge.length));
-    const aheadSample = samplePolylineAtProgress(activePts, lookAheadProgress);
+    // Update 0ms live traversal snapshot for instant keyboard/touch fork-vs-lane disambiguation
+    const activeEdgeLen = Math.max(4, activeEdge.length);
+    const liveArrivalId = activeForward ? activeEdge.to : activeEdge.from;
+    const liveNeighbors = trailGraph.adjacency.get(liveArrivalId) ?? [];
+    liveTraversalSnapshot.remainingMeters = Math.max(0, (1 - dirProgress) * activeEdgeLen);
+    liveTraversalSnapshot.hasMultiFork = liveNeighbors.length >= 3 && state.plannedRoute.length === 0;
 
-    // Frame-rate independent smooth heading wrap blending instant + curve look-ahead tangent
-    let dh = (isLiveGPS ? state.heading : sample.heading) - smoothHeadingRef.current;
+    // Frame-rate independent smooth heading wrap
+    const targetHeading = isLiveGPS ? state.heading : sample.heading;
+    let dh = targetHeading - smoothHeadingRef.current;
     while (dh > Math.PI) dh -= Math.PI * 2;
     while (dh < -Math.PI) dh += Math.PI * 2;
-    smoothHeadingRef.current += dh * expDampFactor(8.5, delta);
+    smoothHeadingRef.current += dh * expDampFactor(state.mode === 'runner' ? 14 : 8.5, delta);
 
     // Animate 3rd-person / Selfie Explorer Rig
     if (characterRef.current) {
@@ -381,6 +403,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       glbLocomotionRef.current.speed = speed;
       glbLocomotionRef.current.isJumping = jumpHeightRef.current > 0.08;
       glbLocomotionRef.current.isSliding = isSliding;
+      glbLocomotionRef.current.lateralVelocity = lateralVelocity;
 
       if (torsoRef.current) {
         torsoRef.current.position.y = isSliding ? 0.58 : 1.05;
@@ -516,18 +539,26 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       }
 
       if (stepMeters > 0) {
-        state.addRunnerDistance(stepMeters, speed);
+        state.addRunnerDistance(stepMeters, baseRunnerSpeed);
       }
     }
 
-    // Update Camera with frame-rate independent exponential damping & curve look-ahead
-    const totalYaw = smoothHeadingRef.current + lookYawOffsetRef.current;
+    // Polar-Orbit Temple Run Chase Camera:
+    // Orbits at exact locked distance behind the runner so 90° turns never cut corners or zoom weirdly,
+    // and keeps the horizon steady during jumps instead of tilting downward at the ground!
+    let dCamYaw = targetHeading - camYawRef.current;
+    while (dCamYaw > Math.PI) dCamYaw -= Math.PI * 2;
+    while (dCamYaw < -Math.PI) dCamYaw += Math.PI * 2;
+    camYawRef.current += dCamYaw * expDampFactor(state.mode === 'runner' ? 11.5 : 7.5, delta);
+
+    const totalYaw =
+      (state.pov === 'first' ? smoothHeadingRef.current : camYawRef.current) +
+      lookYawOffsetRef.current;
     const fx = Math.sin(totalYaw);
     const fz = Math.cos(totalYaw);
-    const camPosAlpha = expDampFactor(state.pov === 'first' ? 14 : 7.5, delta);
-    const camLookAlpha = expDampFactor(state.pov === 'first' ? 14 : 9.5, delta);
 
     if (state.pov === 'first') {
+      const camPosAlpha = expDampFactor(14, delta);
       const eyeY = groundY + jumpHeightRef.current + (slideTimerRef.current > 0 ? 0.85 : 1.62);
       const targetCam = new THREE.Vector3(wx, eyeY, wz);
       const targetLook = new THREE.Vector3(
@@ -536,7 +567,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         wz + fz * 14
       );
       camPosRef.current.lerp(targetCam, camPosAlpha);
-      camLookRef.current.lerp(targetLook, camLookAlpha);
+      camLookRef.current.lerp(targetLook, camPosAlpha);
     } else if (state.pov === 'selfie') {
       // Cinematic 3/4 Front Selfie / Character Inspection Camera
       const orbitYaw = smoothHeadingRef.current + 0.34 + lookYawOffsetRef.current;
@@ -548,39 +579,58 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         wz + sz * 2.45
       );
       const targetLook = new THREE.Vector3(wx, wy + 1.24, wz);
-      camPosRef.current.lerp(targetCam, expDampFactor(10, delta));
-      camLookRef.current.lerp(targetLook, expDampFactor(12, delta));
+      camPosRef.current.lerp(targetCam, expDampFactor(12, delta));
+      camLookRef.current.lerp(targetLook, expDampFactor(14, delta));
     } else {
-      const chaseBack = state.mode === 'runner' ? 5.1 : 5.8;
-      const chaseUp = state.mode === 'runner' ? 2.9 : 3.2;
-      const bob =
-        speed > 0.5 && jumpHeightRef.current < 0.05
-          ? Math.abs(Math.sin(stridePhaseRef.current)) * 0.075
-          : 0;
-      const targetCam = new THREE.Vector3(
-        wx - fx * chaseBack,
-        groundY + chaseUp + jumpHeightRef.current * 0.45 + bob,
-        wz - fz * chaseBack
+      const isRunner = state.mode === 'runner';
+      const chaseBack = isRunner ? 4.65 : 5.6;
+      const chaseUp = isRunner ? 2.58 : 3.1;
+      const slideDip = slideTimerRef.current > 0 ? -0.34 : 0;
+
+      // Softly track 65% of lateral lane shift so lane dodges visibly snap across screen!
+      camLaneRef.current +=
+        (lanePosRef.current * 0.65 - camLaneRef.current) * expDampFactor(14, delta);
+      const [anchorX, anchorZ] = isLiveGPS
+        ? [wx, wz]
+        : getLaneWorldXZ(sample, camLaneRef.current);
+
+      const targetCamY =
+        groundY + chaseUp + jumpHeightRef.current * 0.2 + surgeLift * 0.55 + slideDip;
+      const targetLookY =
+        groundY +
+        (isRunner ? 1.44 : 1.36) +
+        jumpHeightRef.current * 0.48 +
+        surgeLift * 0.75 +
+        slideDip * 0.45 +
+        lookPitchOffsetRef.current * 6;
+
+      camYRef.current += (targetCamY - camYRef.current) * expDampFactor(12, delta);
+      camLookYRef.current += (targetLookY - camLookYRef.current) * expDampFactor(14, delta);
+
+      // Polar position directly behind anchor along smoothly damped camYaw — constant distance around corners!
+      camPosRef.current.set(
+        anchorX - fx * chaseBack,
+        camYRef.current,
+        anchorZ - fz * chaseBack
       );
-      // Blend manual look yaw with curve look-ahead point for buttery turns
-      const hasManualLook = Math.abs(lookYawOffsetRef.current) > 0.04;
-      const lookTargetX = hasManualLook ? wx + fx * 9.5 : aheadSample.x + fx * 4.2;
-      const lookTargetZ = hasManualLook ? wz + fz * 9.5 : aheadSample.z + fz * 4.2;
-      const targetLook = new THREE.Vector3(
-        lookTargetX,
-        groundY + 1.35 + lookPitchOffsetRef.current * 6,
-        lookTargetZ
+      camLookRef.current.set(
+        anchorX + fx * (isRunner ? 6.8 : 8.2),
+        camLookYRef.current,
+        anchorZ + fz * (isRunner ? 6.8 : 8.2)
       );
-      camPosRef.current.lerp(targetCam, camPosAlpha);
-      camLookRef.current.lerp(targetLook, camLookAlpha);
     }
 
     camera.position.copy(camPosRef.current);
     camera.lookAt(camLookRef.current);
 
     if (camera instanceof THREE.PerspectiveCamera) {
-      const targetFov = state.mode === 'runner' ? 62 + Math.max(0, speed - 9.5) * 1.1 : 56;
-      camera.fov += (targetFov - camera.fov) * expDampFactor(6, delta);
+      const surgeFov = state.mode === 'runner' && state.surgeRemaining > 0 ? 5.5 : 0;
+      const slideFov = state.mode === 'runner' && slideTimerRef.current > 0 ? 2.5 : 0;
+      const targetFov =
+        state.mode === 'runner'
+          ? Math.min(76, 63 + Math.max(0, speed - 13.5) * 0.85 + surgeFov + slideFov)
+          : 56;
+      camera.fov += (targetFov - camera.fov) * expDampFactor(7.5, delta);
       camera.updateProjectionMatrix();
     }
 

@@ -19,6 +19,7 @@ import {
   createPapyrusUmbelGeometry,
 } from '@/lib/geometry/botanicalGeometries';
 import { gardensGIS } from '@/lib/gis/data';
+import { useGardenStore } from '@/lib/store/useGardenStore';
 
 describe('Temple Run 3-Lane Spline & Obstacle Collision Math', () => {
   it('computes accurate forward tangent and left/right lane offsets', () => {
@@ -138,6 +139,35 @@ describe('Temple Run 3-Lane Spline & Obstacle Collision Math', () => {
     }
     expect(totalPowerUps).toBeGreaterThan(5);
     expect(totalWildlife).toBeGreaterThan(2);
+  });
+
+  it('packs trails with rich 5-seed coin ribbons and denser obstacles without empty dead zones', () => {
+    let totalObstacles = 0;
+    let totalSeeds = 0;
+    for (const edge of gardensGIS.edges) {
+      const { obstacles, seeds } = generateEdgeFeatures(edge);
+      totalObstacles += obstacles.length;
+      totalSeeds += seeds.length;
+      expect(seeds.length).toBeGreaterThanOrEqual(3);
+    }
+    expect(totalObstacles).toBeGreaterThan(80);
+    expect(totalSeeds).toBeGreaterThan(450);
+  });
+
+  it('escalates combo multiplier from 1x up to 5x on seed streaks and resets on crash', () => {
+    useGardenStore.getState().startRunner();
+    expect(useGardenStore.getState().comboMultiplier).toBe(1);
+    for (let i = 0; i < 24; i++) {
+      useGardenStore.getState().addSeedPickup();
+    }
+    const afterStreak = useGardenStore.getState();
+    expect(afterStreak.comboStreak).toBe(24);
+    expect(afterStreak.comboMultiplier).toBe(5);
+    expect(afterStreak.score).toBeGreaterThan(24 * 25);
+
+    useGardenStore.getState().crashRunner('Test reset');
+    expect(useGardenStore.getState().comboStreak).toBe(0);
+    expect(useGardenStore.getState().comboMultiplier).toBe(1);
   });
 
   it('builds all sculpted botanical geometries with finite positions and zero NaN radii', () => {

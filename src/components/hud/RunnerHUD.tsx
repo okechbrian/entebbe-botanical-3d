@@ -18,7 +18,7 @@ import {
   Shield,
   Trophy,
 } from 'lucide-react';
-import { getZoneById } from '@/lib/gis/data';
+import { getZoneById, trailGraph } from '@/lib/gis/data';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import type { LeaderboardEntry } from '@/lib/leaderboard/types';
 import { submitScore } from '@/lib/runner/submitScore';
@@ -34,11 +34,14 @@ export function RunnerHUD() {
   const runnerSpeed = useGardenStore((s) => s.runnerSpeed);
   const distanceMeters = useGardenStore((s) => s.distanceMeters);
   const seedsCollected = useGardenStore((s) => s.seedsCollected);
+  const comboStreak = useGardenStore((s) => s.comboStreak);
+  const comboMultiplier = useGardenStore((s) => s.comboMultiplier);
   const score = useGardenStore((s) => s.score);
   const highScore = useGardenStore((s) => s.highScore);
   const crashReason = useGardenStore((s) => s.crashReason);
   const availableTurns = useGardenStore((s) => s.availableTurns);
   const queuedTurn = useGardenStore((s) => s.queuedTurn);
+  const currentEdgeId = useGardenStore((s) => s.currentEdgeId);
   const progress = useGardenStore((s) => s.progress);
   const forward = useGardenStore((s) => s.forward);
 
@@ -134,7 +137,9 @@ export function RunnerHUD() {
     }
   };
 
-  const nearJunction = forward ? progress > 0.62 : progress < 0.38;
+  const activeEdgeLen = trailGraph.edgesById.get(currentEdgeId)?.length ?? 30;
+  const remainingToJunction = (forward ? 1 - progress : progress) * activeEdgeLen;
+  const nearJunction = remainingToJunction <= 20;
   const nonUturns = availableTurns.filter((t) => t.slot !== 'uturn');
   const hasFork = nearJunction && nonUturns.length >= 2 && plannedRoute.length === 0;
 
@@ -179,10 +184,22 @@ export function RunnerHUD() {
           <div className="pointer-events-none fixed left-3 top-20 z-20 flex flex-col gap-2 sm:left-4">
             <div className="flex items-center gap-3 rounded-2xl border border-amber-400/30 bg-emerald-950/85 px-4 py-2.5 shadow-xl backdrop-blur-md">
               <div>
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-                  Score
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                    Score
+                  </span>
+                  {comboMultiplier > 1 && (
+                    <span className="rounded-md bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-amber-950 shadow">
+                      {comboMultiplier}x
+                    </span>
+                  )}
                 </div>
                 <div className="font-mono text-xl font-bold text-white">{score}</div>
+                {comboStreak > 0 && (
+                  <div className="text-[10px] font-medium text-amber-200/90">
+                    Streak {comboStreak}
+                  </div>
+                )}
               </div>
               <div className="h-8 w-px bg-white/15" />
               <div className="space-y-0.5 text-xs text-emerald-100">

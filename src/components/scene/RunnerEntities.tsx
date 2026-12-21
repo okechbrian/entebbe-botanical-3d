@@ -2,14 +2,14 @@
 
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { gardensGIS, trailGraph } from '@/lib/gis/data';
 import {
   computeWildlifeLaneOffset,
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
 import { useGardenStore, type PowerUpKind } from '@/lib/store/useGardenStore';
-import { LANE_WIDTH_METERS, samplePolylineAtProgress } from '@/lib/gis/splineMath';
+import { expDampFactor, LANE_WIDTH_METERS, samplePolylineAtProgress } from '@/lib/gis/splineMath';
 import { sampleElevation } from '@/lib/gis/projection';
 
 interface RunnerEntitiesProps {
@@ -22,7 +22,17 @@ const POWERUP_STYLES: Record<PowerUpKind, { color: string; emissive: string }> =
   liana_surge: { color: '#fb923c', emissive: '#ea580c' },
 };
 
+const WIND_STREAK_OFFSETS: [number, number, number][] = [
+  [-1.95, 0.35, -3.2],
+  [1.95, 0.45, -4.6],
+  [-2.25, -0.45, -5.8],
+  [2.25, -0.35, -2.5],
+  [-1.55, 1.05, -6.4],
+  [1.55, 1.0, -5.1],
+];
+
 export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
+  const { camera } = useThree();
   const mode = useGardenStore((s) => s.mode);
   const currentEdgeId = useGardenStore((s) => s.currentEdgeId);
   const forward = useGardenStore((s) => s.forward);
@@ -34,6 +44,7 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
   const seedGroupRef = useRef<THREE.Group>(null);
   const powerUpGroupRef = useRef<THREE.Group>(null);
   const wildlifeGroupRef = useRef<THREE.Group>(null);
+  const speedLinesRef = useRef<THREE.Group>(null);
   const gameplayTimeRef = useRef(0);
 
   const activeEdges = useMemo(() => {
@@ -65,15 +76,11 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
   );
 
   const junctionChevrons = useMemo(() => {
-    const showJunction =
-      (forward ? progress > 0.65 : progress < 0.35) || plannedRoute.length > 0;
-    if (!showJunction || availableTurns.length === 0) return [];
-
     const edge = trailGraph.edgesById.get(currentEdgeId);
-    if (!edge) return [];
-    const nodeId = forward ? edge.to : edge.from;
-    const node = trailGraph.nodesById.get(nodeId);
-    if (!node) return [];
+    const edgeLen = edge?.length ?? 30;
+    const remainingMeters = (forward ? 1 - progress : progress) * edgeLen;
+    const showJunction = remainingMeters <= 22 || plannedRoute.length > 0;
+    if (!showJunction || availableTurns.length === 0 || !edge) return [];
 
     const recommendedEdgeId = plannedRoute[0]?.edge.id;
 
@@ -105,20 +112,54 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
 
   useFrame((_, rawDelta) => {
     const state = useGardenStore.getState();
-    if (state.mode === 'runner' && (state.isPaused || state.runnerState !== 'playing')) return;
-    gameplayTimeRef.current += Math.min(0.05, rawDelta);
+    const dt = Math.min(0.05, rawDelta);
+    if (state.mode === 'runner' && (state.isPaused || state.runnerState !== 'playing')) {
+      if (speedLinesRef.current) speedLinesRef.current.visible = false;
+      return;
+    }
+    gameplayTimeRef.current += dt;
     const t = gameplayTimeRef.current;
+
+    // 0ms Instant Coin Visibility + Pollen Magnet Flying Attraction
     if (seedGroupRef.current) {
+      const magnetActive = state.magnetRemaining > 0;
+      const pullAlpha = expDampFactor(14, dt);
       for (const child of seedGroupRef.current.children) {
-        child.rotation.y = t * 2.4;
+        const seedId = child.userData.id as string | undefined;
+        if (seedId && collectedSeedIds.current.has(seedId)) {
+          child.visible = false;
+          continue;
+        }
+        child.visible = true;
+        child.rotation.y = t * 3.1 + (child.userData.phase ?? 0);
+
+        const bx = child.userData.baseX as number;
+        const by = child.userData.baseY as number;
+        const bz = child.userData.baseZ as number;
+        if (magnetActive && Math.hypot(bx - state.worldX, bz - state.worldZ) < 7.5) {
+          child.position.x += (state.worldX - child.position.x) * pullAlpha;
+          child.position.y += (state.worldY + 0.95 - child.position.y) * pullAlpha;
+          child.position.z += (state.worldZ - child.position.z) * pullAlpha;
+        } else {
+          child.position.set(bx, by + Math.sin(t * 4.2 + (child.userData.phase ?? 0)) * 0.07, bz);
+        }
       }
     }
+
+    // 0ms Instant Power-Up Visibility & Spin
     if (powerUpGroupRef.current) {
       for (const child of powerUpGroupRef.current.children) {
-        child.rotation.y = t * 2.8;
-        child.rotation.x = Math.sin(t * 2) * 0.25;
+        const puId = child.userData.id as string | undefined;
+        if (puId && collectedSeedIds.current.has(puId)) {
+          child.visible = false;
+          continue;
+        }
+        child.visible = true;
+        child.rotation.y = t * 3.0;
+        child.rotation.x = Math.sin(t * 2.4) * 0.28;
       }
     }
+
     if (wildlifeGroupRef.current) {
       flatWildlife.forEach((w, idx) => {
         const mesh = wildlifeGroupRef.current?.children[idx];
@@ -126,10 +167,30 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
         const laneOff = computeWildlifeLaneOffset(w, t) * LANE_WIDTH_METERS;
         mesh.position.set(
           w.sampleX + w.rx * laneOff,
-          w.baseY + 0.45 + Math.abs(Math.sin(t * 7 + w.phase)) * 0.28,
+          w.baseY + 0.45 + Math.abs(Math.sin(t * 8 + w.phase)) * 0.3,
           w.sampleZ + w.rz * laneOff
         );
       });
+    }
+
+    // Camera-attached High-Speed Arcade Wind Streaks
+    if (speedLinesRef.current) {
+      const effectiveSpeed =
+        state.surgeRemaining > 0 ? state.runnerSpeed * 1.34 : state.runnerSpeed;
+      const showLines =
+        state.mode === 'runner' &&
+        state.runnerState === 'playing' &&
+        (effectiveSpeed >= 16.2 || state.surgeRemaining > 0 || state.comboMultiplier >= 3);
+      speedLinesRef.current.visible = showLines;
+      if (showLines) {
+        speedLinesRef.current.position.copy(camera.position);
+        speedLinesRef.current.quaternion.copy(camera.quaternion);
+        speedLinesRef.current.children.forEach((line, idx) => {
+          const base = WIND_STREAK_OFFSETS[idx];
+          const zCycle = -1.8 - ((t * effectiveSpeed * 1.4 + idx * 1.7) % 6.5);
+          line.position.set(base[0], base[1], zCycle);
+        });
+      }
     }
   });
 
@@ -137,24 +198,43 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
     <group>
       {mode === 'runner' && (
         <>
-          {/* Trail Obstacles */}
+          {/* High-Contrast Vivid Tropical Trail Obstacles */}
           {features.map(({ obstacles }) =>
             obstacles.map((obs) => {
               if (obs.kind === 'root_log') {
                 return (
                   <group
                     key={obs.id}
-                    position={[obs.x, obs.y + 0.32, obs.z]}
+                    position={[obs.x, obs.y + 0.36, obs.z]}
                     rotation={[0, obs.heading, 0]}
                   >
+                    {/* Massive Mossy Rainforest Buttress Log */}
                     <mesh rotation={[0, 0, Math.PI / 2]} castShadow receiveShadow>
-                      <cylinderGeometry args={[0.28, 0.34, 4.1, 8]} />
-                      <meshStandardMaterial color="#4e3522" roughness={0.94} />
+                      <cylinderGeometry args={[0.32, 0.38, 4.3, 10]} />
+                      <meshStandardMaterial color="#59381f" roughness={0.88} />
                     </mesh>
-                    <mesh position={[0.4, 0.22, 0]} rotation={[0, 0, Math.PI / 2]}>
-                      <cylinderGeometry args={[0.16, 0.16, 1.5, 6]} />
-                      <meshStandardMaterial color="#427a34" roughness={0.9} />
+                    {/* Bright Emerald Moss Strip */}
+                    <mesh position={[0, 0.25, 0]} rotation={[0, 0, Math.PI / 2]}>
+                      <cylinderGeometry args={[0.17, 0.17, 3.6, 7]} />
+                      <meshStandardMaterial
+                        color="#4ade80"
+                        emissive="#15803d"
+                        emissiveIntensity={0.35}
+                        roughness={0.82}
+                      />
                     </mesh>
+                    {/* Glowing Amber Bracket Mushrooms for Instant 50m Jump Readability */}
+                    {[-1.35, 0, 1.35].map((mx, mi) => (
+                      <mesh key={mi} position={[mx, 0.34, 0.18]}>
+                        <cylinderGeometry args={[0.2, 0.08, 0.09, 8]} />
+                        <meshStandardMaterial
+                          color="#fb923c"
+                          emissive="#f97316"
+                          emissiveIntensity={0.75}
+                          roughness={0.4}
+                        />
+                      </mesh>
+                    ))}
                   </group>
                 );
               }
@@ -165,61 +245,96 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
                     position={[obs.x, obs.y, obs.z]}
                     rotation={[0, obs.heading, 0]}
                   >
-                    <mesh position={[-2.1, 1.5, 0]} castShadow>
-                      <cylinderGeometry args={[0.16, 0.22, 3.0, 6]} />
-                      <meshStandardMaterial color="#4a3726" roughness={0.92} />
+                    {/* Twin Carved Rainforest Archway Posts */}
+                    <mesh position={[-2.15, 1.55, 0]} castShadow>
+                      <cylinderGeometry args={[0.18, 0.24, 3.1, 7]} />
+                      <meshStandardMaterial color="#4a3321" roughness={0.9} />
                     </mesh>
-                    <mesh position={[2.1, 1.5, 0]} castShadow>
-                      <cylinderGeometry args={[0.16, 0.22, 3.0, 6]} />
-                      <meshStandardMaterial color="#4a3726" roughness={0.92} />
+                    <mesh position={[2.15, 1.55, 0]} castShadow>
+                      <cylinderGeometry args={[0.18, 0.24, 3.1, 7]} />
+                      <meshStandardMaterial color="#4a3321" roughness={0.9} />
                     </mesh>
-                    <mesh position={[0, 1.48, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-                      <cylinderGeometry args={[0.24, 0.26, 4.4, 8]} />
-                      <meshStandardMaterial color="#3d2c1d" roughness={0.92} />
+                    {/* Heavy Overhead Liana Crossbeam */}
+                    <mesh position={[0, 1.52, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+                      <cylinderGeometry args={[0.26, 0.28, 4.55, 8]} />
+                      <meshStandardMaterial color="#3d2817" roughness={0.88} />
                     </mesh>
-                    {[-1.2, -0.4, 0.4, 1.2].map((vx, vi) => (
-                      <mesh key={vi} position={[vx, 1.22, 0]}>
-                        <cylinderGeometry args={[0.04, 0.04, 0.55, 5]} />
-                        <meshStandardMaterial color="#4c7c32" roughness={0.88} />
-                      </mesh>
+                    {/* Hanging Vine Curtain + Bioluminescent Orchid Blossoms (Clear Slide Cue!) */}
+                    {[-1.4, -0.7, 0, 0.7, 1.4].map((vx, vi) => (
+                      <group key={vi} position={[vx, 1.2, 0]}>
+                        <mesh>
+                          <cylinderGeometry args={[0.045, 0.045, 0.58, 5]} />
+                          <meshStandardMaterial
+                            color="#4ade80"
+                            emissive="#166534"
+                            emissiveIntensity={0.35}
+                          />
+                        </mesh>
+                        <mesh position={[0, -0.26, 0]}>
+                          <octahedronGeometry args={[0.14, 0]} />
+                          <meshStandardMaterial
+                            color="#f472b6"
+                            emissive="#ec4899"
+                            emissiveIntensity={0.85}
+                          />
+                        </mesh>
+                      </group>
                     ))}
                   </group>
                 );
               }
-              const width = obs.lanes.length === 2 ? 2.4 : 1.15;
+              const width = obs.lanes.length === 2 ? 2.45 : 1.22;
               return (
                 <group
                   key={obs.id}
-                  position={[obs.x, obs.y + 0.75, obs.z]}
+                  position={[obs.x, obs.y + 0.85, obs.z]}
                   rotation={[0, obs.heading, 0]}
                 >
+                  {/* Sculpted Crimson-Terracotta Cathedral Termite Spire */}
                   <mesh castShadow receiveShadow>
-                    <coneGeometry args={[width * 0.48, 1.6, 7]} />
-                    <meshStandardMaterial color="#8c4a2b" roughness={0.95} />
+                    <coneGeometry args={[width * 0.48, 1.85, 7]} />
+                    <meshStandardMaterial
+                      color="#b4532a"
+                      emissive="#7c2d12"
+                      emissiveIntensity={0.28}
+                      roughness={0.88}
+                    />
+                  </mesh>
+                  {/* Glowing Amber Base Ring for High-Speed Lane Readability */}
+                  <mesh position={[0, -0.78, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                    <ringGeometry args={[width * 0.44, width * 0.56, 14]} />
+                    <meshBasicMaterial color="#fbbf24" transparent opacity={0.7} side={THREE.DoubleSide} />
                   </mesh>
                 </group>
               );
             })
           )}
 
-          {/* Botanical Seed Collectibles */}
+          {/* Golden Botanical Seed Collectibles (0ms useFrame Visibility + Magnet Flight) */}
           <group ref={seedGroupRef}>
             {features.map(({ seeds }) =>
-              seeds.map((seed) => {
-                if (collectedSeedIds.current.has(seed.id)) return null;
-                return (
-                  <mesh key={seed.id} position={[seed.x, seed.y, seed.z]}>
-                    <octahedronGeometry args={[0.26, 0]} />
-                    <meshStandardMaterial
-                      color="#facc15"
-                      emissive="#eab308"
-                      emissiveIntensity={0.65}
-                      metalness={0.35}
-                      roughness={0.25}
-                    />
-                  </mesh>
-                );
-              })
+              seeds.map((seed, sIdx) => (
+                <mesh
+                  key={seed.id}
+                  position={[seed.x, seed.y, seed.z]}
+                  userData={{
+                    id: seed.id,
+                    baseX: seed.x,
+                    baseY: seed.y,
+                    baseZ: seed.z,
+                    phase: sIdx * 0.45,
+                  }}
+                >
+                  <octahedronGeometry args={[0.29, 0]} />
+                  <meshStandardMaterial
+                    color="#fde047"
+                    emissive="#f59e0b"
+                    emissiveIntensity={0.85}
+                    metalness={0.4}
+                    roughness={0.2}
+                  />
+                </mesh>
+              ))
             )}
           </group>
 
@@ -227,23 +342,26 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
           <group ref={powerUpGroupRef}>
             {features.map(({ powerUps }) =>
               powerUps.map((pu) => {
-                if (collectedSeedIds.current.has(pu.id)) return null;
                 const style = POWERUP_STYLES[pu.kind];
                 return (
-                  <mesh key={pu.id} position={[pu.x, pu.y, pu.z]}>
+                  <mesh
+                    key={pu.id}
+                    position={[pu.x, pu.y, pu.z]}
+                    userData={{ id: pu.id }}
+                  >
                     {pu.kind === 'liana_surge' ? (
-                      <torusGeometry args={[0.38, 0.12, 8, 16]} />
+                      <torusGeometry args={[0.42, 0.13, 8, 16]} />
                     ) : pu.kind === 'shield' ? (
-                      <icosahedronGeometry args={[0.42, 0]} />
+                      <icosahedronGeometry args={[0.45, 0]} />
                     ) : (
-                      <dodecahedronGeometry args={[0.38, 0]} />
+                      <dodecahedronGeometry args={[0.42, 0]} />
                     )}
                     <meshStandardMaterial
                       color={style.color}
                       emissive={style.emissive}
-                      emissiveIntensity={0.9}
+                      emissiveIntensity={0.95}
                       metalness={0.3}
-                      roughness={0.2}
+                      roughness={0.18}
                     />
                   </mesh>
                 );
@@ -260,18 +378,28 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
                 rotation={[0, w.heading + Math.PI / 2, 0]}
               >
                 <mesh castShadow>
-                  <capsuleGeometry args={[0.18, 0.3, 6, 8]} />
-                  <meshStandardMaterial color="#9ca38f" roughness={0.85} />
+                  <capsuleGeometry args={[0.19, 0.32, 6, 8]} />
+                  <meshStandardMaterial color="#a8b09a" roughness={0.82} />
                 </mesh>
-                <mesh position={[0, 0.25, 0.16]} castShadow>
-                  <sphereGeometry args={[0.14, 8, 8]} />
+                <mesh position={[0, 0.26, 0.16]} castShadow>
+                  <sphereGeometry args={[0.15, 8, 8]} />
                   <meshStandardMaterial color="#1f2937" roughness={0.8} />
                 </mesh>
-                <mesh position={[0, 0.12, -0.32]} rotation={[0.9, 0, 0]}>
-                  <cylinderGeometry args={[0.03, 0.04, 0.65, 5]} />
+                <mesh position={[0, 0.12, -0.34]} rotation={[0.9, 0, 0]}>
+                  <cylinderGeometry args={[0.035, 0.045, 0.68, 5]} />
                   <meshStandardMaterial color="#878d79" roughness={0.85} />
                 </mesh>
               </group>
+            ))}
+          </group>
+
+          {/* Peripheral Arcade Speed Wind Streaks */}
+          <group ref={speedLinesRef} visible={false}>
+            {WIND_STREAK_OFFSETS.map((off, idx) => (
+              <mesh key={idx} position={off} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.012, 0.012, 1.9, 4]} />
+                <meshBasicMaterial color="#ecfdf5" transparent opacity={0.36} depthWrite={false} />
+              </mesh>
             ))}
           </group>
         </>

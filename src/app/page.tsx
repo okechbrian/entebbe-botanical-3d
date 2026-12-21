@@ -13,7 +13,10 @@ import { RangerPortraitBadge } from '@/components/hud/RangerPortraitBadge';
 import { MultiplayerController } from '@/components/hud/MultiplayerController';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
-import { classifySwipeGesture } from '@/lib/runner/inputPhysics';
+import {
+  classifySwipeGesture,
+  liveTraversalSnapshot,
+} from '@/lib/runner/inputPhysics';
 
 const GardenCanvas = dynamic(
   () => import('@/components/scene/GardenCanvas').then((m) => m.GardenCanvas),
@@ -51,20 +54,37 @@ export default function HomePage() {
         return;
       }
       const s = useGardenStore.getState();
-      const nearJunction = s.forward ? s.progress > 0.62 : s.progress < 0.38;
+      const canQueueJunctionTurn =
+        liveTraversalSnapshot.hasMultiFork && liveTraversalSnapshot.remainingMeters <= 18;
 
       switch (e.code) {
         case 'KeyA':
         case 'ArrowLeft':
           e.preventDefault();
-          if (nearJunction) s.queueTurn('left');
-          if (s.mode === 'runner') s.shiftLane(-1);
+          if (s.mode === 'runner') {
+            s.shiftLane(-1);
+            if (canQueueJunctionTurn) s.queueTurn('left');
+          } else {
+            s.queueTurn('left');
+          }
           break;
         case 'KeyD':
         case 'ArrowRight':
           e.preventDefault();
-          if (nearJunction) s.queueTurn('right');
-          if (s.mode === 'runner') s.shiftLane(1);
+          if (s.mode === 'runner') {
+            s.shiftLane(1);
+            if (canQueueJunctionTurn) s.queueTurn('right');
+          } else {
+            s.queueTurn('right');
+          }
+          break;
+        case 'KeyQ':
+          e.preventDefault();
+          s.queueTurn('left');
+          break;
+        case 'KeyE':
+          e.preventDefault();
+          s.queueTurn('right');
           break;
         case 'KeyW':
         case 'ArrowUp':
@@ -133,14 +153,23 @@ export default function HomePage() {
         touchFiredRef.current = true;
 
         const s = useGardenStore.getState();
-        const nearJunction = s.forward ? s.progress > 0.62 : s.progress < 0.38;
+        const canQueueJunctionTurn =
+          liveTraversalSnapshot.hasMultiFork && liveTraversalSnapshot.remainingMeters <= 18;
 
         if (dir === 'left') {
-          if (nearJunction) s.queueTurn('left');
-          if (s.mode === 'runner') s.shiftLane(-1);
+          if (s.mode === 'runner') {
+            s.shiftLane(-1);
+            if (canQueueJunctionTurn) s.queueTurn('left');
+          } else {
+            s.queueTurn('left');
+          }
         } else if (dir === 'right') {
-          if (nearJunction) s.queueTurn('right');
-          if (s.mode === 'runner') s.shiftLane(1);
+          if (s.mode === 'runner') {
+            s.shiftLane(1);
+            if (canQueueJunctionTurn) s.queueTurn('right');
+          } else {
+            s.queueTurn('right');
+          }
         } else if (dir === 'up') {
           s.triggerJump();
         } else {
