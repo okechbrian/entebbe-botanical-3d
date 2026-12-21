@@ -19,6 +19,7 @@ import {
   computeWildlifeLaneOffset,
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
+import { RUNNER_PHYSICS } from '@/lib/runner/inputPhysics';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
 import { computeRangerExpression } from '@/lib/character/rangerExpressions';
@@ -50,7 +51,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const lanePosRef = useRef(0);
   const jumpHeightRef = useRef(0);
   const jumpVelRef = useRef(0);
+  const jumpBufferRef = useRef(0);
   const slideTimerRef = useRef(0);
+  const groundShadowRef = useRef<THREE.Mesh>(null);
   const lastJumpNonce = useRef(0);
   const lastSlideNonce = useRef(0);
   const stridePhaseRef = useRef(0);
@@ -167,26 +170,31 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const pts = trailGraph.getDirectedPoints(edge.id, state.forward);
     const edgeLength = Math.max(4, edge.length);
 
-    // Handle Jump & Slide inputs
+    // Handle Jump (with 160ms Temple Run input buffer) & Instant Mid-Air Fast-Fall Slide
     if (state.jumpNonce !== lastJumpNonce.current) {
       lastJumpNonce.current = state.jumpNonce;
-      if (jumpHeightRef.current <= 0.02) {
-        jumpVelRef.current = 8.8;
+      jumpBufferRef.current = RUNNER_PHYSICS.JUMP_BUFFER_SEC;
+    }
+    if (jumpBufferRef.current > 0) {
+      jumpBufferRef.current = Math.max(0, jumpBufferRef.current - delta);
+      if (jumpHeightRef.current <= 0.04) {
+        jumpVelRef.current = RUNNER_PHYSICS.JUMP_VELOCITY;
+        jumpBufferRef.current = 0;
         slideTimerRef.current = 0;
         soundscape.playJump();
       }
     }
     if (state.slideNonce !== lastSlideNonce.current) {
       lastSlideNonce.current = state.slideNonce;
-      slideTimerRef.current = 0.65;
-      if (jumpHeightRef.current > 0.2) {
-        jumpVelRef.current = Math.min(jumpVelRef.current, -10);
+      slideTimerRef.current = RUNNER_PHYSICS.SLIDE_DURATION_SEC;
+      if (jumpHeightRef.current > 0.15) {
+        jumpVelRef.current = Math.min(jumpVelRef.current, RUNNER_PHYSICS.FAST_FALL_VELOCITY);
       }
     }
 
     if (jumpHeightRef.current > 0 || jumpVelRef.current > 0) {
       jumpHeightRef.current += jumpVelRef.current * delta;
-      jumpVelRef.current -= 23.5 * delta;
+      jumpVelRef.current -= RUNNER_PHYSICS.GRAVITY * delta;
       if (jumpHeightRef.current <= 0) {
         jumpHeightRef.current = 0;
         jumpVelRef.current = 0;
@@ -196,17 +204,21 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       slideTimerRef.current = Math.max(0, slideTimerRef.current - delta);
     }
 
-    // Frame-rate independent smooth lateral lane interpolation
+    // Ultra-snappy frame-rate independent lateral lane switch
     const targetLane = state.mode === 'runner' ? state.lane : 0;
-    lanePosRef.current += (targetLane - lanePosRef.current) * expDampFactor(14, delta);
+    lanePosRef.current +=
+      (targetLane - lanePosRef.current) * expDampFactor(RUNNER_PHYSICS.LANE_DAMP_LAMBDA, delta);
 
-    // Compute active speed (boosted during Tarzan Liana Surge)
+    // Compute active speed (snappy Temple Run pace + Liana Surge boost)
     let speed = 0;
     if (!state.isPaused && !isLiveGPS) {
       if (state.mode === 'runner') {
         const base =
           state.runnerState === 'playing'
-            ? Math.min(20, state.runnerSpeed + delta * 0.14)
+            ? Math.min(
+                RUNNER_PHYSICS.MAX_SPEED,
+                state.runnerSpeed + delta * RUNNER_PHYSICS.ACCEL_PER_SEC
+              )
             : 0;
         speed = state.surgeRemaining > 0 ? base * 1.32 : base;
       } else {
@@ -378,6 +390,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         if (state.shieldRemaining > 0) {
           shieldAuraRef.current.rotation.y += delta * 1.8;
         }
+      }
+      if (groundShadowRef.current) {
+        groundShadowRef.current.visible = state.pov !== 'first';
+        groundShadowRef.current.position.set(wx, groundY + 0.03, wz);
+        const s = Math.max(0.45, 1 - (jumpHeightRef.current + surgeLift) * 0.22);
+        groundShadowRef.current.scale.set(s, s, 1);
       }
     }
 
@@ -589,21 +607,33 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   });
 
   return (
-    <group ref={characterRef} position={[-220, 2.5, -25]}>
-      <RangerAvatarMesh
+    <>
+      {/* Zero-cost grounded shadow disc beneath explorer */}
+      <mesh
+        ref={groundShadowRef}
+        position={[-220, 2.53, -25]}
+        rotation={[-Math.PI / 2, 0, 0]}
         visible={pov !== 'first'}
-        wardrobe={wardrobe}
-        expression={expression}
-        shieldActive={shieldActive}
-        torsoRef={torsoRef}
-        leftLegRef={leftLegRef}
-        rightLegRef={rightLegRef}
-        leftKneeRef={leftKneeRef}
-        rightKneeRef={rightKneeRef}
-        leftArmRef={leftArmRef}
-        rightArmRef={rightArmRef}
-        shieldAuraRef={shieldAuraRef}
-      />
-    </group>
+      >
+        <circleGeometry args={[0.52, 16]} />
+        <meshBasicMaterial color="#05160c" transparent opacity={0.38} depthWrite={false} />
+      </mesh>
+      <group ref={characterRef} position={[-220, 2.5, -25]}>
+        <RangerAvatarMesh
+          visible={pov !== 'first'}
+          wardrobe={wardrobe}
+          expression={expression}
+          shieldActive={shieldActive}
+          torsoRef={torsoRef}
+          leftLegRef={leftLegRef}
+          rightLegRef={rightLegRef}
+          leftKneeRef={leftKneeRef}
+          rightKneeRef={rightKneeRef}
+          leftArmRef={leftArmRef}
+          rightArmRef={rightArmRef}
+          shieldAuraRef={shieldAuraRef}
+        />
+      </group>
+    </>
   );
 }

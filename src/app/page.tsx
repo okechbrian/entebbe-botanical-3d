@@ -10,8 +10,10 @@ import { RunnerHUD } from '@/components/hud/RunnerHUD';
 import { LiveGPSController } from '@/components/hud/LiveGPSController';
 import { QuickNavBar } from '@/components/hud/QuickNavBar';
 import { RangerPortraitBadge } from '@/components/hud/RangerPortraitBadge';
+import { MultiplayerController } from '@/components/hud/MultiplayerController';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
+import { classifySwipeGesture } from '@/lib/runner/inputPhysics';
 
 const GardenCanvas = dynamic(
   () => import('@/components/scene/GardenCanvas').then((m) => m.GardenCanvas),
@@ -33,6 +35,7 @@ const GardenCanvas = dynamic(
 
 export default function HomePage() {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const touchFiredRef = useRef(false);
 
   useEffect(() => {
     const unlockAudio = () => {
@@ -112,39 +115,48 @@ export default function HomePage() {
       className="relative h-screen w-screen overflow-hidden bg-[#071912]"
       onTouchStart={(e) => {
         const t = e.touches[0];
-        if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+        if (t) {
+          touchStartRef.current = { x: t.clientX, y: t.clientY };
+          touchFiredRef.current = false;
+        }
       }}
-      onTouchEnd={(e) => {
-        if (!touchStartRef.current) return;
-        const t = e.changedTouches[0];
+      onTouchMove={(e) => {
+        if (!touchStartRef.current || touchFiredRef.current) return;
+        const t = e.touches[0];
         if (!t) return;
-        const dx = t.clientX - touchStartRef.current.x;
-        const dy = t.clientY - touchStartRef.current.y;
-        touchStartRef.current = null;
-        if (Math.hypot(dx, dy) < 28) return;
+        const dir = classifySwipeGesture(
+          t.clientX - touchStartRef.current.x,
+          t.clientY - touchStartRef.current.y,
+          22
+        );
+        if (!dir) return;
+        touchFiredRef.current = true;
 
         const s = useGardenStore.getState();
         const nearJunction = s.forward ? s.progress > 0.62 : s.progress < 0.38;
 
-        if (Math.abs(dx) > Math.abs(dy)) {
-          if (dx < 0) {
-            if (nearJunction) s.queueTurn('left');
-            if (s.mode === 'runner') s.shiftLane(-1);
-          } else {
-            if (nearJunction) s.queueTurn('right');
-            if (s.mode === 'runner') s.shiftLane(1);
-          }
-        } else if (dy < 0) {
+        if (dir === 'left') {
+          if (nearJunction) s.queueTurn('left');
+          if (s.mode === 'runner') s.shiftLane(-1);
+        } else if (dir === 'right') {
+          if (nearJunction) s.queueTurn('right');
+          if (s.mode === 'runner') s.shiftLane(1);
+        } else if (dir === 'up') {
           s.triggerJump();
         } else {
           s.triggerSlide();
         }
+      }}
+      onTouchEnd={() => {
+        touchStartRef.current = null;
+        touchFiredRef.current = false;
       }}
     >
       <GardenCanvas />
       <TopBar />
       <QuickNavBar />
       <LiveGPSController />
+      <MultiplayerController />
       <MiniMap />
       <ZoneSelector />
       <SpecimenDrawer />

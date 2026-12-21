@@ -32,10 +32,12 @@ export function MiniMap() {
   const satelliteEnabled = useGardenStore((s) => s.satelliteEnabled);
   const gpsMode = useGardenStore((s) => s.gpsMode);
   const gpsAccuracy = useGardenStore((s) => s.gpsAccuracy);
+  const remotePlayers = useGardenStore((s) => s.remotePlayers);
 
   const setFullMapOpen = useGardenStore((s) => s.setFullMapOpen);
   const selectPOI = useGardenStore((s) => s.selectPOI);
   const navigateToPOI = useGardenStore((s) => s.navigateToPOI);
+  const navigateToWorldPoint = useGardenStore((s) => s.navigateToWorldPoint);
 
   // Interactive pan & zoom state for the expanded Full Satellite Park Map
   const [mapZoom, setMapZoom] = useState(1);
@@ -291,6 +293,37 @@ export function MiniMap() {
           {expanded && (
             <text x="16" y="5" fill="#f5d0fe" fontSize="15" fontWeight="600">
               {wp.name}
+            </text>
+          )}
+        </g>
+      ))}
+
+      {/* Live Remote Explorers on Satellite GIS Map (Click to Meet Up!) */}
+      {Object.values(remotePlayers).map((rp) => (
+        <g
+          key={rp.id}
+          transform={`translate(${rp.x}, ${rp.z})`}
+          className="cursor-pointer"
+          onClick={(e) => {
+            e.stopPropagation();
+            navigateToWorldPoint(rp.x, rp.z, rp.name);
+            if (expanded) setFullMapOpen(false);
+          }}
+        >
+          <circle r={expanded ? 22 : 16} fill="rgba(251, 113, 133, 0.3)" />
+          <circle r={expanded ? 12 : 9} fill="#fb7185" stroke="#ffffff" strokeWidth="3.5" />
+          {expanded && (
+            <text
+              x="16"
+              y="5"
+              fill="#ffe4e6"
+              stroke="#04130b"
+              strokeWidth="3.5"
+              paintOrder="stroke"
+              fontSize="16"
+              fontWeight="700"
+            >
+              {rp.name}
             </text>
           )}
         </g>

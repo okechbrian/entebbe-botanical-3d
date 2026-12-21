@@ -149,7 +149,7 @@ export function BotanicalFoliage() {
     const shrubs: { x: number; y: number; z: number; scale: number; rotY: number }[] = [];
     const papyrus: { x: number; y: number; z: number; scale: number }[] = [];
 
-    const maxAttempts = quality === 'ultra' ? 2800 : quality === 'high' ? 1900 : 1100;
+    const maxAttempts = quality === 'ultra' ? 2100 : quality === 'high' ? 1250 : 680;
     const minShoreDist = 4.2;
 
     const shoreXAtZ = (z: number) => {
@@ -360,8 +360,8 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={figTrunkRef}
             args={[assets.figTrunkGeo, undefined, placements.figs.length]}
-            castShadow
-            receiveShadow
+            castShadow={quality === 'ultra'}
+            receiveShadow={quality === 'ultra'}
           >
             <meshStandardMaterial
               map={textures.barkMap}
@@ -373,8 +373,8 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={figCanopyRef}
             args={[assets.figCanopyGeo, assets.figCanopyMat, placements.figs.length]}
-            castShadow
-            receiveShadow
+            castShadow={quality === 'ultra'}
+            receiveShadow={quality === 'ultra'}
           />
           <instancedMesh
             ref={lianaRef}
@@ -391,14 +391,14 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={palmTrunkRef}
             args={[assets.palmTrunkGeo, undefined, placements.palms.length]}
-            castShadow
+            castShadow={quality === 'ultra'}
           >
             <meshStandardMaterial color="#85715c" roughness={0.92} />
           </instancedMesh>
           <instancedMesh
             ref={palmCrownRef}
             args={[assets.palmCrownGeo, assets.palmCrownMat, placements.palms.length]}
-            castShadow
+            castShadow={quality === 'ultra'}
           />
         </>
       )}
@@ -409,8 +409,8 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={arbTrunkRef}
             args={[assets.arbTrunkGeo, undefined, placements.arbs.length]}
-            castShadow
-            receiveShadow
+            castShadow={quality === 'ultra'}
+            receiveShadow={quality === 'ultra'}
           >
             <meshStandardMaterial
               map={textures.barkMap}
@@ -422,8 +422,8 @@ export function BotanicalFoliage() {
           <instancedMesh
             ref={arbCanopyRef}
             args={[assets.arbCanopyGeo, assets.arbCanopyMat, placements.arbs.length]}
-            castShadow
-            receiveShadow
+            castShadow={quality === 'ultra'}
+            receiveShadow={quality === 'ultra'}
           />
         </>
       )}

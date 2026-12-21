@@ -16,6 +16,7 @@ import {
   Sun,
   Sunrise,
   Sunset,
+  Users,
   Volume2,
   VolumeX,
   Zap,
@@ -51,6 +52,8 @@ export function TopBar() {
   const audioEnabled = useGardenStore((s) => s.audioEnabled);
   const currentZoneId = useGardenStore((s) => s.currentZoneId);
   const isZonePanelOpen = useGardenStore((s) => s.isZonePanelOpen);
+  const isSocialOpen = useGardenStore((s) => s.isSocialOpen);
+  const remoteCount = useGardenStore((s) => Object.keys(s.remotePlayers).length);
 
   const setMode = useGardenStore((s) => s.setMode);
   const togglePOV = useGardenStore((s) => s.togglePOV);
@@ -63,6 +66,7 @@ export function TopBar() {
   const setGpsMode = useGardenStore((s) => s.setGpsMode);
   const toggleAudio = useGardenStore((s) => s.toggleAudio);
   const setZonePanelOpen = useGardenStore((s) => s.setZonePanelOpen);
+  const setSocialOpen = useGardenStore((s) => s.setSocialOpen);
   const startRunner = useGardenStore((s) => s.startRunner);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -163,6 +167,23 @@ export function TopBar() {
         >
           <LocateFixed className="h-3.5 w-3.5" />
           <span className="hidden md:inline">{gpsMode !== 'off' ? 'GPS On' : 'Phone GPS'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSocialOpen(!isSocialOpen)}
+          title="Meet Explorers, Chat & Shared Trail Race"
+          className={`relative flex cursor-pointer items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium shadow-lg backdrop-blur-md transition ${
+            isSocialOpen
+              ? 'border-rose-300 bg-rose-500/30 text-white'
+              : 'border-white/15 bg-emerald-950/85 text-emerald-100 hover:border-rose-400/50'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5 text-rose-300" />
+          <span className="hidden md:inline">Meet</span>
+          <span className="rounded-full bg-rose-500/30 px-1.5 text-[10px] font-bold text-rose-100">
+            {remoteCount + 1}
+          </span>
         </button>
 
         <button
@@ -322,7 +343,7 @@ export function TopBar() {
                   High
                 </option>
                 <option value="balanced" className="bg-emerald-950">
-                  Balanced
+                  Turbo (60 FPS)
                 </option>
               </select>
             </div>

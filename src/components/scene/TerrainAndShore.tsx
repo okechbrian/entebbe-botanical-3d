@@ -34,7 +34,7 @@ export function TerrainAndShore() {
 
   const textures = useMemo(() => getProceduralTextures(), []);
   const satelliteTexture = useTexture('/textures/entebbe-satellite.jpg');
-  const waterMatRef = useRef<THREE.MeshPhysicalMaterial | null>(null);
+  const waterMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
 
   useEffect(() => {
     satelliteTexture.colorSpace = THREE.SRGBColorSpace;
@@ -44,7 +44,7 @@ export function TerrainAndShore() {
 
   // 1. Displaced DEM terrain geometry aligned 1:1 with the Esri World Imagery satellite mosaic bounds
   const terrainGeometry = useMemo(() => {
-    const segs = quality === 'balanced' ? 104 : 156;
+    const segs = quality === 'ultra' ? 128 : 84;
     const width = satelliteMeta.maxX - satelliteMeta.minX;
     const depth = satelliteMeta.maxZ - satelliteMeta.minZ;
     const centerX = (satelliteMeta.minX + satelliteMeta.maxX) / 2;
@@ -282,16 +282,14 @@ export function TerrainAndShore() {
         </mesh>
       )}
 
-      {/* Lake Victoria Water Surface */}
-      <mesh position={[850, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      {/* Lake Victoria Water Surface (Fast PBR Shader for 60 FPS on Modest Devices) */}
+      <mesh position={[850, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[2600, 2600]} />
-        <meshPhysicalMaterial
+        <meshStandardMaterial
           ref={waterMatRef}
           color={timeOfDay === 'sunset' ? '#1c465e' : weather === 'rain' ? '#174859' : '#0e5a75'}
-          roughness={weather === 'rain' ? 0.24 : 0.14}
-          metalness={0.12}
-          clearcoat={0.9}
-          clearcoatRoughness={0.12}
+          roughness={weather === 'rain' ? 0.28 : 0.18}
+          metalness={0.26}
           normalMap={textures.waterNormal}
           normalScale={new THREE.Vector2(0.45, 0.45)}
         />

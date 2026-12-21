@@ -3,7 +3,6 @@
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import {
   ENTRY_GATES,
   gardensGIS,
@@ -12,6 +11,10 @@ import {
 } from '@/lib/gis/data';
 import { sampleElevation } from '@/lib/gis/projection';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import {
+  getGateSignTexture,
+  getPoiLabelTexture,
+} from '@/lib/textures/spriteLabels';
 import type { POICategory } from '@/lib/gis/types';
 
 const CATEGORY_COLORS: Record<POICategory, string> = {
@@ -24,8 +27,6 @@ const CATEGORY_COLORS: Record<POICategory, string> = {
 export function InteractiveMarkers() {
   const selectedPoiId = useGardenStore((s) => s.selectedPoiId);
   const selectPOI = useGardenStore((s) => s.selectPOI);
-  const worldX = useGardenStore((s) => s.worldX);
-  const worldZ = useGardenStore((s) => s.worldZ);
   const mode = useGardenStore((s) => s.mode);
   const poiCategoryFilter = useGardenStore((s) => s.poiCategoryFilter);
   const poiSearchQuery = useGardenStore((s) => s.poiSearchQuery);
@@ -34,11 +35,20 @@ export function InteractiveMarkers() {
   const monkeyGroupRef = useRef<THREE.Group>(null);
   const kingfisherRef = useRef<THREE.Group>(null);
 
+  const gateData = useMemo(() => {
+    return ENTRY_GATES.map((gate) => ({
+      gate,
+      gy: sampleElevation(gate.x, gate.z, gardensGIS.elevationGrid),
+      tex: getGateSignTexture(gate.shortLabel, gate.road),
+    }));
+  }, []);
+
   const markers = useMemo(() => {
     return speciesPOIs.map((poi) => {
       const [x, z] = poiWorldPositions[poi.id];
       const y = sampleElevation(x, z, gardensGIS.elevationGrid);
-      return { poi, x, y, z };
+      const tex = getPoiLabelTexture(poi.title, CATEGORY_COLORS[poi.category]);
+      return { poi, x, y, z, tex };
     });
   }, []);
 
@@ -60,12 +70,9 @@ export function InteractiveMarkers() {
       });
     }
     if (kingfisherRef.current) {
-      kingfisherRef.current.position.x =
-        kingfisherPos[0] + Math.cos(t * 0.8) * 9;
-      kingfisherRef.current.position.z =
-        kingfisherPos[1] + Math.sin(t * 0.8) * 9;
-      kingfisherRef.current.position.y =
-        kingfisherBaseY + 4.8 + Math.sin(t * 3.2) * 0.6;
+      kingfisherRef.current.position.x = kingfisherPos[0] + Math.cos(t * 0.8) * 9;
+      kingfisherRef.current.position.z = kingfisherPos[1] + Math.sin(t * 0.8) * 9;
+      kingfisherRef.current.position.y = kingfisherBaseY + 4.8 + Math.sin(t * 3.2) * 0.6;
       kingfisherRef.current.rotation.y = -t * 0.8;
     }
   });
@@ -74,71 +81,50 @@ export function InteractiveMarkers() {
 
   return (
     <group>
-      {/* Clearly Labeled 3D Architectural Entry Gate Archways */}
-      {ENTRY_GATES.map((gate) => {
-        const gy = sampleElevation(gate.x, gate.z, gardensGIS.elevationGrid);
-        const dist = Math.hypot(gate.x - worldX, gate.z - worldZ);
-        const showGateLabel = dist < 240;
-        return (
-          <group
-            key={gate.id}
-            position={[gate.x, gy, gate.z]}
-            rotation={[0, gate.headingRad, 0]}
-            onClick={(e) => {
-              e.stopPropagation();
-              selectPOI(gate.poiId);
-            }}
-          >
-            {/* Left & Right Stone Gate Pillars */}
-            <mesh position={[-3.2, 2.2, 0]} castShadow receiveShadow>
-              <boxGeometry args={[0.9, 4.4, 0.9]} />
-              <meshStandardMaterial color="#8c7a62" roughness={0.9} />
-            </mesh>
-            <mesh position={[3.2, 2.2, 0]} castShadow receiveShadow>
-              <boxGeometry args={[0.9, 4.4, 0.9]} />
-              <meshStandardMaterial color="#8c7a62" roughness={0.9} />
-            </mesh>
-            {/* Overhead Timber Entry Archway Signboard */}
-            <mesh position={[0, 4.5, 0]} castShadow>
-              <boxGeometry args={[7.8, 0.95, 0.55]} />
-              <meshStandardMaterial color="#14532d" roughness={0.72} />
-            </mesh>
-            <mesh position={[0, 5.18, 0]} castShadow>
-              <boxGeometry args={[8.2, 0.28, 1.1]} />
-              <meshStandardMaterial color="#5c3a21" roughness={0.85} />
-            </mesh>
-            {/* Ticket & Visitor Reception Kiosk */}
-            <mesh position={[-5.1, 1.4, 0.5]} castShadow receiveShadow>
-              <boxGeometry args={[2.4, 2.8, 2.2]} />
-              <meshStandardMaterial color="#d4c3a3" roughness={0.85} />
-            </mesh>
-            <mesh position={[-5.1, 3.3, 0.5]} castShadow>
-              <coneGeometry args={[2.1, 1.3, 4]} />
-              <meshStandardMaterial color="#5c3a21" roughness={0.9} />
-            </mesh>
-            {/* High-Contrast Always-Readable Entry Gate Label */}
-            <Html position={[0, 6.4, 0]} center distanceFactor={55} zIndexRange={[15, 0]}>
-              <button
-                type="button"
-                onClick={() => selectPOI(gate.poiId)}
-                className={`cursor-pointer whitespace-nowrap rounded-xl border-2 border-emerald-300 bg-emerald-900/95 px-3 py-1.5 text-center shadow-2xl backdrop-blur-md transition hover:scale-105 ${
-                  showGateLabel
-                    ? 'pointer-events-auto opacity-100'
-                    : 'pointer-events-none opacity-0'
-                }`}
-              >
-                <div className="text-[11px] font-extrabold tracking-wider text-amber-300">
-                  ★ {gate.shortLabel}
-                </div>
-                <div className="text-[10px] font-medium text-emerald-100">{gate.road}</div>
-              </button>
-            </Html>
-          </group>
-        );
-      })}
+      {/* Clearly Labeled 3D Entry Gate Archways with Pure GPU Sprite Signboards */}
+      {gateData.map(({ gate, gy, tex }) => (
+        <group
+          key={gate.id}
+          position={[gate.x, gy, gate.z]}
+          rotation={[0, gate.headingRad, 0]}
+          onClick={(e) => {
+            e.stopPropagation();
+            selectPOI(gate.poiId);
+          }}
+        >
+          <mesh position={[-3.2, 2.2, 0]}>
+            <boxGeometry args={[0.9, 4.4, 0.9]} />
+            <meshStandardMaterial color="#8c7a62" roughness={0.9} />
+          </mesh>
+          <mesh position={[3.2, 2.2, 0]}>
+            <boxGeometry args={[0.9, 4.4, 0.9]} />
+            <meshStandardMaterial color="#8c7a62" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, 4.5, 0]}>
+            <boxGeometry args={[7.8, 0.95, 0.55]} />
+            <meshStandardMaterial color="#14532d" roughness={0.72} />
+          </mesh>
+          <mesh position={[0, 5.18, 0]}>
+            <boxGeometry args={[8.2, 0.28, 1.1]} />
+            <meshStandardMaterial color="#5c3a21" roughness={0.85} />
+          </mesh>
+          <mesh position={[-5.1, 1.4, 0.5]}>
+            <boxGeometry args={[2.4, 2.8, 2.2]} />
+            <meshStandardMaterial color="#d4c3a3" roughness={0.85} />
+          </mesh>
+          <mesh position={[-5.1, 3.3, 0.5]}>
+            <coneGeometry args={[2.1, 1.3, 4]} />
+            <meshStandardMaterial color="#5c3a21" roughness={0.9} />
+          </mesh>
+          {/* GPU Sprite Signboard (0 DOM writes/frame!) */}
+          <sprite position={[0, 6.7, 0]} scale={[8.6, 2.4, 1]}>
+            <spriteMaterial map={tex} transparent depthWrite={false} />
+          </sprite>
+        </group>
+      ))}
 
-      {/* Interactive GIS Specimen & Landmark Beacons */}
-      {markers.map(({ poi, x, y, z }) => {
+      {/* Interactive GIS Specimen & Landmark Beacons (Pure GPU Sprites — 0 DOM overhead) */}
+      {markers.map(({ poi, x, y, z, tex }) => {
         const color = CATEGORY_COLORS[poi.category];
         const isSelected = selectedPoiId === poi.id;
         const matchesFilter =
@@ -146,8 +132,6 @@ export function InteractiveMarkers() {
           (!q ||
             poi.title.toLowerCase().includes(q) ||
             poi.scientificName.toLowerCase().includes(q));
-        const dist = Math.hypot(x - worldX, z - worldZ);
-        const showLabel = matchesFilter && mode === 'tour' && (dist < 110 || isSelected);
 
         return (
           <group
@@ -160,7 +144,7 @@ export function InteractiveMarkers() {
             }}
           >
             <mesh position={[0, 0.16, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[0.95, 1.3, 24]} />
+              <ringGeometry args={[0.95, 1.3, 18]} />
               <meshBasicMaterial
                 color={color}
                 transparent
@@ -168,11 +152,11 @@ export function InteractiveMarkers() {
               />
             </mesh>
             <mesh position={[0, 3.6, 0]}>
-              <cylinderGeometry args={[0.06, 0.18, 7.2, 8]} />
+              <cylinderGeometry args={[0.06, 0.18, 7.2, 6]} />
               <meshBasicMaterial
                 color={color}
                 transparent
-                opacity={isSelected ? 0.55 : 0.25}
+                opacity={isSelected ? 0.55 : 0.22}
               />
             </mesh>
             <mesh position={[0, 2.9, 0]}>
@@ -183,28 +167,11 @@ export function InteractiveMarkers() {
                 emissiveIntensity={0.8}
               />
             </mesh>
-            <Html
-              position={[0, 4.4, 0]}
-              center
-              distanceFactor={42}
-              zIndexRange={[10, 0]}
-            >
-              <button
-                type="button"
-                onClick={() => selectPOI(poi.id)}
-                className={`cursor-pointer whitespace-nowrap rounded-full border border-white/25 bg-emerald-950/85 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg backdrop-blur-md transition hover:scale-105 hover:border-emerald-300 ${
-                  showLabel
-                    ? 'pointer-events-auto opacity-100'
-                    : 'pointer-events-none opacity-0'
-                }`}
-              >
-                <span
-                  className="mr-1.5 inline-block h-2 w-2 rounded-full"
-                  style={{ backgroundColor: color }}
-                />
-                {poi.title}
-              </button>
-            </Html>
+            {mode === 'tour' && poi.id !== 'poi-north-gate' && poi.id !== 'poi-south-gate' && (
+              <sprite position={[0, 4.6, 0]} scale={[6.8, 1.28, 1]}>
+                <spriteMaterial map={tex} transparent depthWrite={false} />
+              </sprite>
+            )}
           </group>
         );
       })}
@@ -219,7 +186,7 @@ export function InteractiveMarkers() {
               <meshStandardMaterial color="#e879f9" emissive="#c026d3" emissiveIntensity={0.6} />
             </mesh>
             <mesh position={[0, 5.1, 0]}>
-              <sphereGeometry args={[0.42, 10, 10]} />
+              <sphereGeometry args={[0.42, 8, 8]} />
               <meshStandardMaterial color="#f0abfc" emissive="#d946ef" emissiveIntensity={0.9} />
             </mesh>
           </group>
@@ -237,8 +204,8 @@ export function InteractiveMarkers() {
       >
         {[0, 1, 2].map((i) => (
           <group key={i} position={[i * 2.5 - 2.5, 7.5, i * 1.4]}>
-            <mesh castShadow>
-              <sphereGeometry args={[0.38, 10, 10]} />
+            <mesh>
+              <sphereGeometry args={[0.38, 8, 8]} />
               <meshStandardMaterial color="#18181b" roughness={0.8} />
             </mesh>
             <mesh position={[0, -0.1, -0.25]}>
@@ -246,7 +213,7 @@ export function InteractiveMarkers() {
               <meshStandardMaterial color="#f8fafc" roughness={0.75} />
             </mesh>
             <mesh position={[0, -0.2, -0.65]} rotation={[0.7, 0, 0]}>
-              <cylinderGeometry args={[0.05, 0.08, 0.9, 6]} />
+              <cylinderGeometry args={[0.05, 0.08, 0.9, 5]} />
               <meshStandardMaterial color="#f8fafc" roughness={0.75} />
             </mesh>
           </group>
@@ -263,7 +230,7 @@ export function InteractiveMarkers() {
         }}
       >
         <mesh>
-          <coneGeometry args={[0.18, 0.65, 6]} />
+          <coneGeometry args={[0.18, 0.65, 5]} />
           <meshStandardMaterial color="#e2e8f0" />
         </mesh>
         <mesh position={[0, 0, 0]} rotation={[0, 0, Math.PI / 2]}>

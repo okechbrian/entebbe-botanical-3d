@@ -1,0 +1,152 @@
+import * as THREE from 'three';
+
+const textureCache = new Map<string, THREE.CanvasTexture>();
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/**
+ * Pure GPU CanvasTexture signboard for 3D Entry Gates (zero per-frame DOM layout overhead).
+ */
+export function getGateSignTexture(title: string, subtitle: string): THREE.CanvasTexture {
+  const key = `gate:${title}:${subtitle}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 144;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 512, 144);
+  roundRect(ctx, 10, 10, 492, 124, 24);
+  ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#6ee7b7';
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 34px Inter, system-ui, sans-serif';
+  ctx.fillText(`★ ${title}`, 256, 54);
+
+  ctx.fillStyle = '#d1fae5';
+  ctx.font = '600 22px Inter, system-ui, sans-serif';
+  ctx.fillText(subtitle, 256, 98);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Pure GPU CanvasTexture pill label for 3D Botanical / Wildlife POI Beacons.
+ */
+export function getPoiLabelTexture(title: string, dotColor: string): THREE.CanvasTexture {
+  const key = `poi:${title}:${dotColor}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 512, 96);
+  roundRect(ctx, 12, 14, 488, 68, 34);
+  ctx.fillStyle = 'rgba(4, 47, 36, 0.88)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  ctx.stroke();
+
+  // Category dot
+  ctx.fillStyle = dotColor;
+  ctx.beginPath();
+  ctx.arc(48, 48, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '600 24px Inter, system-ui, sans-serif';
+  const clipped = title.length > 30 ? `${title.slice(0, 29)}…` : title;
+  ctx.fillText(clipped, 72, 49);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Dynamic GPU CanvasTexture for a remote player's nametag + optional live chat/emote bubble.
+ */
+export function createPlayerBubbleTexture(
+  name: string,
+  modeTag: string,
+  chatText?: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = chatText ? 176 : 96;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (chatText) {
+    // Floating speech / emote bubble above nametag
+    roundRect(ctx, 16, 8, 480, 74, 24);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#38bdf8';
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 24px Inter, system-ui, sans-serif';
+    const clippedChat = chatText.length > 34 ? `${chatText.slice(0, 33)}…` : chatText;
+    ctx.fillText(clippedChat, 256, 46);
+  }
+
+  const tagY = chatText ? 98 : 16;
+  roundRect(ctx, 76, tagY, 360, 62, 30);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#fb7185';
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px Inter, system-ui, sans-serif';
+  const label = `${name.slice(0, 16)} · ${modeTag}`;
+  ctx.fillText(label, 256, tagY + 32);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}

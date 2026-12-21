@@ -12,28 +12,24 @@ export function RangerPortraitBadge() {
   const wardrobe = useGardenStore((s) => s.wardrobe);
   const pov = useGardenStore((s) => s.pov);
   const isZonePanelOpen = useGardenStore((s) => s.isZonePanelOpen);
+  const isSocialOpen = useGardenStore((s) => s.isSocialOpen);
   const selectedPoiId = useGardenStore((s) => s.selectedPoiId);
   const toggleSelfieView = useGardenStore((s) => s.toggleSelfieView);
 
-  if (isZonePanelOpen || selectedPoiId) return null;
+  if (isZonePanelOpen || isSocialOpen || selectedPoiId) return null;
 
   const meta = EXPRESSION_META[expression];
   const outfit = WARDROBE_PALETTES[wardrobe];
 
   const handlePostcardSnapshot = () => {
-    const canvas = document.querySelector('canvas');
-    if (!canvas) return;
-    try {
-      const dataUrl = canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = `entebbe-botanical-postcard-${Date.now()}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-    } catch {
-      // Ignore WebGL taint errors if any
-    }
+    const dataUrl = window.__ebgCapturePostcard?.();
+    if (!dataUrl) return;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `entebbe-botanical-postcard-${Date.now()}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   return (

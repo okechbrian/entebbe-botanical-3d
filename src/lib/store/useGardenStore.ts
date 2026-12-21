@@ -4,6 +4,14 @@ import type { RangerExpression, WardrobePreset } from '../character/rangerExpres
 import { gardensGIS, gardenZones, poiWorldPositions, trailGraph } from '../gis/data';
 import type { DirectedEdgeRef, TurnOption } from '../gis/trailGraph';
 import { planGPSRoute } from '../gis/liveNavigation';
+import {
+  normalizeRoomCode,
+  pruneStalePlayers,
+  type ChatFeedItem,
+  type PresenceTransport,
+  type RemotePlayerState,
+  type SharedRaceInvite,
+} from '../multiplayer/types';
 
 export type ExperienceMode = 'tour' | 'runner';
 export type POVMode = 'third' | 'first' | 'selfie';
@@ -47,6 +55,17 @@ function loadCustomWaypoints(): CustomFieldWaypoint[] {
   }
 }
 
+function loadPlayerName(): string {
+  if (typeof window === 'undefined') return 'Explorer';
+  const saved = window.localStorage.getItem('ebg_player_name');
+  if (saved && saved.trim()) return saved.trim().slice(0, 20);
+  const tag = Math.floor(100 + Math.random() * 900);
+  const generated = `Ranger ${tag}`;
+  window.localStorage.setItem('ebg_player_name', generated);
+  return generated;
+}
+
+const SESSION_PLAYER_ID = `ebg-${Math.random().toString(36).slice(2, 10)}`;
 const INITIAL_EDGE = findStartEdge();
 
 interface GardenStore {
@@ -118,6 +137,17 @@ interface GardenStore {
   selectedPoiId: string | null;
   isFullMapOpen: boolean;
   isZonePanelOpen: boolean;
+  isSocialOpen: boolean;
+
+  // Multiplayer Social Presence & Shared Live Trail Race
+  playerId: string;
+  playerName: string;
+  roomCode: string;
+  presenceTransport: PresenceTransport;
+  remotePlayers: Record<string, RemotePlayerState>;
+  chatMessages: ChatFeedItem[];
+  localChatBubble: { text: string; expiresAt: number } | null;
+  activeRace: SharedRaceInvite | null;
 
   // Actions
   setMode: (mode: ExperienceMode) => void;
@@ -159,10 +189,22 @@ interface GardenStore {
   }) => void;
   navigateToZone: (zoneId: ZoneId, label: string, jumpImmediately?: boolean) => void;
   navigateToPOI: (poiId: string, title: string, jumpImmediately?: boolean) => void;
+  navigateToWorldPoint: (x: number, z: number, label: string) => void;
   clearRoute: () => void;
   selectPOI: (poiId: string | null) => void;
   setFullMapOpen: (open: boolean) => void;
   setZonePanelOpen: (open: boolean) => void;
+  setSocialOpen: (open: boolean) => void;
+  setPlayerName: (name: string) => void;
+  setRoomCode: (code: string) => void;
+  setPresenceTransport: (t: PresenceTransport) => void;
+  upsertRemotePlayer: (player: RemotePlayerState) => void;
+  removeRemotePlayer: (playerId: string) => void;
+  pruneRemotePlayers: () => void;
+  appendChatMessage: (msg: ChatFeedItem) => void;
+  setLocalChatBubble: (text: string) => void;
+  joinSharedRace: (race: SharedRaceInvite) => void;
+  clearSharedRace: () => void;
   setPoiCategoryFilter: (filter: 'all' | POICategory) => void;
   setPoiSearchQuery: (query: string) => void;
   addCustomWaypoints: (wps: CustomFieldWaypoint[]) => void;
@@ -182,7 +224,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   pov: 'third',
   wardrobe: 'park_ranger',
   expression: 'curious_smile',
-  quality: 'high',
+  quality: 'balanced',
   timeOfDay: 'noon',
   weather: 'clear',
   satelliteEnabled: true,
@@ -219,7 +261,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   customWaypoints: loadCustomWaypoints(),
 
   runnerState: 'ready',
-  runnerSpeed: 9.5,
+  runnerSpeed: 11.5,
   distanceMeters: 0,
   seedsCollected: 0,
   bonusPoints: 0,
@@ -243,6 +285,16 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   selectedPoiId: null,
   isFullMapOpen: false,
   isZonePanelOpen: false,
+  isSocialOpen: false,
+
+  playerId: SESSION_PLAYER_ID,
+  playerName: loadPlayerName(),
+  roomCode: 'PUBLIC',
+  presenceTransport: 'offline',
+  remotePlayers: {},
+  chatMessages: [],
+  localChatBubble: null,
+  activeRace: null,
 
   setMode: (mode) =>
     set((s) => ({
@@ -252,7 +304,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       lane: 0,
       queuedTurn: null,
       runnerState: mode === 'runner' ? 'playing' : s.runnerState,
-      runnerSpeed: mode === 'runner' ? 9.5 : s.runnerSpeed,
+      runnerSpeed: mode === 'runner' ? 11.5 : s.runnerSpeed,
       distanceMeters: mode === 'runner' ? 0 : s.distanceMeters,
       seedsCollected: mode === 'runner' ? 0 : s.seedsCollected,
       bonusPoints: mode === 'runner' ? 0 : s.bonusPoints,
@@ -422,7 +474,130 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
 
   selectPOI: (selectedPoiId) => set({ selectedPoiId }),
   setFullMapOpen: (isFullMapOpen) => set({ isFullMapOpen }),
-  setZonePanelOpen: (isZonePanelOpen) => set({ isZonePanelOpen }),
+  setZonePanelOpen: (isZonePanelOpen) => set({ isZonePanelOpen, isSocialOpen: false }),
+  setSocialOpen: (isSocialOpen) => set({ isSocialOpen, isZonePanelOpen: false }),
+
+  navigateToWorldPoint: (x, z, label) => {
+    const state = get();
+    const goalNode = trailGraph.findNearestNode(x, z);
+    if (!goalNode) return;
+    const edge = trailGraph.edgesById.get(state.currentEdgeId);
+    const currentNodeId = edge ? (state.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
+    const route = trailGraph.findShortestPath(currentNodeId, goalNode.id);
+    const gpsRoute =
+      state.gpsMode === 'live'
+        ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id)
+        : null;
+    set({
+      targetZoneId: goalNode.zone,
+      targetPoiId: null,
+      plannedRoute: gpsRoute?.plannedRoute ?? route,
+      forward: gpsRoute?.forward ?? state.forward,
+      routeGoalNodeId: goalNode.id,
+      gpsArrived: false,
+      routeLabel: `Meet ${label}`,
+      isPaused: state.gpsMode === 'live',
+      mode: 'tour',
+      tourSpeed: Math.max(state.tourSpeed, 5.5),
+    });
+  },
+
+  setPlayerName: (rawName) => {
+    const clean = rawName.trim().slice(0, 20) || 'Explorer';
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('ebg_player_name', clean);
+    }
+    set({ playerName: clean });
+  },
+
+  setRoomCode: (code) =>
+    set({
+      roomCode: normalizeRoomCode(code),
+      remotePlayers: {},
+      chatMessages: [],
+      activeRace: null,
+    }),
+
+  setPresenceTransport: (presenceTransport) => set({ presenceTransport }),
+
+  upsertRemotePlayer: (player) =>
+    set((s) => {
+      const prev = s.remotePlayers[player.id];
+      const now = Date.now();
+      const chatText =
+        player.chatText ??
+        (prev?.chatExpiresAt && prev.chatExpiresAt > now ? prev.chatText : undefined);
+      const chatExpiresAt =
+        player.chatExpiresAt ??
+        (prev?.chatExpiresAt && prev.chatExpiresAt > now ? prev.chatExpiresAt : undefined);
+      return {
+        remotePlayers: {
+          ...s.remotePlayers,
+          [player.id]: { ...player, chatText, chatExpiresAt, lastSeenAt: now },
+        },
+      };
+    }),
+
+  removeRemotePlayer: (playerId) =>
+    set((s) => {
+      const next = { ...s.remotePlayers };
+      delete next[playerId];
+      return { remotePlayers: next };
+    }),
+
+  pruneRemotePlayers: () =>
+    set((s) => ({
+      remotePlayers: pruneStalePlayers(s.remotePlayers, Date.now(), 16000),
+      localChatBubble:
+        s.localChatBubble && s.localChatBubble.expiresAt <= Date.now()
+          ? null
+          : s.localChatBubble,
+    })),
+
+  appendChatMessage: (msg) =>
+    set((s) => {
+      if (s.chatMessages.some((m) => m.id === msg.id)) return s;
+      const nextRemote = { ...s.remotePlayers };
+      if (nextRemote[msg.playerId]) {
+        nextRemote[msg.playerId] = {
+          ...nextRemote[msg.playerId],
+          chatText: msg.text,
+          chatExpiresAt: Date.now() + 7000,
+        };
+      }
+      return {
+        chatMessages: [...s.chatMessages.slice(-17), msg],
+        remotePlayers: nextRemote,
+      };
+    }),
+
+  setLocalChatBubble: (text) =>
+    set({ localChatBubble: { text, expiresAt: Date.now() + 7000 } }),
+
+  joinSharedRace: (race) =>
+    set({
+      activeRace: race,
+      mode: 'runner',
+      gpsMode: 'off',
+      gpsStatus: 'idle',
+      currentEdgeId: race.startEdgeId,
+      forward: race.startForward,
+      progress: race.startForward ? 0.04 : 0.96,
+      lane: 0,
+      queuedTurn: null,
+      runnerState: 'playing',
+      runnerSpeed: 11.5,
+      distanceMeters: 0,
+      seedsCollected: 0,
+      bonusPoints: 0,
+      wildlifeDodges: 0,
+      score: 0,
+      crashReason: null,
+      isPaused: race.startAt > Date.now(),
+      isSocialOpen: false,
+    }),
+
+  clearSharedRace: () => set({ activeRace: null }),
   setPoiCategoryFilter: (poiCategoryFilter) => set({ poiCategoryFilter }),
   setPoiSearchQuery: (poiSearchQuery) => set({ poiSearchQuery }),
 
@@ -450,7 +625,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       gpsMessage: null,
       gpsArrived: false,
       runnerState: 'playing',
-      runnerSpeed: 9.5,
+      runnerSpeed: 11.5,
       distanceMeters: 0,
       seedsCollected: 0,
       bonusPoints: 0,
