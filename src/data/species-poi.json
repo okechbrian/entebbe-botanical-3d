@@ -250,5 +250,61 @@
     "summary": "Vibrant colonies of Orange Weavers hanging woven nests over the water alongside crimson-breasted Black-headed Gonoleks.",
     "ecologicalRole": "Insectivorous wetland songbirds pollinating shoreline blossoms.",
     "conservationStatus": "LC (Protected Wetland Habitat)"
+  },
+  {
+    "id": "poi-plant-nursery",
+    "title": "NARO Plant Nursery & Gene Bank",
+    "category": "medicinal",
+    "zoneId": "rainforest",
+    "scientificName": "Blocks A–M Propagation Shade-Houses",
+    "family": "National Plant Genetic Resources",
+    "origin": "Entebbe Botanical Gardens (OSM Way 368630072)",
+    "lat": 0.0642,
+    "lon": 32.47821,
+    "summary": "Active propagation shade-net greenhouses and seedling benches conserving indigenous Ugandan timber, fruit, and medicinal germplasm.",
+    "ecologicalRole": "Supplies native tree seedlings for Lake Victoria basin reforestation.",
+    "conservationStatus": "Active Research Nursery"
+  },
+  {
+    "id": "poi-curator-herbarium",
+    "title": "1898 Curator Office & Herbarium",
+    "category": "landmark",
+    "zoneId": "heritage_gate",
+    "scientificName": "Colonial Botanical Station & Block Map",
+    "family": "Historical Administration",
+    "origin": "Entebbe Peninsula (OSM Way 1593647186)",
+    "lat": 0.06353,
+    "lon": 32.47684,
+    "summary": "Red-roofed colonial research veranda housing garden curation records and the historic Demarcation Blocks A–M registry.",
+    "ecologicalRole": "Coordinates botanical taxonomy, guided walks, and living collection inventories.",
+    "conservationStatus": "Protected Heritage Structure"
+  },
+  {
+    "id": "poi-lake-pier",
+    "title": "Lake Victoria Timber Pier & Rocky Point",
+    "category": "landmark",
+    "zoneId": "lakeshore",
+    "scientificName": "Eastern Promontory Boat Landing",
+    "family": "Waterfront Overlook",
+    "origin": "Lake Victoria Peninsula Tip",
+    "lat": 0.06045,
+    "lon": 32.48208,
+    "summary": "Rustic timber pier jutting into Lake Victoria beside weathered granite boulder headlands, moored wooden Ssese canoes, and thatched waterfront bandas.",
+    "ecologicalRole": "Vantage point for African Fish Eagles, cormorants, and littoral cichlid shoals.",
+    "conservationStatus": "Public Waterfront Landmark"
+  },
+  {
+    "id": "poi-historic-ruins",
+    "title": "Historic Overlook Ruins & Stone Steps",
+    "category": "landmark",
+    "zoneId": "lakeshore",
+    "scientificName": "Early 20th-Century Brick Foundations",
+    "family": "Archaeological Garden Feature",
+    "origin": "Entebbe Lakeshore Escarpment (OSM Node 11271635824)",
+    "lat": 0.062299,
+    "lon": 32.480032,
+    "summary": "Moss-draped historic brick foundations and scenic bench perched above the laterite stone steps descending toward the eastern bay.",
+    "ecologicalRole": "Microhabitat for basking agamid lizards, ferns, and lichen communities.",
+    "conservationStatus": "Mapped Heritage Ruin"
   }
 ]

@@ -39,7 +39,7 @@ export function TerrainAndShore() {
 
   useEffect(() => {
     satelliteTexture.colorSpace = THREE.SRGBColorSpace;
-    satelliteTexture.anisotropy = 8;
+    satelliteTexture.anisotropy = 16;
     satelliteTexture.needsUpdate = true;
   }, [satelliteTexture]);
 
@@ -235,20 +235,48 @@ export function TerrainAndShore() {
     };
   }, [batchedTrails]);
 
-  // 3. Real OSM Park Pavilions / Lakeside Cafes
+  // 3. Real OSM Park Pavilions / Research Buildings Oriented Along Their Exact Polygon Footprints
   const buildingBlocks = useMemo(() => {
     return gardensGIS.buildings
       .map((b) => {
-        const cx = b.polygon.reduce((acc, p) => acc + p[0], 0) / b.polygon.length;
-        const cz = b.polygon.reduce((acc, p) => acc + p[1], 0) / b.polygon.length;
-        const xs = b.polygon.map((p) => p[0]);
-        const zs = b.polygon.map((p) => p[1]);
-        const w = Math.max(4, Math.min(22, Math.max(...xs) - Math.min(...xs)));
-        const d = Math.max(4, Math.min(22, Math.max(...zs) - Math.min(...zs)));
+        const ring = b.polygon.length > 1 ? b.polygon.slice(0, -1) : b.polygon;
+        const cx = ring.reduce((acc, p) => acc + p[0], 0) / ring.length;
+        const cz = ring.reduce((acc, p) => acc + p[1], 0) / ring.length;
+        // Measure longest edge orientation so 3D building aligns 1:1 with Zoom-19 roof footprint!
+        let bestLen = 0;
+        let yaw = 0;
+        for (let i = 0; i < b.polygon.length - 1; i++) {
+          const dx = b.polygon[i + 1][0] - b.polygon[i][0];
+          const dz = b.polygon[i + 1][1] - b.polygon[i][1];
+          const len = Math.hypot(dx, dz);
+          if (len > bestLen) {
+            bestLen = len;
+            yaw = Math.atan2(dx, dz);
+          }
+        }
+        const cosY = Math.cos(-yaw);
+        const sinY = Math.sin(-yaw);
+        let minU = Infinity,
+          maxU = -Infinity,
+          minV = Infinity,
+          maxV = -Infinity;
+        for (const p of ring) {
+          const rx = p[0] - cx;
+          const rz = p[1] - cz;
+          const u = rx * cosY - rz * sinY;
+          const v = rx * sinY + rz * cosY;
+          if (u < minU) minU = u;
+          if (u > maxU) maxU = u;
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+        }
+        const w = Math.max(4, Math.min(26, maxU - minU));
+        const d = Math.max(4, Math.min(26, maxV - minV));
         const y = sampleElevation(cx, cz, gardensGIS.elevationGrid);
-        return { id: b.id, name: b.name, cx, y, cz, w, d };
+        const isCafe = b.amenity === 'cafe' || b.amenity === 'restaurant';
+        return { id: b.id, name: b.name, cx, y, cz, w, d, yaw, isCafe };
       })
-      .slice(0, 12);
+      .slice(0, 16);
   }, []);
 
   useFrame((_, delta) => {
@@ -348,16 +376,16 @@ export function TerrainAndShore() {
         />
       </mesh>
 
-      {/* Eco-Pavilions & Lakeside Shelters */}
+      {/* Real Polygon-Aligned OSM Park Buildings & Terracotta/Thatch Roofs */}
       {buildingBlocks.map((b) => (
-        <group key={b.id} position={[b.cx, b.y, b.cz]}>
-          <mesh position={[0, 1.6, 0]} castShadow receiveShadow>
-            <boxGeometry args={[b.w * 0.72, 3.2, b.d * 0.72]} />
-            <meshStandardMaterial color="#c9b18f" roughness={0.85} />
+        <group key={b.id} position={[b.cx, b.y, b.cz]} rotation={[0, b.yaw, 0]}>
+          <mesh position={[0, 1.65, 0]} castShadow receiveShadow>
+            <boxGeometry args={[b.w * 0.88, 3.3, b.d * 0.88]} />
+            <meshStandardMaterial color={b.isCafe ? '#d8c3a2' : '#ece3d0'} roughness={0.84} />
           </mesh>
-          <mesh position={[0, 4.1, 0]} castShadow>
-            <coneGeometry args={[Math.max(b.w, b.d) * 0.62, 2.2, 4]} />
-            <meshStandardMaterial color="#5a3b24" roughness={0.92} />
+          <mesh position={[0, 3.95, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+            <coneGeometry args={[Math.max(b.w, b.d) * 0.68, 1.75, 4]} />
+            <meshStandardMaterial color={b.isCafe ? '#8c693e' : '#a33b2c'} roughness={0.8} />
           </mesh>
         </group>
       ))}

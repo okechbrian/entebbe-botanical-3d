@@ -375,6 +375,10 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const liveNeighbors = trailGraph.adjacency.get(liveArrivalId) ?? [];
     liveTraversalSnapshot.remainingMeters = Math.max(0, (1 - dirProgress) * activeEdgeLen);
     liveTraversalSnapshot.hasMultiFork = liveNeighbors.length >= 3 && state.plannedRoute.length === 0;
+    liveTraversalSnapshot.worldX = wx;
+    liveTraversalSnapshot.worldY = groundY;
+    liveTraversalSnapshot.worldZ = wz;
+    liveTraversalSnapshot.heading = smoothHeadingRef.current;
 
     // Frame-rate independent smooth heading wrap
     const targetHeading = isLiveGPS ? state.heading : sample.heading;
@@ -452,45 +456,70 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     }
 
     if (state.mode === 'runner' && state.runnerState === 'playing') {
-      const { obstacles, seeds, powerUps, wildlife } = getEdgeFeatures(activeEdge);
+      const { obstacles, seeds, powerUps, specimens = [], wildlife } = getEdgeFeatures(activeEdge);
       const isSliding = slideTimerRef.current > 0;
       const hasSurge = state.surgeRemaining > 0;
 
-      if (graceTimerRef.current <= 0) {
-        for (const obs of obstacles) {
-          if (
-            checkObstacleCollision({
-              obstacle: obs,
-              edgeLength: activeEdge.length,
-              progress: storedProgress,
-              lane: state.lane,
-              playerJumpHeight: jumpHeightRef.current,
-              isSliding,
-              hasLianaSurge: hasSurge,
-            })
+      for (const obs of obstacles) {
+        const distAlong = Math.abs(storedProgress - obs.progress) * activeEdge.length;
+
+        if (
+          graceTimerRef.current <= 0 &&
+          checkObstacleCollision({
+            obstacle: obs,
+            edgeLength: activeEdge.length,
+            progress: storedProgress,
+            lane: state.lane,
+            playerJumpHeight: jumpHeightRef.current,
+            isSliding,
+            hasLianaSurge: hasSurge,
+          })
+        ) {
+          if (state.shieldRemaining > 0) {
+            state.consumeShieldHit();
+            graceTimerRef.current = 0.9;
+            soundscape.playPowerUp();
+          } else if (obs.kind === 'root_log' && jumpHeightRef.current >= 0.36) {
+            // Clipped the top of a buttress root mid-jump -> Temple Run Stumble & Monkey Chase!
+            graceTimerRef.current = 0.85;
+            soundscape.playCrash();
+            state.triggerStumble('Clipped a buttress root — Vervet troop closing in!');
+          } else {
+            soundscape.playCrash();
+            const reasonMap = {
+              root_log:
+                'Tripped over a rainforest buttress root! Jump (W / Space / Swipe Up) next time.',
+              low_branch:
+                'Clipped a hanging liana branch! Slide (S / Swipe Down) underneath.',
+              termite_mound:
+                'Collided with a red-earth termite mound! Switch lanes (A / D).',
+            };
+            state.crashRunner(reasonMap[obs.kind]);
+          }
+          break;
+        }
+
+        // Reward skillful clears (Perfect Vault, Limbo Slide, and Razor Close-Call Lane Dodges!)
+        const stuntKey = `${obs.id}-stunt`;
+        if (distAlong < 0.88 && !hasSurge && !collectedSeedIds.current.has(stuntKey)) {
+          if (obs.kind === 'root_log' && jumpHeightRef.current >= 0.65) {
+            collectedSeedIds.current.add(stuntKey);
+            state.recordStunt(50, '🔥 PERFECT VAULT!');
+          } else if (obs.kind === 'low_branch' && isSliding) {
+            collectedSeedIds.current.add(stuntKey);
+            state.recordStunt(50, '🌿 LIMBO SLIDE!');
+          } else if (
+            obs.kind === 'termite_mound' &&
+            !obs.lanes.includes(state.lane) &&
+            Math.abs(lateralVelocity) > 1.6
           ) {
-            if (state.shieldRemaining > 0) {
-              state.consumeShieldHit();
-              graceTimerRef.current = 0.9;
-              soundscape.playPowerUp();
-            } else {
-              soundscape.playCrash();
-              const reasonMap = {
-                root_log:
-                  'Tripped over a rainforest buttress root! Jump (W / Space / Swipe Up) next time.',
-                low_branch:
-                  'Clipped a hanging liana branch! Slide (S / Swipe Down) underneath.',
-                termite_mound:
-                  'Collided with a red-earth termite mound! Switch lanes (A / D).',
-              };
-              state.crashRunner(reasonMap[obs.kind]);
-            }
-            break;
+            collectedSeedIds.current.add(stuntKey);
+            state.recordStunt(75, '⚡ CLOSE CALL!');
           }
         }
       }
 
-      // Dynamic Vervet Monkey Crossing Encounters
+      // Dynamic Vervet Monkey Crossing Encounters (1st hit = Stumble + Chaser Troop; 2nd while chased = Caught!)
       const elapsed = gameplayTimeRef.current;
       for (const w of wildlife) {
         const distAlong = Math.abs(storedProgress - w.progress) * activeEdge.length;
@@ -503,14 +532,27 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
               graceTimerRef.current = 0.9;
               soundscape.playPowerUp();
             } else {
+              graceTimerRef.current = 0.9;
               soundscape.playCrash();
-              state.crashRunner('Startled a playful Vervet Monkey crossing the trail! Dodge or vault over it.');
+              state.triggerStumble('Startled a Vervet Monkey — Troop chasing you!');
             }
           } else if (!collectedSeedIds.current.has(w.id)) {
             collectedSeedIds.current.add(w.id);
             soundscape.playSeedPickup();
-            state.addBonus(50, '+50 Wildlife Dodge Bonus!', true);
+            state.addBonus(50, '+50 Wildlife Dodge!', true);
+            state.reportMissionProgress('monkeys', 1);
           }
+        }
+      }
+
+      // Rare Botanical Specimen Relic Pickups (+200 pts & Field Mission Discovery!)
+      for (const sp of specimens) {
+        if (collectedSeedIds.current.has(sp.id)) continue;
+        const d = Math.hypot(sp.x - wx, sp.z - wz);
+        if (d < 1.65) {
+          collectedSeedIds.current.add(sp.id);
+          soundscape.playPowerUp();
+          state.collectRareSpecimen(sp.specimenId, sp.specimenName);
         }
       }
 
@@ -539,7 +581,8 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       }
 
       if (stepMeters > 0) {
-        state.addRunnerDistance(stepMeters, baseRunnerSpeed);
+        const stumbleDrag = state.cameraShake > 0.25 ? 0.82 : 1;
+        state.addRunnerDistance(stepMeters * stumbleDrag, baseRunnerSpeed);
       }
     }
 
@@ -621,6 +664,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     }
 
     camera.position.copy(camPosRef.current);
+    if (state.mode === 'runner' && state.cameraShake > 0.01) {
+      const shakeMag = state.cameraShake * 0.24;
+      const st = gameplayTimeRef.current * 44;
+      camera.position.x += Math.sin(st) * shakeMag;
+      camera.position.y += Math.cos(st * 1.3) * shakeMag * 0.7;
+    }
     camera.lookAt(camLookRef.current);
 
     if (camera instanceof THREE.PerspectiveCamera) {
@@ -673,6 +722,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         currentZoneId: activeEdge.zone,
         availableTurns: turns,
       });
+      if (state.mode === 'runner' && state.runnerState === 'playing') {
+        state.reportMissionProgress('distance', Math.floor(state.distanceMeters), true);
+      }
       soundscape.updateSpatialContext(
         activeEdge.zone,
         distanceToLakeVictoria(wx, wz)

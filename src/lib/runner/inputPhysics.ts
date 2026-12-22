@@ -20,6 +20,10 @@ export const RUNNER_PHYSICS = {
 export const liveTraversalSnapshot = {
   remainingMeters: 999,
   hasMultiFork: false,
+  worldX: -220,
+  worldY: 2.5,
+  worldZ: -25,
+  heading: 1.2,
 };
 
 /**

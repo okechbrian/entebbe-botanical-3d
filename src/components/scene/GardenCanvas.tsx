@@ -6,6 +6,7 @@ import { Canvas } from '@react-three/fiber';
 import { Sky } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import { TerrainAndShore } from './TerrainAndShore';
+import { ParkLandmarks } from './ParkLandmarks';
 import { BotanicalFoliage } from './BotanicalFoliage';
 import { ExplorerCharacter } from './ExplorerCharacter';
 import { RunnerEntities } from './RunnerEntities';
@@ -151,6 +152,7 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
       {children ?? (
         <>
           <TerrainAndShore />
+          <ParkLandmarks />
           <RouteGuidanceRibbon />
           <BotanicalFoliage />
           <WeatherAndShoreEffects />

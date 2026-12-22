@@ -19,8 +19,10 @@ const QUICK_DESTINATIONS = [
   { label: 'Main Gate', type: 'poi' as const, id: 'poi-north-gate' },
   { label: 'South Gate', type: 'poi' as const, id: 'poi-south-gate' },
   { label: 'Tarzan Rainforest', type: 'zone' as const, id: 'rainforest' },
-  { label: 'Lake Shore', type: 'zone' as const, id: 'lakeshore' },
-  { label: 'Medicinal Garden', type: 'zone' as const, id: 'medicinal' },
+  { label: 'Lake Pier', type: 'poi' as const, id: 'poi-lake-pier' },
+  { label: 'Plant Nursery', type: 'poi' as const, id: 'poi-plant-nursery' },
+  { label: '1898 Herbarium', type: 'poi' as const, id: 'poi-curator-herbarium' },
+  { label: 'Historic Ruins', type: 'poi' as const, id: 'poi-historic-ruins' },
   { label: 'Colobus Monkeys', type: 'poi' as const, id: 'poi-colobus-troop' },
 ];
 
@@ -64,7 +66,7 @@ export function QuickNavBar() {
     : [];
 
   return (
-    <div className="pointer-events-none fixed left-1/2 top-[4.5rem] z-20 flex w-full max-w-md -translate-x-1/2 flex-col items-center gap-2 px-3">
+    <div className="pointer-events-none fixed left-2.5 right-14 top-[4.25rem] z-20 flex flex-col items-start gap-2 sm:left-1/2 sm:right-auto sm:top-[4.5rem] sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:items-center sm:px-3">
       {/* Turn-by-Turn Active Route Banner (when navigating & not hidden inside GPS card) */}
       {instruction && gpsMode === 'off' && (
         <div className="pointer-events-auto flex w-full items-center justify-between gap-3 rounded-2xl border border-sky-400/45 bg-slate-950/90 px-3.5 py-2 shadow-2xl backdrop-blur-xl">

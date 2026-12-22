@@ -5,6 +5,13 @@ import { gardensGIS, gardenZones, poiWorldPositions, trailGraph } from '../gis/d
 import type { DirectedEdgeRef, TurnOption } from '../gis/trailGraph';
 import { planGPSRoute } from '../gis/liveNavigation';
 import {
+  advanceMissions,
+  loadMissionProgress,
+  saveMissionProgress,
+  type FieldMission,
+  type MissionMetric,
+} from '../runner/missions';
+import {
   normalizeRoomCode,
   pruneStalePlayers,
   type ChatFeedItem,
@@ -67,6 +74,8 @@ function loadPlayerName(): string {
 
 const SESSION_PLAYER_ID = `ebg-${Math.random().toString(36).slice(2, 10)}`;
 const INITIAL_EDGE = findStartEdge();
+const INITIAL_MISSIONS = loadMissionProgress();
+let calloutSeq = 1;
 
 interface GardenStore {
   mode: ExperienceMode;
@@ -114,7 +123,7 @@ interface GardenStore {
   poiSearchQuery: string;
   customWaypoints: CustomFieldWaypoint[];
 
-  // Runner Game State & Power-Ups
+  // Runner Game State, Stunts, Monkey Chasers & Field Missions
   runnerState: RunnerState;
   runnerSpeed: number;
   distanceMeters: number;
@@ -123,6 +132,15 @@ interface GardenStore {
   comboMultiplier: number;
   bonusPoints: number;
   wildlifeDodges: number;
+  stuntsCount: number;
+  specimensCollected: number;
+  chaserRemaining: number;
+  cameraShake: number;
+  calloutFeed: { id: number; text: string; tone: 'gold' | 'emerald' | 'rose' | 'sky' }[];
+  rankLevel: number;
+  rankTitle: string;
+  missions: FieldMission[];
+  discoveredSpecimens: string[];
   score: number;
   highScore: number;
   crashReason: string | null;
@@ -217,6 +235,11 @@ interface GardenStore {
   startRunner: () => void;
   addSeedPickup: () => void;
   addBonus: (points: number, toast: string, isWildlifeDodge?: boolean) => void;
+  recordStunt: (points: number, label: string) => void;
+  collectRareSpecimen: (specimenId: string, specimenName: string) => void;
+  triggerStumble: (warningText: string) => 'stumbled' | 'caught';
+  pushCallout: (text: string, tone?: 'gold' | 'emerald' | 'rose' | 'sky') => void;
+  reportMissionProgress: (metric: MissionMetric, amount: number, isAbsoluteMax?: boolean) => void;
   activatePowerUp: (kind: PowerUpKind) => void;
   consumeShieldHit: () => void;
   tickPowerUps: (dt: number) => void;
@@ -275,6 +298,15 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   comboMultiplier: 1,
   bonusPoints: 0,
   wildlifeDodges: 0,
+  stuntsCount: 0,
+  specimensCollected: 0,
+  chaserRemaining: 0,
+  cameraShake: 0,
+  calloutFeed: [],
+  rankLevel: INITIAL_MISSIONS.rankLevel,
+  rankTitle: INITIAL_MISSIONS.rankTitle,
+  missions: INITIAL_MISSIONS.missions,
+  discoveredSpecimens: INITIAL_MISSIONS.discoveredSpecimens,
   score: 0,
   highScore:
     typeof window !== 'undefined'
@@ -320,6 +352,11 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       comboMultiplier: mode === 'runner' ? 1 : s.comboMultiplier,
       bonusPoints: mode === 'runner' ? 0 : s.bonusPoints,
       wildlifeDodges: mode === 'runner' ? 0 : s.wildlifeDodges,
+      stuntsCount: mode === 'runner' ? 0 : s.stuntsCount,
+      specimensCollected: mode === 'runner' ? 0 : s.specimensCollected,
+      chaserRemaining: mode === 'runner' ? 4.5 : 0,
+      cameraShake: 0,
+      calloutFeed: mode === 'runner' ? [{ id: ++calloutSeq, text: '🐒 VERVET TROOP ON YOUR HEELS — SPRINT!', tone: 'gold' }] : [],
       score: mode === 'runner' ? 0 : s.score,
       magnetRemaining: 0,
       shieldRemaining: 0,
@@ -611,6 +648,11 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       comboMultiplier: 1,
       bonusPoints: 0,
       wildlifeDodges: 0,
+      stuntsCount: 0,
+      specimensCollected: 0,
+      chaserRemaining: 4.5,
+      cameraShake: 0,
+      calloutFeed: [{ id: ++calloutSeq, text: '🐒 VERVET TROOP CHASE — GO!', tone: 'gold' }],
       score: 0,
       crashReason: null,
       isPaused: race.startAt > Date.now(),
@@ -652,6 +694,11 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       comboMultiplier: 1,
       bonusPoints: 0,
       wildlifeDodges: 0,
+      stuntsCount: 0,
+      specimensCollected: 0,
+      chaserRemaining: 4.5,
+      cameraShake: 0,
+      calloutFeed: [{ id: ++calloutSeq, text: '🐒 VERVET TROOP CHASE — GO!', tone: 'gold' }],
       score: 0,
       crashReason: null,
       lane: 0,
@@ -664,13 +711,143 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       progress: s.forward ? 0.04 : 0.96,
     })),
 
-  addSeedPickup: () =>
+  pushCallout: (text, tone = 'gold') =>
+    set((s) => ({
+      calloutFeed: [...s.calloutFeed.slice(-3), { id: ++calloutSeq, text, tone }],
+    })),
+
+  reportMissionProgress: (metric, amount, isAbsoluteMax = false) =>
+    set((s) => {
+      const { next, justCompleted, rankedUp } = advanceMissions(
+        {
+          completedCount: (s.rankLevel - 1) * 3,
+          rankLevel: s.rankLevel,
+          rankTitle: s.rankTitle,
+          missions: s.missions,
+          discoveredSpecimens: s.discoveredSpecimens,
+        },
+        metric,
+        amount,
+        isAbsoluteMax
+      );
+      if (justCompleted.length === 0) {
+        return { missions: next.missions };
+      }
+      const rewardSum = justCompleted.reduce((acc, m) => acc + m.rewardPoints, 0);
+      const bonusPoints = s.bonusPoints + rewardSum;
+      const score = Math.floor(s.distanceMeters) + s.seedsCollected * 25 + bonusPoints;
+      const highScore = Math.max(s.highScore, score);
+      const label = rankedUp
+        ? `🏆 RANK UP: ${next.rankTitle}! +${rewardSum}`
+        : `🏆 MISSION COMPLETE! +${rewardSum}`;
+      return {
+        rankLevel: next.rankLevel,
+        rankTitle: next.rankTitle,
+        missions: next.missions,
+        bonusPoints,
+        score,
+        highScore,
+        bonusToast: label,
+        calloutFeed: [...s.calloutFeed.slice(-3), { id: ++calloutSeq, text: label, tone: 'emerald' }],
+      };
+    }),
+
+  recordStunt: (points, label) => {
+    set((s) => {
+      const comboStreak = s.comboStreak + 1;
+      const comboMultiplier = Math.min(5, 1 + Math.floor(comboStreak / 6));
+      const rankBonus = 1 + (s.rankLevel - 1) * 0.15;
+      const gained = Math.round(points * comboMultiplier * rankBonus);
+      const bonusPoints = s.bonusPoints + gained;
+      const stuntsCount = s.stuntsCount + 1;
+      const score = Math.floor(s.distanceMeters) + s.seedsCollected * 25 + bonusPoints;
+      const highScore = Math.max(s.highScore, score);
+      if (typeof window !== 'undefined' && highScore > s.highScore) {
+        window.localStorage.setItem('ebg_high_score', String(highScore));
+      }
+      return {
+        comboStreak,
+        comboMultiplier,
+        bonusPoints,
+        stuntsCount,
+        score,
+        highScore,
+        calloutFeed: [
+          ...s.calloutFeed.slice(-3),
+          { id: ++calloutSeq, text: `${label} +${gained}`, tone: 'sky' },
+        ],
+      };
+    });
+    get().reportMissionProgress('stunts', 1);
+    get().reportMissionProgress('streak', get().comboMultiplier, true);
+  },
+
+  collectRareSpecimen: (specimenId, specimenName) => {
+    set((s) => {
+      const comboStreak = s.comboStreak + 3;
+      const comboMultiplier = Math.min(5, 1 + Math.floor(comboStreak / 6));
+      const gained = 200 * comboMultiplier;
+      const bonusPoints = s.bonusPoints + gained;
+      const specimensCollected = s.specimensCollected + 1;
+      const discovered = s.discoveredSpecimens.includes(specimenId)
+        ? s.discoveredSpecimens
+        : [...s.discoveredSpecimens, specimenId];
+      saveMissionProgress({
+        completedCount: (s.rankLevel - 1) * 3,
+        rankLevel: s.rankLevel,
+        rankTitle: s.rankTitle,
+        missions: s.missions,
+        discoveredSpecimens: discovered,
+      });
+      const score = Math.floor(s.distanceMeters) + s.seedsCollected * 25 + bonusPoints;
+      const highScore = Math.max(s.highScore, score);
+      const text = `💎 ${specimenName} +${gained}!`;
+      return {
+        comboStreak,
+        comboMultiplier,
+        bonusPoints,
+        specimensCollected,
+        discoveredSpecimens: discovered,
+        score,
+        highScore,
+        bonusToast: text,
+        calloutFeed: [...s.calloutFeed.slice(-3), { id: ++calloutSeq, text, tone: 'emerald' }],
+      };
+    });
+    get().reportMissionProgress('specimens', 1);
+    get().reportMissionProgress('streak', get().comboMultiplier, true);
+  },
+
+  triggerStumble: (warningText) => {
+    const s = get();
+    if (s.chaserRemaining > 0.4) {
+      get().crashRunner(
+        'Stumbled twice while the cheeky Vervet Monkey troop was right on your heels!'
+      );
+      return 'caught';
+    }
+    set({
+      chaserRemaining: 6.5,
+      cameraShake: 0.65,
+      comboStreak: 0,
+      comboMultiplier: 1,
+      bonusToast: warningText,
+      calloutFeed: [
+        ...s.calloutFeed.slice(-3),
+        { id: ++calloutSeq, text: '⚠️ STUMBLED! VERVET TROOP CLOSING IN!', tone: 'rose' },
+      ],
+    });
+    return 'stumbled';
+  },
+
+  addSeedPickup: () => {
     set((s) => {
       const seedsCollected = s.seedsCollected + 1;
       const comboStreak = s.comboStreak + 1;
       const comboMultiplier = Math.min(5, 1 + Math.floor(comboStreak / 6));
       const surgeMult = s.surgeRemaining > 0 ? 1.5 : 1;
-      const seedValue = Math.round(25 * comboMultiplier * surgeMult);
+      const rankMult = 1 + (s.rankLevel - 1) * 0.1;
+      const seedValue = Math.round(25 * comboMultiplier * surgeMult * rankMult);
       const extraBonus = seedValue - 25;
       const bonusPoints = s.bonusPoints + extraBonus;
       const score = Math.floor(s.distanceMeters) + seedsCollected * 25 + bonusPoints;
@@ -678,10 +855,14 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       if (typeof window !== 'undefined' && highScore > s.highScore) {
         window.localStorage.setItem('ebg_high_score', String(highScore));
       }
-      const milestoneToast =
-        comboStreak > 0 && comboStreak % 6 === 0 && comboMultiplier <= 5
-          ? `${comboMultiplier}x Combo Streak!`
-          : s.bonusToast;
+      const isMilestone = comboStreak > 0 && comboStreak % 6 === 0 && comboMultiplier <= 5;
+      const milestoneToast = isMilestone ? `${comboMultiplier}x Combo Streak!` : s.bonusToast;
+      const nextFeed = isMilestone
+        ? [
+            ...s.calloutFeed.slice(-3),
+            { id: ++calloutSeq, text: `🔥 ${comboMultiplier}x COMBO STREAK!`, tone: 'gold' as const },
+          ]
+        : s.calloutFeed;
       return {
         seedsCollected,
         comboStreak,
@@ -690,8 +871,12 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
         score,
         highScore,
         bonusToast: milestoneToast,
+        calloutFeed: nextFeed,
       };
-    }),
+    });
+    get().reportMissionProgress('seeds', 1);
+    get().reportMissionProgress('streak', get().comboMultiplier, true);
+  },
 
   addBonus: (points, toast, isWildlifeDodge = false) =>
     set((s) => {
@@ -737,13 +922,34 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
 
   tickPowerUps: (dt) =>
     set((s) => {
-      if (s.magnetRemaining <= 0 && s.shieldRemaining <= 0 && s.surgeRemaining <= 0) {
+      if (
+        s.magnetRemaining <= 0 &&
+        s.shieldRemaining <= 0 &&
+        s.surgeRemaining <= 0 &&
+        s.chaserRemaining <= 0 &&
+        s.cameraShake <= 0
+      ) {
         return s;
       }
+      const prevChaser = s.chaserRemaining;
+      const nextChaser = Math.max(0, s.chaserRemaining - dt);
+      const outran = prevChaser > 0 && nextChaser === 0 && s.distanceMeters > 55;
       return {
         magnetRemaining: Math.max(0, s.magnetRemaining - dt),
         shieldRemaining: Math.max(0, s.shieldRemaining - dt),
         surgeRemaining: Math.max(0, s.surgeRemaining - dt),
+        chaserRemaining: nextChaser,
+        cameraShake: Math.max(0, s.cameraShake - dt * 1.8),
+        ...(outran
+          ? {
+              bonusPoints: s.bonusPoints + 100,
+              score: s.score + 100,
+              calloutFeed: [
+                ...s.calloutFeed.slice(-3),
+                { id: ++calloutSeq, text: '🐒 OUTRAN VERVET TROOP! +100', tone: 'emerald' as const },
+              ],
+            }
+          : {}),
       };
     }),
 
@@ -768,6 +974,8 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
         crashReason,
         comboStreak: 0,
         comboMultiplier: 1,
+        chaserRemaining: 0,
+        cameraShake: 0.75,
         magnetRemaining: 0,
         shieldRemaining: 0,
         surgeRemaining: 0,

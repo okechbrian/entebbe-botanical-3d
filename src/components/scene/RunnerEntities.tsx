@@ -8,6 +8,7 @@ import {
   computeWildlifeLaneOffset,
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
+import { liveTraversalSnapshot } from '@/lib/runner/inputPhysics';
 import { useGardenStore, type PowerUpKind } from '@/lib/store/useGardenStore';
 import { expDampFactor, LANE_WIDTH_METERS, samplePolylineAtProgress } from '@/lib/gis/splineMath';
 import { sampleElevation } from '@/lib/gis/projection';
@@ -43,7 +44,9 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
 
   const seedGroupRef = useRef<THREE.Group>(null);
   const powerUpGroupRef = useRef<THREE.Group>(null);
+  const specimenGroupRef = useRef<THREE.Group>(null);
   const wildlifeGroupRef = useRef<THREE.Group>(null);
+  const chaserTroopRef = useRef<THREE.Group>(null);
   const speedLinesRef = useRef<THREE.Group>(null);
   const gameplayTimeRef = useRef(0);
 
@@ -157,6 +160,49 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
         child.visible = true;
         child.rotation.y = t * 3.0;
         child.rotation.x = Math.sin(t * 2.4) * 0.28;
+      }
+    }
+
+    // 0ms Instant Rare Specimen Capsule Visibility & Orbiting Spin
+    if (specimenGroupRef.current) {
+      for (const child of specimenGroupRef.current.children) {
+        const spId = child.userData.id as string | undefined;
+        if (spId && collectedSeedIds.current.has(spId)) {
+          child.visible = false;
+          continue;
+        }
+        child.visible = true;
+        child.rotation.y = t * 2.6;
+        const by = (child.userData.baseY as number) ?? child.position.y;
+        child.position.y = by + Math.sin(t * 3.5) * 0.12;
+      }
+    }
+
+    // Pursuing Cheeky Vervet Monkey Troop Bounding Right Behind the Ranger's Heels (60 FPS 0ms sync)!
+    if (chaserTroopRef.current) {
+      const chasing =
+        state.mode === 'runner' &&
+        state.runnerState === 'playing' &&
+        state.chaserRemaining > 0.05;
+      chaserTroopRef.current.visible = chasing;
+      if (chasing) {
+        // Sit 1.05m - 2.15m right behind the ranger's boots so all 3 monkeys are clearly visible in mobile & desktop chase frame!
+        const urgency = Math.min(1, state.chaserRemaining / 4.5);
+        const followDist = 2.15 - urgency * 1.1;
+        const heading = liveTraversalSnapshot.heading;
+        const fx = Math.sin(heading);
+        const fz = Math.cos(heading);
+        const cx = liveTraversalSnapshot.worldX - fx * followDist;
+        const cz = liveTraversalSnapshot.worldZ - fz * followDist;
+        const baseY = sampleElevation(cx, cz, gardensGIS.elevationGrid) + 0.12;
+        chaserTroopRef.current.position.set(cx, baseY, cz);
+        chaserTroopRef.current.rotation.set(0, heading, 0);
+        chaserTroopRef.current.children.forEach((m, idx) => {
+          const hop = Math.abs(Math.sin(t * 14 + idx * 1.9)) * 0.46;
+          const weave = Math.sin(t * 5.5 + idx * 2.2) * 0.18;
+          m.position.set((idx - 1) * 0.78 + weave, 0.34 + hop, -(idx === 1 ? 0.35 : 0));
+          m.rotation.x = Math.cos(t * 14 + idx * 1.9) * 0.32;
+        });
       }
     }
 
@@ -367,6 +413,63 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
                 );
               })
             )}
+          </group>
+
+          {/* Rare Botanical Specimen Capsules (+200 pts & Field Mission Discovery!) */}
+          <group ref={specimenGroupRef}>
+            {features.map(({ specimens }) =>
+              (specimens ?? []).map((sp) => (
+                <group
+                  key={sp.id}
+                  position={[sp.x, sp.y, sp.z]}
+                  userData={{ id: sp.id, baseY: sp.y }}
+                >
+                  <mesh>
+                    <octahedronGeometry args={[0.38, 1]} />
+                    <meshStandardMaterial
+                      color="#34d399"
+                      emissive="#10b981"
+                      emissiveIntensity={0.95}
+                      metalness={0.35}
+                      roughness={0.15}
+                    />
+                  </mesh>
+                  <mesh rotation={[Math.PI / 3, 0, 0]}>
+                    <torusGeometry args={[0.56, 0.045, 6, 18]} />
+                    <meshBasicMaterial color="#fde047" />
+                  </mesh>
+                </group>
+              ))
+            )}
+          </group>
+
+          {/* Pursuing Vervet Monkey Chaser Troop (Temple Run Heel-Chasers!) */}
+          <group ref={chaserTroopRef} visible={false}>
+            {[0, 1, 2].map((idx) => (
+              <group key={`chaser-${idx}`} position={[(idx - 1) * 0.68, 0.36, 0]}>
+                <mesh>
+                  <capsuleGeometry args={[0.17, 0.28, 6, 8]} />
+                  <meshStandardMaterial color="#b0a487" emissive="#3d3522" emissiveIntensity={0.35} roughness={0.8} />
+                </mesh>
+                <mesh position={[0, 0.24, 0.16]}>
+                  <sphereGeometry args={[0.14, 8, 8]} />
+                  <meshStandardMaterial color="#18181b" roughness={0.75} />
+                </mesh>
+                {/* Glowing Mischievous Amber Eyes */}
+                <mesh position={[-0.05, 0.27, 0.28]}>
+                  <sphereGeometry args={[0.026, 6, 6]} />
+                  <meshBasicMaterial color="#fbbf24" />
+                </mesh>
+                <mesh position={[0.05, 0.27, 0.28]}>
+                  <sphereGeometry args={[0.026, 6, 6]} />
+                  <meshBasicMaterial color="#fbbf24" />
+                </mesh>
+                <mesh position={[0, 0.18, -0.34]} rotation={[-0.85, 0, 0]}>
+                  <cylinderGeometry args={[0.03, 0.04, 0.66, 5]} />
+                  <meshStandardMaterial color="#9c9176" roughness={0.85} />
+                </mesh>
+              </group>
+            ))}
           </group>
 
           {/* Playful Vervet Monkeys Darting Across Trail */}

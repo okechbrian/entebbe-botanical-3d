@@ -3,6 +3,7 @@ import { getLaneWorldXZ, samplePolylineAtProgress } from '../gis/splineMath';
 import { sampleElevation } from '../gis/projection';
 import { gardensGIS } from '../gis/data';
 import type { PowerUpKind } from '../store/useGardenStore';
+import { RARE_SPECIMENS } from './missions';
 
 export type ObstacleKind = 'root_log' | 'low_branch' | 'termite_mound';
 
@@ -34,6 +35,18 @@ export interface EdgePowerUp {
   progress: number;
   lane: -1 | 0 | 1;
   kind: PowerUpKind;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface EdgeSpecimen {
+  id: string;
+  edgeId: string;
+  progress: number;
+  lane: -1 | 0 | 1;
+  specimenId: string;
+  specimenName: string;
   x: number;
   y: number;
   z: number;
@@ -79,11 +92,13 @@ export function generateEdgeFeatures(edge: GISEdge): {
   obstacles: EdgeObstacle[];
   seeds: EdgeSeed[];
   powerUps: EdgePowerUp[];
+  specimens: EdgeSpecimen[];
   wildlife: EdgeWildlife[];
 } {
   const obstacles: EdgeObstacle[] = [];
   const seeds: EdgeSeed[] = [];
   const powerUps: EdgePowerUp[] = [];
+  const specimens: EdgeSpecimen[] = [];
   const wildlife: EdgeWildlife[] = [];
   const rand = createRng(hashString(edge.id) + 1898);
   const ALL_LANES: (-1 | 0 | 1)[] = [-1, 0, 1];
@@ -226,6 +241,27 @@ export function generateEdgeFeatures(edge: GISEdge): {
       });
     }
 
+    // Spawn Rare Botanical Specimen Relics on high-reward lanes (edges >= 26m)
+    if (edge.length >= 26 && rand() < 0.58) {
+      const spProgress = 0.62 + rand() * 0.22;
+      const sample = samplePolylineAtProgress(edge.points, spProgress);
+      const lane = ALL_LANES[Math.floor(rand() * 3)];
+      const [sx, sz] = getLaneWorldXZ(sample, lane);
+      const sy = sampleElevation(sx, sz, gardensGIS.elevationGrid) + 1.32;
+      const meta = RARE_SPECIMENS[hashString(edge.id) % RARE_SPECIMENS.length];
+      specimens.push({
+        id: `${edge.id}-spec-0`,
+        edgeId: edge.id,
+        progress: spProgress,
+        lane,
+        specimenId: meta.id,
+        specimenName: meta.name,
+        x: sx,
+        y: sy,
+        z: sz,
+      });
+    }
+
     // Spawn playful darting Vervet Monkeys on edges >= 28m
     if (edge.length >= 28 && rand() < 0.72) {
       const wProgress = 0.48 + rand() * 0.26;
@@ -255,7 +291,7 @@ export function generateEdgeFeatures(edge: GISEdge): {
     }
   }
 
-  return { obstacles, seeds, powerUps, wildlife };
+  return { obstacles, seeds, powerUps, specimens, wildlife };
 }
 
 const edgeCache = new Map<string, ReturnType<typeof generateEdgeFeatures>>();

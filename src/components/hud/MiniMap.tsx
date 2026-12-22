@@ -354,8 +354,22 @@ export function MiniMap() {
 
   return (
     <>
-      {/* Compact Corner GIS Satellite Mini-Map (bottom-right on phones so top nav pill never overlaps; top-right on desktop) */}
-      <div className="pointer-events-auto fixed bottom-28 right-3 z-20 flex w-36 flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-emerald-950/85 shadow-2xl backdrop-blur-md sm:bottom-auto sm:right-4 sm:top-20 sm:w-56">
+      {/* Mobile Compact Top-Right Radar Trigger (keeps lower mobile screen & character 100% unobstructed!) */}
+      <button
+        type="button"
+        onClick={() => setFullMapOpen(true)}
+        aria-label="Open Zoom-19 Satellite GIS Map"
+        title="Open Zoom-19 Satellite GIS Map"
+        className="pointer-events-auto fixed right-2.5 top-[4.25rem] z-20 flex h-10 w-10 cursor-pointer items-center justify-center rounded-2xl border border-emerald-400/35 bg-emerald-950/88 text-emerald-300 shadow-xl backdrop-blur-md transition hover:border-emerald-300 sm:hidden"
+      >
+        <Navigation
+          className="h-4 w-4 text-amber-300 transition-transform"
+          style={{ transform: `rotate(${-headingDeg}deg)` }}
+        />
+      </button>
+
+      {/* Desktop/Tablet Corner Zoom-19 Satellite GIS Mini-Map */}
+      <div className="pointer-events-auto fixed right-4 top-20 z-20 hidden w-56 flex-col overflow-hidden rounded-2xl border border-emerald-400/25 bg-emerald-950/85 shadow-2xl backdrop-blur-md sm:flex">
         <div className="flex items-center justify-between border-b border-white/10 px-2 py-1 text-[10px] font-medium text-emerald-100 sm:px-2.5 sm:py-1.5 sm:text-[11px]">
           <span className="flex items-center gap-1 truncate">
             <Navigation className="h-3 w-3 shrink-0 text-emerald-300" />
