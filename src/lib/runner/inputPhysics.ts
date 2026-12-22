@@ -27,6 +27,23 @@ export const liveTraversalSnapshot = {
 };
 
 /**
+ * Shared 60 FPS GTA-style free-roam & corner-camera input state mutated directly by keyboard,
+ * mobile thumbstick, and corner-pan buttons without triggering React re-renders.
+ */
+export const freeRoamInput = {
+  keyForward: 0, // -1..1 from W/S or ArrowUp/ArrowDown
+  keyRight: 0, // -1..1 from A/D or ArrowLeft/ArrowRight
+  joyForward: 0, // -1..1 from mobile left-thumb stick
+  joyRight: 0, // -1..1 from mobile left-thumb stick
+  sprint: false,
+  pendingPanRad: 0, // smooth 45-degree corner pan accumulator
+};
+
+export function queueCornerPan(deltaRad: number): void {
+  freeRoamInput.pendingPanRad += deltaRad;
+}
+
+/**
  * Classify a touch drag delta immediately during onTouchMove once it crosses `thresholdPx` (20px).
  * Eliminates the 120–200ms finger-lift delay of onTouchEnd for crisp Temple Run responsiveness.
  */

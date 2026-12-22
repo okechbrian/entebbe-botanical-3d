@@ -27,6 +27,8 @@ export interface LiveLocomotionSample {
   speed: number;
   isJumping: boolean;
   isSliding: boolean;
+  isSeated?: boolean;
+  isWading?: boolean;
   lateralVelocity?: number;
 }
 
@@ -148,6 +150,7 @@ export interface GLBRangerModelProps {
   targetHeightMeters?: number;
   facingYawOffset?: number;
   showFieldPack?: boolean;
+  driveRig?: (rig: AutoRiggedHumanoid, delta: number) => void;
   onError?: () => void;
 }
 
@@ -166,6 +169,7 @@ export function GLBRangerModel({
   targetHeightMeters = 1.78,
   facingYawOffset = 0,
   showFieldPack = false,
+  driveRig,
   onError,
 }: GLBRangerModelProps) {
   const [loadedGltf, setLoadedGltf] = useState<GLTF | null>(null);
@@ -293,13 +297,21 @@ export function GLBRangerModel({
     const curSpeed = live ? live.speed : speed;
     const curJump = live ? live.isJumping : isJumping;
     const curSlide = live ? live.isSliding : isSliding;
+    const curSeated = live?.isSeated ?? false;
+    const curWading = live?.isWading ?? false;
     const lateralVel = live?.lateralVelocity ?? 0;
 
     if (autoRigRef.current) {
+      if (driveRig) {
+        driveRig(autoRigRef.current, dt);
+        return;
+      }
       poseAutoRiggedHumanoid(autoRigRef.current, {
         speed: curSpeed,
         isJumping: curJump,
         isSliding: curSlide,
+        isSeated: curSeated,
+        isWading: curWading,
         dt,
         elapsedTime: clock.elapsedTime,
         lateralVelocity: lateralVel,

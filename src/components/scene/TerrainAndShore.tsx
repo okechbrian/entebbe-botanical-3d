@@ -9,6 +9,7 @@ import { gardensGIS, satelliteMeta } from '@/lib/gis/data';
 import { pointInPolygon2D, sampleElevation } from '@/lib/gis/projection';
 import { getProceduralTextures } from '@/lib/textures/proceduralPBR';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import { expDampFactor } from '@/lib/gis/splineMath';
 
 function buildShorelineEastXLookup(): (z: number) => number {
   const pts = gardensGIS.shoreline;
@@ -30,12 +31,14 @@ export function TerrainAndShore() {
   const mode = useGardenStore((s) => s.mode);
   const quality = useGardenStore((s) => s.quality);
   const weather = useGardenStore((s) => s.weather);
+  const hydrology = useGardenStore((s) => s.hydrology);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const satelliteEnabled = useGardenStore((s) => s.satelliteEnabled);
 
   const textures = useMemo(() => getProceduralTextures(), []);
   const satelliteTexture = useTexture('/textures/entebbe-satellite.jpg');
   const waterMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const waterMeshRef = useRef<THREE.Mesh | null>(null);
 
   useEffect(() => {
     satelliteTexture.colorSpace = THREE.SRGBColorSpace;
@@ -284,7 +287,17 @@ export function TerrainAndShore() {
       waterMatRef.current.normalMap.offset.x += delta * 0.015;
       waterMatRef.current.normalMap.offset.y += delta * 0.01;
     }
+    if (waterMeshRef.current) {
+      const targetY = useGardenStore.getState().hydrology.waterLevelY;
+      waterMeshRef.current.position.y +=
+        (targetY - waterMeshRef.current.position.y) * expDampFactor(3.2, Math.min(0.05, delta));
+    }
   });
+
+  const wetnessNorm = Math.max(0, Math.min(1, hydrology.groundWetnessPct / 100));
+  const terrainRoughness = 0.89 - wetnessNorm * 0.42;
+  const murramRoughness = 0.88 - wetnessNorm * 0.56;
+  const murramTint = wetnessNorm > 0.62 ? '#9e5934' : wetnessNorm > 0.35 ? '#b86b40' : '#c87a4b';
 
   return (
     <group>
@@ -296,8 +309,8 @@ export function TerrainAndShore() {
             map={satelliteTexture}
             bumpMap={textures.murramBump}
             bumpScale={0.075}
-            roughness={weather === 'rain' ? 0.65 : 0.88}
-            metalness={0.02}
+            roughness={terrainRoughness}
+            metalness={wetnessNorm * 0.08}
           />
         ) : (
           <meshStandardMaterial
@@ -306,8 +319,8 @@ export function TerrainAndShore() {
             bumpMap={textures.murramBump}
             bumpScale={0.09}
             vertexColors
-            roughness={0.9}
-            metalness={0.02}
+            roughness={terrainRoughness}
+            metalness={wetnessNorm * 0.06}
           />
         )}
       </mesh>
@@ -319,8 +332,9 @@ export function TerrainAndShore() {
             map={textures.murramMap}
             bumpMap={textures.murramBump}
             bumpScale={0.11}
-            color="#c87a4b"
-            roughness={weather === 'rain' ? 0.52 : 0.86}
+            color={murramTint}
+            roughness={murramRoughness}
+            metalness={wetnessNorm * 0.14}
             transparent={satelliteEnabled}
             opacity={satelliteEnabled ? 0.92 : 1}
           />
@@ -333,7 +347,7 @@ export function TerrainAndShore() {
             bumpMap={textures.murramBump}
             bumpScale={0.14}
             color="#9c8c78"
-            roughness={weather === 'rain' ? 0.52 : 0.9}
+            roughness={Math.max(0.35, murramRoughness + 0.06)}
             transparent={satelliteEnabled}
             opacity={satelliteEnabled ? 0.85 : 1}
           />
@@ -346,7 +360,7 @@ export function TerrainAndShore() {
             bumpMap={textures.murramBump}
             bumpScale={0.08}
             color="#8c6239"
-            roughness={weather === 'rain' ? 0.52 : 0.78}
+            roughness={Math.max(0.32, murramRoughness)}
             transparent={satelliteEnabled}
             opacity={satelliteEnabled ? 0.92 : 1}
           />
@@ -363,14 +377,24 @@ export function TerrainAndShore() {
         </mesh>
       )}
 
-      {/* Lake Victoria Water Surface (Fast PBR Shader for 60 FPS on Modest Devices) */}
-      <mesh position={[850, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Lake Victoria Water Surface (Dynamically Rises & Falls with Live Hydrology / Surge Level) */}
+      <mesh ref={waterMeshRef} position={[850, hydrology.waterLevelY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[2600, 2600]} />
         <meshStandardMaterial
           ref={waterMatRef}
-          color={timeOfDay === 'sunset' ? '#1c465e' : weather === 'rain' ? '#174859' : '#0e5a75'}
-          roughness={weather === 'rain' ? 0.28 : 0.18}
-          metalness={0.26}
+          color={
+            hydrology.lakeSurgeCm >= 45
+              ? '#11475c'
+              : timeOfDay === 'sunset'
+                ? '#1c465e'
+                : weather === 'rain'
+                  ? '#174859'
+                  : '#0e5a75'
+          }
+          roughness={weather === 'rain' ? 0.28 : 0.16}
+          metalness={0.28}
+          transparent
+          opacity={0.94}
           normalMap={textures.waterNormal}
           normalScale={new THREE.Vector2(0.45, 0.45)}
         />

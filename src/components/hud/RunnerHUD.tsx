@@ -10,6 +10,7 @@ import {
   Award,
   CheckCircle2,
   Coins,
+  Compass,
   Flame,
   Footprints,
   Gauge,
@@ -17,6 +18,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  RotateCw,
   Send,
   Shield,
   Sparkles,
@@ -25,6 +27,7 @@ import {
 } from 'lucide-react';
 import { getZoneById, trailGraph } from '@/lib/gis/data';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import { freeRoamInput, queueCornerPan } from '@/lib/runner/inputPhysics';
 import type { LeaderboardEntry } from '@/lib/leaderboard/types';
 import { submitScore } from '@/lib/runner/submitScore';
 
@@ -32,6 +35,8 @@ export function RunnerHUD() {
   const mode = useGardenStore((s) => s.mode);
   const isPaused = useGardenStore((s) => s.isPaused);
   const tourSpeed = useGardenStore((s) => s.tourSpeed);
+  const tourControlMode = useGardenStore((s) => s.tourControlMode);
+  const currentSurface = useGardenStore((s) => s.currentSurface);
   const plannedRoute = useGardenStore((s) => s.plannedRoute);
   const currentZoneId = useGardenStore((s) => s.currentZoneId);
 
@@ -64,6 +69,8 @@ export function RunnerHUD() {
 
   const togglePause = useGardenStore((s) => s.togglePause);
   const setTourSpeed = useGardenStore((s) => s.setTourSpeed);
+  const setTourControlMode = useGardenStore((s) => s.setTourControlMode);
+  const setSeated = useGardenStore((s) => s.setSeated);
   const queueTurn = useGardenStore((s) => s.queueTurn);
   const shiftLane = useGardenStore((s) => s.shiftLane);
   const triggerJump = useGardenStore((s) => s.triggerJump);
@@ -72,6 +79,8 @@ export function RunnerHUD() {
   const setMode = useGardenStore((s) => s.setMode);
 
   const [missionsExpanded, setMissionsExpanded] = useState(false);
+  const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const joyOriginRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [playerName, setPlayerName] = useState('');
   const [submissionStatus, setSubmissionStatus] = useState<
@@ -616,39 +625,143 @@ export function RunnerHUD() {
         </>
       )}
 
+      {/* Mobile-Only Compact Left-Thumb Free-Roam Stick (Far Bottom-Left Corner — Center Character 100% Unobstructed!) */}
+      {mode === 'tour' && tourControlMode === 'free_roam' && (
+        <div
+          className="pointer-events-auto fixed bottom-3 left-2.5 z-20 flex h-20 w-20 touch-none items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-950/75 shadow-2xl backdrop-blur-md sm:hidden"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            const rect = e.currentTarget.getBoundingClientRect();
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            joyOriginRef.current = { x: cx, y: cy, pointerId: e.pointerId };
+            setSeated(null);
+            const dx = Math.max(-28, Math.min(28, e.clientX - cx));
+            const dy = Math.max(-28, Math.min(28, e.clientY - cy));
+            freeRoamInput.joyRight = dx / 28;
+            freeRoamInput.joyForward = -dy / 28;
+            setJoyKnob({ x: dx, y: dy });
+          }}
+          onPointerMove={(e) => {
+            if (!joyOriginRef.current || joyOriginRef.current.pointerId !== e.pointerId) return;
+            e.stopPropagation();
+            const rawX = e.clientX - joyOriginRef.current.x;
+            const rawY = e.clientY - joyOriginRef.current.y;
+            const dist = Math.hypot(rawX, rawY);
+            const maxR = 28;
+            const scale = dist > maxR ? maxR / dist : 1;
+            const dx = rawX * scale;
+            const dy = rawY * scale;
+            freeRoamInput.joyRight = dx / maxR;
+            freeRoamInput.joyForward = -dy / maxR;
+            freeRoamInput.sprint = dist > maxR * 0.92;
+            setJoyKnob({ x: dx, y: dy });
+          }}
+          onPointerUp={(e) => {
+            if (!joyOriginRef.current || joyOriginRef.current.pointerId !== e.pointerId) return;
+            e.stopPropagation();
+            joyOriginRef.current = null;
+            freeRoamInput.joyForward = 0;
+            freeRoamInput.joyRight = 0;
+            freeRoamInput.sprint = false;
+            setJoyKnob({ x: 0, y: 0 });
+          }}
+          onPointerCancel={() => {
+            joyOriginRef.current = null;
+            freeRoamInput.joyForward = 0;
+            freeRoamInput.joyRight = 0;
+            freeRoamInput.sprint = false;
+            setJoyKnob({ x: 0, y: 0 });
+          }}
+          aria-label="Free-Roam Movement Stick"
+        >
+          <div className="pointer-events-none h-8 w-8 rounded-full border border-emerald-200/50 bg-emerald-400/80 shadow-lg" style={{ transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)` }} />
+        </div>
+      )}
+
       {/* Explorer 3D Tour Corner Thumb Control Pill — Docked Bottom-Right so Center Character is 100% Unobstructed on Mobile & Desktop! */}
       {mode === 'tour' && (
-        <div className="pointer-events-auto fixed bottom-3 right-2.5 z-20 flex items-center gap-1.5 rounded-2xl border border-emerald-400/25 bg-emerald-950/88 px-2 py-1.5 shadow-2xl backdrop-blur-md sm:bottom-4 sm:right-4 sm:gap-2 sm:px-3 sm:py-2">
+        <div className="pointer-events-auto fixed bottom-3 right-2.5 z-20 flex items-center gap-1.5 rounded-2xl border border-emerald-400/25 bg-emerald-950/88 px-2 py-1.5 shadow-2xl backdrop-blur-md sm:bottom-4 sm:right-4 sm:gap-2 sm:px-2.5 sm:py-1.5">
+          {/* GTA Free-Roam vs Auto-Trail Toggle */}
           <button
             type="button"
-            onClick={togglePause}
-            aria-label={isPaused ? 'Resume Walk' : 'Pause Walk'}
-            className="flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-950 transition hover:bg-emerald-400 sm:px-3 sm:text-xs"
+            onClick={() =>
+              setTourControlMode(tourControlMode === 'free_roam' ? 'auto_trail' : 'free_roam')
+            }
+            title="Switch between GTA Free-Roam on Grass (WASD) and Auto-Trail Walk"
+            className={`flex cursor-pointer items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
+              tourControlMode === 'free_roam'
+                ? 'bg-amber-400 text-amber-950 shadow'
+                : 'bg-white/10 text-emerald-100 hover:bg-white/20'
+            }`}
           >
-            {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-            <span className="hidden xs:inline sm:inline">{isPaused ? 'Resume' : 'Pause'}</span>
+            <Compass className="h-3.5 w-3.5" />
+            <span>{tourControlMode === 'free_roam' ? 'Free Roam' : 'Auto'}</span>
           </button>
 
-          <div className="flex items-center rounded-xl bg-black/35 p-0.5 text-[11px] sm:text-xs">
-            {[
-              { label: 'Stroll', speed: 3.2 },
-              { label: 'Walk', speed: 5.2 },
-              { label: 'Jog', speed: 8.8 },
-            ].map((preset) => (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => setTourSpeed(preset.speed)}
-                className={`cursor-pointer rounded-lg px-2 py-1 font-medium transition sm:px-2.5 ${
-                  !isPaused && Math.abs(tourSpeed - preset.speed) < 0.5
-                    ? 'bg-emerald-500/35 text-emerald-200'
-                    : 'text-emerald-100/70 hover:text-white'
-                }`}
-              >
-                {preset.label}
-              </button>
-            ))}
+          {/* Smooth ±45° Corner Camera Pan Buttons (Q / E) */}
+          <div className="flex items-center rounded-xl bg-black/35 p-0.5">
+            <button
+              type="button"
+              onClick={() => queueCornerPan(-Math.PI / 4)}
+              title="Pan Camera Left 45° around corner (Q)"
+              aria-label="Pan Camera Left 45 Degrees"
+              className="cursor-pointer rounded-lg p-1.5 text-emerald-100 hover:bg-white/15"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => queueCornerPan(Math.PI / 4)}
+              title="Pan Camera Right 45° around corner (E)"
+              aria-label="Pan Camera Right 45 Degrees"
+              className="cursor-pointer rounded-lg p-1.5 text-emerald-100 hover:bg-white/15"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+            </button>
           </div>
+
+          {tourControlMode === 'auto_trail' ? (
+            <>
+              <button
+                type="button"
+                onClick={togglePause}
+                aria-label={isPaused ? 'Resume Walk' : 'Pause Walk'}
+                className="flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-500 px-2 py-1.5 text-[11px] font-semibold text-emerald-950 transition hover:bg-emerald-400 sm:px-2.5 sm:text-xs"
+              >
+                {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">{isPaused ? 'Resume' : 'Pause'}</span>
+              </button>
+
+              <div className="hidden items-center rounded-xl bg-black/35 p-0.5 text-[11px] sm:flex sm:text-xs">
+                {[
+                  { label: 'Stroll', speed: 3.2 },
+                  { label: 'Walk', speed: 5.2 },
+                  { label: 'Jog', speed: 8.8 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => setTourSpeed(preset.speed)}
+                    className={`cursor-pointer rounded-lg px-2 py-1 font-medium transition ${
+                      !isPaused && Math.abs(tourSpeed - preset.speed) < 0.5
+                        ? 'bg-emerald-500/35 text-emerald-200'
+                        : 'text-emerald-100/70 hover:text-white'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="hidden items-center gap-1.5 rounded-xl bg-black/35 px-2.5 py-1 text-[11px] text-emerald-200/90 sm:flex">
+              <span className="capitalize text-amber-200">{currentSurface.replace('_', ' ')}</span>
+              <span className="text-white/25">·</span>
+              <span>WASD + Drag</span>
+            </div>
+          )}
         </div>
       )}
     </>

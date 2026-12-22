@@ -12,6 +12,7 @@ import {
 } from '@/lib/gis/data';
 import { enuToLatLon } from '@/lib/gis/projection';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import { PIN_KIND_META } from '@/lib/world/communityPins';
 
 const CATEGORY_COLORS = {
   landmark: '#f59e0b',
@@ -33,6 +34,8 @@ export function MiniMap() {
   const gpsMode = useGardenStore((s) => s.gpsMode);
   const gpsAccuracy = useGardenStore((s) => s.gpsAccuracy);
   const remotePlayers = useGardenStore((s) => s.remotePlayers);
+  const hydrology = useGardenStore((s) => s.hydrology);
+  const communityPins = useGardenStore((s) => s.communityPins);
 
   const setFullMapOpen = useGardenStore((s) => s.setFullMapOpen);
   const selectPOI = useGardenStore((s) => s.selectPOI);
@@ -182,19 +185,41 @@ export function MiniMap() {
           </text>
         ))}
 
-      {/* Real OSM Trails */}
-      {gardensGIS.edges.map((edge) => (
-        <polyline
-          key={edge.id}
-          points={edge.points.map((p) => `${p[0]},${p[1]}`).join(' ')}
-          fill="none"
-          stroke={satelliteEnabled ? '#fde68a' : '#d6a57a'}
-          strokeWidth={expanded ? 4.5 : 6.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity={satelliteEnabled ? '0.88' : '0.78'}
-        />
-      ))}
+      {/* Real OSM Trails Color-Coded by Live Ground Wetness & Flood Passability */}
+      {gardensGIS.edges.map((edge) => {
+        const status = hydrology.edgeStatus[edge.id] ?? 'firm';
+        const strokeColor =
+          status === 'unnavigable'
+            ? '#ef4444'
+            : status === 'slippery_caution'
+              ? '#f59e0b'
+              : status === 'damp'
+                ? '#bef264'
+                : satelliteEnabled
+                  ? '#fde68a'
+                  : '#d6a57a';
+        return (
+          <polyline
+            key={edge.id}
+            points={edge.points.map((p) => `${p[0]},${p[1]}`).join(' ')}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth={
+              status === 'unnavigable'
+                ? expanded
+                  ? 6.5
+                  : 8.5
+                : expanded
+                  ? 4.5
+                  : 6.5
+            }
+            strokeDasharray={status === 'unnavigable' ? '10 6' : undefined}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={status === 'unnavigable' ? '0.96' : satelliteEnabled ? '0.88' : '0.78'}
+          />
+        );
+      })}
 
       {/* Active A* Navigation Route */}
       {routePathD && (
@@ -298,6 +323,40 @@ export function MiniMap() {
         </g>
       ))}
 
+      {/* Crowd-Sourced Live "Waze" Community Pins on Radar (Click to Route!) */}
+      {communityPins.map((pin) => {
+        const meta = PIN_KIND_META[pin.kind];
+        return (
+          <g
+            key={pin.id}
+            transform={`translate(${pin.x}, ${pin.z})`}
+            className="cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigateToWorldPoint(pin.x, pin.z, `Route to ${pin.label}`);
+              if (expanded) setFullMapOpen(false);
+            }}
+          >
+            <circle r={expanded ? 22 : 16} fill={meta.color} opacity="0.28" />
+            <circle r={expanded ? 11 : 8} fill={meta.color} stroke="#ffffff" strokeWidth="3" />
+            {expanded && (
+              <text
+                x="15"
+                y="5"
+                fill="#ffffff"
+                stroke="#04130b"
+                strokeWidth="3.5"
+                paintOrder="stroke"
+                fontSize="14"
+                fontWeight="700"
+              >
+                {pin.label}
+              </text>
+            )}
+          </g>
+        );
+      })}
+
       {/* Live Remote Explorers on Satellite GIS Map (Click to Meet Up!) */}
       {Object.values(remotePlayers).map((rp) => (
         <g
@@ -391,8 +450,14 @@ export function MiniMap() {
           {renderMapSVG(false)}
         </div>
         <div className="flex items-center justify-between bg-black/35 px-2.5 py-1 font-mono text-[10px] text-emerald-200/85">
-          <span>{ll.lat.toFixed(5)}°N</span>
-          <span>{ll.lon.toFixed(5)}°E</span>
+          <span>
+            {hydrology.closedEdgeIds.length > 0
+              ? `⛔ ${hydrology.closedEdgeIds.length} flooded`
+              : `${ll.lat.toFixed(4)}°N`}
+          </span>
+          <span>
+            🌊 +{(hydrology.lakeSurgeCm / 100).toFixed(2)}m
+          </span>
         </div>
       </div>
 
@@ -453,6 +518,17 @@ export function MiniMap() {
                 <span className="flex items-center gap-1.5 font-semibold text-amber-200">
                   <span className="h-2.5 w-2.5 rounded-full border border-amber-300 bg-emerald-500" />
                   Entry Gates
+                </span>
+                <span className="flex items-center gap-1.5 text-amber-300">
+                  <span className="h-1.5 w-4 rounded-full bg-amber-400" />
+                  Slippery
+                </span>
+                <span className="flex items-center gap-1.5 text-rose-300">
+                  <span className="h-1.5 w-4 rounded-full bg-rose-500" />
+                  Flooded ({hydrology.closedEdgeIds.length})
+                </span>
+                <span className="flex items-center gap-1.5 text-sky-200">
+                  🌊 Lake +{(hydrology.lakeSurgeCm / 100).toFixed(2)}m
                 </span>
                 <span className="flex items-center gap-1.5">
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />

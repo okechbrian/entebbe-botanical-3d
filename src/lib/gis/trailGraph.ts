@@ -1,5 +1,10 @@
 import type { GISEdge, GISNode, GardensGISData, ZoneId } from './types';
 
+export interface PathRoutingOptions {
+  blockedEdgeIds?: ReadonlySet<string>;
+  cautionEdgeIds?: ReadonlySet<string>;
+}
+
 export interface DirectedEdgeRef {
   edge: GISEdge;
   forward: boolean;
@@ -72,63 +77,82 @@ export class TrailGraph {
 
   /**
    * A* shortest path returning the sequence of DirectedEdgeRefs from startNodeId to goalNodeId.
+   * When `options.blockedEdgeIds` is supplied (e.g. flooded/unnavigable trails in rain),
+   * automatically computes a dry high-ground detour and only falls back if the goal is isolated.
    */
-  findShortestPath(startNodeId: string, goalNodeId: string): DirectedEdgeRef[] {
+  findShortestPath(
+    startNodeId: string,
+    goalNodeId: string,
+    options?: PathRoutingOptions
+  ): DirectedEdgeRef[] {
     if (startNodeId === goalNodeId) return [];
     const goal = this.nodesById.get(goalNodeId);
     if (!goal || !this.nodesById.has(startNodeId)) return [];
 
-    const open = new Set<string>([startNodeId]);
-    const cameFrom = new Map<string, { prev: string; ref: DirectedEdgeRef }>();
-    const gScore = new Map<string, number>([[startNodeId, 0]]);
-    const fScore = new Map<string, number>([
-      [
-        startNodeId,
-        Math.hypot(
-          (this.nodesById.get(startNodeId)?.x ?? 0) - goal.x,
-          (this.nodesById.get(startNodeId)?.z ?? 0) - goal.z
-        ),
-      ],
-    ]);
+    const runAStar = (
+      blocked?: ReadonlySet<string>,
+      caution?: ReadonlySet<string>
+    ): DirectedEdgeRef[] => {
+      const open = new Set<string>([startNodeId]);
+      const cameFrom = new Map<string, { prev: string; ref: DirectedEdgeRef }>();
+      const gScore = new Map<string, number>([[startNodeId, 0]]);
+      const fScore = new Map<string, number>([
+        [
+          startNodeId,
+          Math.hypot(
+            (this.nodesById.get(startNodeId)?.x ?? 0) - goal.x,
+            (this.nodesById.get(startNodeId)?.z ?? 0) - goal.z
+          ),
+        ],
+      ]);
 
-    while (open.size > 0) {
-      let current = '';
-      let bestF = Infinity;
-      for (const id of open) {
-        const f = fScore.get(id) ?? Infinity;
-        if (f < bestF) {
-          bestF = f;
-          current = id;
+      while (open.size > 0) {
+        let current = '';
+        let bestF = Infinity;
+        for (const id of open) {
+          const f = fScore.get(id) ?? Infinity;
+          if (f < bestF) {
+            bestF = f;
+            current = id;
+          }
+        }
+        if (!current) break;
+        if (current === goalNodeId) {
+          const path: DirectedEdgeRef[] = [];
+          let cursor = current;
+          while (cameFrom.has(cursor)) {
+            const step = cameFrom.get(cursor)!;
+            path.unshift(step.ref);
+            cursor = step.prev;
+          }
+          return path;
+        }
+
+        open.delete(current);
+        const curG = gScore.get(current) ?? Infinity;
+
+        for (const ref of this.adjacency.get(current) || []) {
+          if (blocked && blocked.has(ref.edge.id)) continue;
+          const weight = caution && caution.has(ref.edge.id) ? 1.38 : 1.0;
+          const tentativeG = curG + ref.edge.length * weight;
+          if (tentativeG < (gScore.get(ref.toNodeId) ?? Infinity)) {
+            cameFrom.set(ref.toNodeId, { prev: current, ref });
+            gScore.set(ref.toNodeId, tentativeG);
+            const nb = this.nodesById.get(ref.toNodeId)!;
+            fScore.set(ref.toNodeId, tentativeG + Math.hypot(nb.x - goal.x, nb.z - goal.z));
+            open.add(ref.toNodeId);
+          }
         }
       }
-      if (!current) break;
-      if (current === goalNodeId) {
-        const path: DirectedEdgeRef[] = [];
-        let cursor = current;
-        while (cameFrom.has(cursor)) {
-          const step = cameFrom.get(cursor)!;
-          path.unshift(step.ref);
-          cursor = step.prev;
-        }
-        return path;
-      }
+      return [];
+    };
 
-      open.delete(current);
-      const curG = gScore.get(current) ?? Infinity;
-
-      for (const ref of this.adjacency.get(current) || []) {
-        const tentativeG = curG + ref.edge.length;
-        if (tentativeG < (gScore.get(ref.toNodeId) ?? Infinity)) {
-          cameFrom.set(ref.toNodeId, { prev: current, ref });
-          gScore.set(ref.toNodeId, tentativeG);
-          const nb = this.nodesById.get(ref.toNodeId)!;
-          fScore.set(ref.toNodeId, tentativeG + Math.hypot(nb.x - goal.x, nb.z - goal.z));
-          open.add(ref.toNodeId);
-        }
-      }
+    const primary = runAStar(options?.blockedEdgeIds, options?.cautionEdgeIds);
+    if (primary.length > 0 || !options?.blockedEdgeIds || options.blockedEdgeIds.size === 0) {
+      return primary;
     }
-
-    return [];
+    // Fallback if destination node itself sits inside a flooded pocket
+    return runAStar(undefined, options.cautionEdgeIds);
   }
 
   /**

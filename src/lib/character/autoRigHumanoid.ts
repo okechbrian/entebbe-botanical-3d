@@ -25,12 +25,16 @@ export interface AutoRiggedHumanoid {
   curJumpBlend: number;
   curRunBlend: number;
   curMoveBlend: number;
+  curSitBlend: number;
+  curWadeBlend: number;
 }
 
 export interface AutoRigPoseInput {
   speed: number;
   isJumping: boolean;
   isSliding: boolean;
+  isSeated?: boolean;
+  isWading?: boolean;
   dt: number;
   elapsedTime: number;
   lateralVelocity?: number;
@@ -344,6 +348,8 @@ export function autoRigStaticHumanoidScene(
     curJumpBlend: 0,
     curRunBlend: 0,
     curMoveBlend: 0,
+    curSitBlend: 0,
+    curWadeBlend: 0,
   };
 
   // Initialize into natural arms-down relaxed pose immediately on frame 0
@@ -373,51 +379,70 @@ const RIGHT_ELBOW_AXIS = new THREE.Vector3(-0.205, -0.18, 0.01)
  * Drive 60 FPS biomechanical running, walking, jumping, sliding, and idle breathing on the 11-bone skeleton.
  */
 export function poseAutoRiggedHumanoid(rig: AutoRiggedHumanoid, input: AutoRigPoseInput): void {
-  const { speed, isJumping, isSliding, dt, elapsedTime, lateralVelocity = 0 } = input;
+  const {
+    speed,
+    isJumping,
+    isSliding,
+    isSeated = false,
+    isWading = false,
+    dt,
+    elapsedTime,
+    lateralVelocity = 0,
+  } = input;
   const damp = expDampFactor(15, dt);
 
-  const isMoving = speed > 0.35;
+  const isMoving = !isSeated && speed > 0.35;
   const targetMove = isMoving ? 1 : 0;
-  const targetRun = Math.max(0, Math.min(1, (speed - 5.2) / 5.5));
-  const targetJump = isJumping && !isSliding ? 1 : 0;
-  const targetSlide = isSliding ? 1 : 0;
+  const targetRun = !isSeated ? Math.max(0, Math.min(1, (speed - 5.2) / 5.5)) : 0;
+  const targetJump = !isSeated && isJumping && !isSliding ? 1 : 0;
+  const targetSlide = !isSeated && isSliding ? 1 : 0;
+  const targetSit = isSeated ? 1 : 0;
+  const targetWade = !isSeated && isWading ? 1 : 0;
 
   rig.curMoveBlend += (targetMove - rig.curMoveBlend) * damp;
   rig.curRunBlend += (targetRun - rig.curRunBlend) * damp;
   rig.curJumpBlend += (targetJump - rig.curJumpBlend) * expDampFactor(18, dt);
   rig.curSlideBlend += (targetSlide - rig.curSlideBlend) * expDampFactor(20, dt);
+  rig.curSitBlend += (targetSit - rig.curSitBlend) * expDampFactor(12, dt);
+  rig.curWadeBlend += (targetWade - rig.curWadeBlend) * expDampFactor(10, dt);
 
   // Advance stride cycle smoothly proportional to speed
   if (isMoving && !isJumping && !isSliding) {
-    const cadence = 1.35 + rig.curRunBlend * 0.22;
+    const cadence = 1.35 + rig.curRunBlend * 0.22 - rig.curWadeBlend * 0.25;
     rig.stridePhase += dt * Math.min(24, speed) * cadence;
   }
 
   const p = rig.stridePhase;
   const sinP = Math.sin(p);
   const cosP = Math.cos(p);
-  const groundBlend = Math.max(0, 1 - Math.max(rig.curJumpBlend, rig.curSlideBlend));
+  const sit = rig.curSitBlend;
+  const wade = rig.curWadeBlend;
+  const groundBlend = Math.max(0, 1 - Math.max(rig.curJumpBlend, rig.curSlideBlend, sit));
   const move = rig.curMoveBlend * groundBlend;
   const run = rig.curRunBlend;
 
-  // 1. Vertical Hips Bounce, Jump Tuck & Low Parkour Slide Drop
-  // Double-frequency bounce (2 steps per full 2π stride cycle)
-  const strideBounce = Math.abs(sinP) * (0.045 + run * 0.065) * move;
+  // 1. Vertical Hips Bounce, Jump Tuck, Parkour Slide Drop, or Bench Sit Lowering
+  const strideBounce = Math.abs(sinP) * (0.045 + run * 0.065 + wade * 0.025) * move;
   const breathY = Math.sin(elapsedTime * 2.4) * 0.008 * (1 - move);
   const targetHipsOffset =
-    strideBounce + breathY - rig.curSlideBlend * 0.44 + rig.curJumpBlend * 0.05;
+    strideBounce +
+    breathY -
+    rig.curSlideBlend * 0.44 +
+    rig.curJumpBlend * 0.05 -
+    sit * 0.29;
   rig.curHipsOffsetY += (targetHipsOffset - rig.curHipsOffsetY) * damp;
   rig.hips.position.y = rig.restHipsY + rig.curHipsOffsetY;
 
   // 2. Hips & Spine Pitch, Counter-Twist, and Lateral Banking Roll
-  // Note: around +X axis, positive rotation pitches upper torso FORWARD (+Z)!
-  // Let's verify: vector (0, +L, 0) rotated around +X by +α -> y' = L cos α, z' = L sin α > 0 (+Z forward)!
   const targetLean =
-    move * (0.09 + run * 0.17) + rig.curJumpBlend * 0.14 - rig.curSlideBlend * 0.72;
+    move * (0.09 + run * 0.17 + wade * 0.06) +
+    rig.curJumpBlend * 0.14 -
+    rig.curSlideBlend * 0.72 -
+    sit * 0.06;
   const targetTwist = -sinP * (0.07 + run * 0.11) * move + rig.curSlideBlend * 0.28;
   const targetRoll =
     Math.max(-0.24, Math.min(0.24, -lateralVelocity * 0.055)) +
-    cosP * 0.03 * move;
+    cosP * (0.03 + wade * 0.035) * move;
 
   rig.curTorsoLean += (targetLean - rig.curTorsoLean) * damp;
   rig.curTorsoTwist += (targetTwist - rig.curTorsoTwist) * damp;
@@ -434,43 +459,51 @@ export function poseAutoRiggedHumanoid(rig: AutoRiggedHumanoid, input: AutoRigPo
     rig.curTorsoRoll * 0.4
   );
 
-  // Keep head level and looking ahead down the trail!
-  const idleLook = Math.sin(elapsedTime * 1.1) * 0.06 * (1 - rig.curMoveBlend);
+  // Keep head level and looking ahead (or admiring Lake Victoria while seated!)
+  const idleLook =
+    Math.sin(elapsedTime * (sit > 0.5 ? 0.72 : 1.1)) *
+    (sit > 0.5 ? 0.16 : 0.06) *
+    (1 - rig.curMoveBlend);
   rig.head.rotation.set(
-    -rig.curTorsoLean * 0.65 + rig.curJumpBlend * -0.08,
+    -rig.curTorsoLean * 0.65 + rig.curJumpBlend * -0.08 + sit * 0.05,
     -rig.curTorsoTwist * 0.55 + idleLook,
     -rig.curTorsoRoll * 0.5
   );
 
   // 3. Arms: Fold DOWN from 42° A-pose (Z = ∓0.56 rad) FIRST (order 'XZY'), then pump forward/back around X!
-  // For downward arm (0, -L, 0): negative X rotation swings arm FORWARD (+Z), positive X swings BACKWARD (-Z).
-  const armAmplitude = 0.42 + run * 0.58; // up to 1.0 rad vigorous sprint pump!
-  // Left arm swings opposite Left leg (when sinP > 0, Left leg swings forward, Right arm swings forward)
-  const lArmWalkSwing = sinP * armAmplitude * move; // +sinP -> backward when left leg is forward
-  const rArmWalkSwing = -sinP * armAmplitude * move; // -sinP -> forward when left leg is forward
+  const armAmplitude = 0.42 + run * 0.58 + wade * 0.18;
+  const lArmWalkSwing = sinP * armAmplitude * move;
+  const rArmWalkSwing = -sinP * armAmplitude * move;
 
-  const jumpArmPitch = -0.85 * rig.curJumpBlend; // Both arms sweep forward-up during jump vault!
+  const jumpArmPitch = -0.85 * rig.curJumpBlend;
   const slideLArmPitch = 0.45 * rig.curSlideBlend;
   const slideRArmPitch = -0.65 * rig.curSlideBlend;
+  const sitArmPitch = -0.36 * sit;
 
-  const armFoldDown = 0.56 - rig.curJumpBlend * 0.24 - rig.curSlideBlend * 0.2;
+  const armFoldDown =
+    0.56 -
+    rig.curJumpBlend * 0.24 -
+    rig.curSlideBlend * 0.2 -
+    wade * 0.16 +
+    sit * 0.05;
   rig.leftUpperArm.rotation.set(
-    lArmWalkSwing + jumpArmPitch + slideLArmPitch,
+    lArmWalkSwing + jumpArmPitch + slideLArmPitch + sitArmPitch,
     0,
     -armFoldDown
   );
   rig.rightUpperArm.rotation.set(
-    rArmWalkSwing + jumpArmPitch + slideRArmPitch,
+    rArmWalkSwing + jumpArmPitch + slideRArmPitch + sitArmPitch,
     0,
     armFoldDown
   );
 
-  // Elbows: athletic ~70-85° bend while running, relaxed ~16° bend at idle, dynamic pump on forward swing
+  // Elbows: athletic bend while running, relaxed at idle, resting on thighs when seated
   const baseElbow =
-    0.26 * (1 - move) +
+    0.26 * (1 - move) * (1 - sit) +
     move * (0.48 + run * 0.78) +
     rig.curJumpBlend * 0.75 +
-    rig.curSlideBlend * 0.65;
+    rig.curSlideBlend * 0.65 +
+    sit * 0.78;
   const lElbowExtra = Math.max(0, -lArmWalkSwing) * 0.32;
   const rElbowExtra = Math.max(0, -rArmWalkSwing) * 0.32;
 
@@ -483,33 +516,33 @@ export function poseAutoRiggedHumanoid(rig: AutoRiggedHumanoid, input: AutoRigPo
     Math.min(1.55, baseElbow + rElbowExtra)
   );
 
-  // 4. Legs & Knees:
-  // Downward thigh (0, -L, 0): negative X rotation swings thigh FORWARD (+Z); positive X swings BACKWARD (-Z).
-  // Knee rotation.x >= 0 bends shin BACKWARD (-Z) — realistic human knee kinematics!
-  const legAmplitude = 0.48 + run * 0.52;
-  const lHipWalk = -sinP * legAmplitude * move; // sinP > 0 => Left thigh swings FORWARD (+Z)
+  // 4. Legs & Knees (Walk/Run, Jump, Slide, Wading High-Knees, and Seated 90° Bench Pose)
+  const legAmplitude = 0.48 + run * 0.52 + wade * 0.16;
+  const lHipWalk = -sinP * legAmplitude * move;
   const rHipWalk = sinP * legAmplitude * move;
 
-  // Knee bends sharply during forward-recovery phase (cosP) and trailing push-off, never negative!
-  const kneeRunPeak = 0.55 + run * 0.82;
+  const kneeRunPeak = 0.55 + run * 0.82 + wade * 0.34;
   const lKneeWalk = Math.max(0.05, (-cosP * 0.5 + 0.5) * kneeRunPeak) * move;
   const rKneeWalk = Math.max(0.05, (cosP * 0.5 + 0.5) * kneeRunPeak) * move;
 
-  // Jump vault pose: asymmetric parkour hurdles vault (left knee high forward, right leg trailing tucked)
   const lHipJump = -0.92 * rig.curJumpBlend;
   const rHipJump = -0.38 * rig.curJumpBlend;
   const lKneeJump = 1.18 * rig.curJumpBlend;
   const rKneeJump = 1.28 * rig.curJumpBlend;
 
-  // Parkour dirt slide pose: left leg extended straight out front (+Z), right leg tucked underneath!
   const lHipSlide = -0.88 * rig.curSlideBlend;
   const rHipSlide = -0.25 * rig.curSlideBlend;
   const lKneeSlide = 0.14 * rig.curSlideBlend;
   const rKneeSlide = 1.32 * rig.curSlideBlend;
 
-  rig.leftUpLeg.rotation.set(lHipWalk + lHipJump + lHipSlide, 0, -0.03);
-  rig.rightUpLeg.rotation.set(rHipWalk + rHipJump + rHipSlide, 0, 0.03);
+  const lHipSit = -1.46 * sit;
+  const rHipSit = -1.46 * sit;
+  const lKneeSit = 1.44 * sit;
+  const rKneeSit = 1.44 * sit;
 
-  rig.leftLeg.rotation.set(lKneeWalk + lKneeJump + lKneeSlide, 0, 0);
-  rig.rightLeg.rotation.set(rKneeWalk + rKneeJump + rKneeSlide, 0, 0);
+  rig.leftUpLeg.rotation.set(lHipWalk + lHipJump + lHipSlide + lHipSit, 0, -0.03 - sit * 0.05);
+  rig.rightUpLeg.rotation.set(rHipWalk + rHipJump + rHipSlide + rHipSit, 0, 0.03 + sit * 0.05);
+
+  rig.leftLeg.rotation.set(lKneeWalk + lKneeJump + lKneeSlide + lKneeSit, 0, 0);
+  rig.rightLeg.rotation.set(rKneeWalk + rKneeJump + rKneeSlide + rKneeSit, 0, 0);
 }

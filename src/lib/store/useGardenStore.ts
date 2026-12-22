@@ -19,13 +19,29 @@ import {
   type RemotePlayerState,
   type SharedRaceInvite,
 } from '../multiplayer/types';
+import type { TimeMode } from '../weather/entebbeSolar';
+import {
+  evaluateParkHydrology,
+  FALLBACK_TELEMETRY,
+  type LiveEntebbeTelemetry,
+  type ParkHydrologyState,
+  type SurfaceType,
+  type WeatherScenario,
+} from '../weather/hydrology';
+import type { WorldInteractable } from '../world/interactables';
+import {
+  pruneAndMergePins,
+  saveCachedCommunityPins,
+  type CommunityFieldPin,
+} from '../world/communityPins';
 
 export type ExperienceMode = 'tour' | 'runner';
+export type TourControlMode = 'auto_trail' | 'free_roam';
 export type POVMode = 'third' | 'first' | 'selfie';
 export type QualityTier = 'ultra' | 'high' | 'balanced';
 export type RunnerState = 'ready' | 'playing' | 'crashed';
 export type LaneIndex = -1 | 0 | 1;
-export type TimeOfDay = 'morning' | 'noon' | 'sunset';
+export type TimeOfDay = TimeMode;
 export type WeatherMode = 'clear' | 'rain';
 export type PowerUpKind = 'magnet' | 'shield' | 'liana_surge';
 export type GPSMode = 'off' | 'live' | 'simulated';
@@ -75,7 +91,15 @@ function loadPlayerName(): string {
 const SESSION_PLAYER_ID = `ebg-${Math.random().toString(36).slice(2, 10)}`;
 const INITIAL_EDGE = findStartEdge();
 const INITIAL_MISSIONS = loadMissionProgress();
+const INITIAL_HYDROLOGY = evaluateParkHydrology(FALLBACK_TELEMETRY, 'live');
 let calloutSeq = 1;
+
+function hydrologyRoutingOptions(hydrology: ParkHydrologyState) {
+  return {
+    blockedEdgeIds: new Set(hydrology.closedEdgeIds),
+    cautionEdgeIds: new Set(hydrology.cautionEdgeIds),
+  };
+}
 
 interface GardenStore {
   mode: ExperienceMode;
@@ -87,7 +111,20 @@ interface GardenStore {
   quality: QualityTier;
   timeOfDay: TimeOfDay;
   weather: WeatherMode;
+  weatherScenario: WeatherScenario;
+  liveTelemetry: LiveEntebbeTelemetry;
+  hydrology: ParkHydrologyState;
+  isWeatherBriefingOpen: boolean;
   satelliteEnabled: boolean;
+  tourControlMode: TourControlMode;
+  isSeated: boolean;
+  seatedBenchId: string | null;
+  nearbyInteractable: (WorldInteractable & { distance: number }) | null;
+  activeInteraction: WorldInteractable | null;
+  visitedInteractables: string[];
+  currentSurface: SurfaceType;
+  waterWarning: string | null;
+  communityPins: CommunityFieldPin[];
   gpsMode: GPSMode;
   gpsStatus: GPSStatus;
   gpsLat: number | null;
@@ -181,6 +218,17 @@ interface GardenStore {
   setQuality: (q: QualityTier) => void;
   setTimeOfDay: (tod: TimeOfDay) => void;
   toggleWeather: () => void;
+  setLiveTelemetry: (telemetry: LiveEntebbeTelemetry) => void;
+  setWeatherScenario: (scenario: WeatherScenario) => void;
+  setWeatherBriefingOpen: (open: boolean) => void;
+  setTourControlMode: (mode: TourControlMode) => void;
+  setSeated: (benchId: string | null) => void;
+  setNearbyInteractable: (item: (WorldInteractable & { distance: number }) | null) => void;
+  setActiveInteraction: (item: WorldInteractable | null) => void;
+  triggerNearbyInteraction: () => void;
+  setSurfaceTelemetry: (surface: SurfaceType, warning: string | null) => void;
+  addCommunityPin: (pin: CommunityFieldPin) => void;
+  mergeCommunityPins: (pins: CommunityFieldPin[]) => void;
   toggleSatellite: () => void;
   setGpsMode: (mode: GPSMode) => void;
   updateGpsState: (partial: {
@@ -255,9 +303,22 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   customGlbUrl: null,
   customGlbName: null,
   quality: 'high',
-  timeOfDay: 'noon',
-  weather: 'clear',
+  timeOfDay: 'live_entebbe',
+  weather: INITIAL_HYDROLOGY.isRaining ? 'rain' : 'clear',
+  weatherScenario: 'live',
+  liveTelemetry: FALLBACK_TELEMETRY,
+  hydrology: INITIAL_HYDROLOGY,
+  isWeatherBriefingOpen: false,
   satelliteEnabled: true,
+  tourControlMode: 'auto_trail',
+  isSeated: false,
+  seatedBenchId: null,
+  nearbyInteractable: null,
+  activeInteraction: null,
+  visitedInteractables: [],
+  currentSurface: 'murram',
+  waterWarning: null,
+  communityPins: [],
   gpsMode: 'off',
   gpsStatus: 'idle',
   gpsLat: null,
@@ -340,6 +401,10 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   setMode: (mode) =>
     set((s) => ({
       mode,
+      tourControlMode: mode === 'runner' ? 'auto_trail' : s.tourControlMode,
+      isSeated: mode === 'runner' ? false : s.isSeated,
+      seatedBenchId: mode === 'runner' ? null : s.seatedBenchId,
+      activeInteraction: mode === 'runner' ? null : s.activeInteraction,
       gpsMode: mode === 'runner' ? 'off' : s.gpsMode,
       isPaused: false,
       lane: 0,
@@ -380,7 +445,164 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     }),
   setQuality: (quality) => set({ quality }),
   setTimeOfDay: (timeOfDay) => set({ timeOfDay }),
-  toggleWeather: () => set((s) => ({ weather: s.weather === 'clear' ? 'rain' : 'clear' })),
+  toggleWeather: () =>
+    set((s) => {
+      const nextScenario: WeatherScenario = s.weather === 'clear' ? 'heavy_rain' : 'clear_dry';
+      const hydrology = evaluateParkHydrology(s.liveTelemetry, nextScenario);
+      const routingOpts = hydrologyRoutingOptions(hydrology);
+      let plannedRoute = s.plannedRoute;
+      if (s.routeGoalNodeId) {
+        const edge = trailGraph.edgesById.get(s.currentEdgeId);
+        const currentNodeId = edge ? (s.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
+        plannedRoute =
+          s.gpsMode === 'live'
+            ? (planGPSRoute(s.currentEdgeId, s.progress, s.routeGoalNodeId, trailGraph, routingOpts)?.plannedRoute ?? s.plannedRoute)
+            : trailGraph.findShortestPath(currentNodeId, s.routeGoalNodeId, routingOpts);
+      }
+      return {
+        weather: hydrology.isRaining ? 'rain' : 'clear',
+        weatherScenario: nextScenario,
+        hydrology,
+        plannedRoute,
+      };
+    }),
+  setLiveTelemetry: (liveTelemetry) =>
+    set((s) => {
+      const hydrology = evaluateParkHydrology(liveTelemetry, s.weatherScenario);
+      const routingOpts = hydrologyRoutingOptions(hydrology);
+      let plannedRoute = s.plannedRoute;
+      if (s.routeGoalNodeId) {
+        const edge = trailGraph.edgesById.get(s.currentEdgeId);
+        const currentNodeId = edge ? (s.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
+        plannedRoute =
+          s.gpsMode === 'live'
+            ? (planGPSRoute(s.currentEdgeId, s.progress, s.routeGoalNodeId, trailGraph, routingOpts)?.plannedRoute ?? s.plannedRoute)
+            : trailGraph.findShortestPath(currentNodeId, s.routeGoalNodeId, routingOpts);
+      }
+      return {
+        liveTelemetry,
+        hydrology,
+        weather: hydrology.isRaining ? 'rain' : 'clear',
+        plannedRoute,
+      };
+    }),
+  setWeatherScenario: (weatherScenario) =>
+    set((s) => {
+      const hydrology = evaluateParkHydrology(s.liveTelemetry, weatherScenario);
+      const routingOpts = hydrologyRoutingOptions(hydrology);
+      let plannedRoute = s.plannedRoute;
+      if (s.routeGoalNodeId) {
+        const edge = trailGraph.edgesById.get(s.currentEdgeId);
+        const currentNodeId = edge ? (s.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
+        plannedRoute =
+          s.gpsMode === 'live'
+            ? (planGPSRoute(s.currentEdgeId, s.progress, s.routeGoalNodeId, trailGraph, routingOpts)?.plannedRoute ?? s.plannedRoute)
+            : trailGraph.findShortestPath(currentNodeId, s.routeGoalNodeId, routingOpts);
+      }
+      return {
+        weatherScenario,
+        hydrology,
+        weather: hydrology.isRaining ? 'rain' : 'clear',
+        plannedRoute,
+      };
+    }),
+  setWeatherBriefingOpen: (isWeatherBriefingOpen) =>
+    set({ isWeatherBriefingOpen, isZonePanelOpen: false, isSocialOpen: false }),
+  setTourControlMode: (tourControlMode) =>
+    set((s) => {
+      if (tourControlMode === 'auto_trail' && s.tourControlMode === 'free_roam') {
+        const nearest = trailGraph.findNearestNode(s.worldX, s.worldZ);
+        const refs = nearest ? trailGraph.adjacency.get(nearest.id) ?? [] : [];
+        const dryRef =
+          refs.find((r) => !s.hydrology.closedEdgeIds.includes(r.edge.id)) ?? refs[0];
+        if (dryRef) {
+          return {
+            tourControlMode,
+            isSeated: false,
+            seatedBenchId: null,
+            currentEdgeId: dryRef.edge.id,
+            forward: dryRef.forward,
+            progress: dryRef.forward ? 0.05 : 0.95,
+            currentZoneId: dryRef.edge.zone,
+            isPaused: false,
+          };
+        }
+      }
+      return {
+        tourControlMode,
+        isSeated: tourControlMode === 'auto_trail' ? false : s.isSeated,
+        seatedBenchId: tourControlMode === 'auto_trail' ? null : s.seatedBenchId,
+      };
+    }),
+  setSeated: (benchId) =>
+    set((s) => ({
+      isSeated: Boolean(benchId),
+      seatedBenchId: benchId,
+      tourControlMode: benchId ? 'free_roam' : s.tourControlMode,
+    })),
+  setNearbyInteractable: (nearbyInteractable) =>
+    set((s) => {
+      if (
+        s.nearbyInteractable?.id === nearbyInteractable?.id &&
+        Math.round(s.nearbyInteractable?.distance ?? -1) ===
+          Math.round(nearbyInteractable?.distance ?? -1)
+      ) {
+        return s;
+      }
+      return { nearbyInteractable };
+    }),
+  setActiveInteraction: (activeInteraction) =>
+    set((s) => ({
+      activeInteraction,
+      visitedInteractables:
+        activeInteraction && !s.visitedInteractables.includes(activeInteraction.id)
+          ? [...s.visitedInteractables, activeInteraction.id]
+          : s.visitedInteractables,
+    })),
+  triggerNearbyInteraction: () => {
+    const s = get();
+    if (s.isSeated) {
+      set({ isSeated: false, seatedBenchId: null });
+      return;
+    }
+    const item = s.nearbyInteractable;
+    if (!item) return;
+    if (item.kind === 'bench') {
+      set({
+        isSeated: true,
+        seatedBenchId: item.id,
+        tourControlMode: 'free_roam',
+        activeInteraction: null,
+        visitedInteractables: s.visitedInteractables.includes(item.id)
+          ? s.visitedInteractables
+          : [...s.visitedInteractables, item.id],
+      });
+      return;
+    }
+    set({
+      activeInteraction: item,
+      visitedInteractables: s.visitedInteractables.includes(item.id)
+        ? s.visitedInteractables
+        : [...s.visitedInteractables, item.id],
+    });
+  },
+  setSurfaceTelemetry: (currentSurface, waterWarning) =>
+    set((s) => {
+      if (s.currentSurface === currentSurface && s.waterWarning === waterWarning) return s;
+      return { currentSurface, waterWarning };
+    }),
+  addCommunityPin: (pin) =>
+    set((s) => {
+      const merged = pruneAndMergePins(s.communityPins, [pin]);
+      saveCachedCommunityPins(merged);
+      return { communityPins: merged };
+    }),
+  mergeCommunityPins: (pins) =>
+    set((s) => {
+      const merged = pruneAndMergePins(s.communityPins, pins);
+      saveCachedCommunityPins(merged);
+      return { communityPins: merged };
+    }),
   toggleSatellite: () => set((s) => ({ satelliteEnabled: !s.satelliteEnabled })),
   setGpsMode: (gpsMode) =>
     set((s) => ({
@@ -452,9 +674,10 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       }
     }
 
-    const route = trailGraph.findShortestPath(currentNodeId, goalNode.id);
+    const routingOpts = hydrologyRoutingOptions(state.hydrology);
+    const route = trailGraph.findShortestPath(currentNodeId, goalNode.id, routingOpts);
     const gpsRoute = state.gpsMode === 'live'
-      ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id) : null;
+      ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id, trailGraph, routingOpts) : null;
     set({
       targetZoneId: zoneId,
       targetPoiId: null,
@@ -465,6 +688,9 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       routeLabel: `Route to ${label}`,
       isPaused: state.gpsMode === 'live',
       mode: 'tour',
+      tourControlMode: 'auto_trail',
+      isSeated: false,
+      seatedBenchId: null,
       tourSpeed: Math.max(state.tourSpeed, 5.5),
     });
   },
@@ -499,9 +725,10 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
 
     const edge = trailGraph.edgesById.get(state.currentEdgeId);
     const currentNodeId = edge ? (state.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
-    const route = trailGraph.findShortestPath(currentNodeId, goalNode.id);
+    const routingOpts = hydrologyRoutingOptions(state.hydrology);
+    const route = trailGraph.findShortestPath(currentNodeId, goalNode.id, routingOpts);
     const gpsRoute = state.gpsMode === 'live'
-      ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id) : null;
+      ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id, trailGraph, routingOpts) : null;
     set({
       targetPoiId: poiId,
       targetZoneId: goalNode.zone,
@@ -513,6 +740,9 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       selectedPoiId: poiId,
       isPaused: state.gpsMode === 'live',
       mode: 'tour',
+      tourControlMode: 'auto_trail',
+      isSeated: false,
+      seatedBenchId: null,
       tourSpeed: Math.max(state.tourSpeed, 5.5),
     });
   },
@@ -538,10 +768,11 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     if (!goalNode) return;
     const edge = trailGraph.edgesById.get(state.currentEdgeId);
     const currentNodeId = edge ? (state.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
-    const route = trailGraph.findShortestPath(currentNodeId, goalNode.id);
+    const routingOpts = hydrologyRoutingOptions(state.hydrology);
+    const route = trailGraph.findShortestPath(currentNodeId, goalNode.id, routingOpts);
     const gpsRoute =
       state.gpsMode === 'live'
-        ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id)
+        ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id, trailGraph, routingOpts)
         : null;
     set({
       targetZoneId: goalNode.zone,
@@ -550,9 +781,12 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       forward: gpsRoute?.forward ?? state.forward,
       routeGoalNodeId: goalNode.id,
       gpsArrived: false,
-      routeLabel: `Meet ${label}`,
+      routeLabel: label.startsWith('Route') ? label : `Meet ${label}`,
       isPaused: state.gpsMode === 'live',
       mode: 'tour',
+      tourControlMode: 'auto_trail',
+      isSeated: false,
+      seatedBenchId: null,
       tourSpeed: Math.max(state.tourSpeed, 5.5),
     });
   },

@@ -6,6 +6,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import {
   distanceToLakeVictoria,
   gardensGIS,
+  gardenZones,
+  poiWorldPositions,
   trailGraph,
 } from '@/lib/gis/data';
 import { sampleElevation } from '@/lib/gis/projection';
@@ -20,19 +22,44 @@ import {
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
 import {
+  freeRoamInput,
   liveTraversalSnapshot,
   RUNNER_PHYSICS,
 } from '@/lib/runner/inputPhysics';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
 import { computeRangerExpression } from '@/lib/character/rangerExpressions';
+import { classifySurfaceAtPoint } from '@/lib/weather/hydrology';
+import {
+  findNearestInteractable,
+  STATIC_WORLD_INTERACTABLES,
+} from '@/lib/world/interactables';
 import { RangerAvatarMesh } from './RangerAvatarMesh';
 import {
   BUNDLED_RANGER_GLB_PATH,
   checkBundledRangerGLB,
   GLBRangerModel,
 } from './GLBRangerModel';
-import { poiWorldPositions } from '@/lib/gis/data';
+
+function wrapAngleRad(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function findNearestZoneId(x: number, z: number) {
+  let best = gardenZones[0].id;
+  let bestD = Infinity;
+  for (const zone of gardenZones) {
+    const d = Math.hypot(x - zone.center[0], z - zone.center[1]);
+    if (d < bestD) {
+      bestD = d;
+      best = zone.id;
+    }
+  }
+  return best;
+}
 
 interface ExplorerCharacterProps {
   collectedSeedIds: React.MutableRefObject<Set<string>>;
@@ -92,6 +119,11 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const hudSyncTimerRef = useRef(0);
   const lookYawOffsetRef = useRef(0);
   const lookPitchOffsetRef = useRef(0);
+  const camDistanceOffsetRef = useRef(0);
+  const cornerLookLeadRef = useRef(0);
+  const smoothPanTargetRef = useRef(0);
+  const freePosRef = useRef({ x: -220, z: -25, initialized: false });
+  const waterWarningTimerRef = useRef(0);
   const isDraggingLookRef = useRef(false);
   const freeLookHoldRef = useRef(0);
   const graceTimerRef = useRef(0);
@@ -104,10 +136,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     speed: 0,
     isJumping: false,
     isSliding: false,
+    isSeated: false,
+    isWading: false,
     lateralVelocity: 0,
   });
 
-  // Mouse / touch free-look drag in Tour mode
+  // Mouse / touch 360° orbit drag & scroll zoom in Tour mode
   useEffect(() => {
     const dom = gl.domElement;
     let lastX = 0;
@@ -125,28 +159,35 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
-      freeLookHoldRef.current = 3.0; // Hold manual look angle for 3s after drag so user can inspect canopy/lake
-      lookYawOffsetRef.current = Math.max(
-        -1.65,
-        Math.min(1.65, lookYawOffsetRef.current - dx * 0.0042)
-      );
+      freeLookHoldRef.current = 3.5;
+      // Unclamped 360-degree GTA corner/orbit pan!
+      lookYawOffsetRef.current = wrapAngleRad(lookYawOffsetRef.current - dx * 0.0046);
       lookPitchOffsetRef.current = Math.max(
-        -0.48,
-        Math.min(0.6, lookPitchOffsetRef.current - dy * 0.0032)
+        -0.42,
+        Math.min(0.62, lookPitchOffsetRef.current - dy * 0.0032)
       );
     };
     const onUp = () => {
       if (isDraggingLookRef.current) {
         isDraggingLookRef.current = false;
-        freeLookHoldRef.current = 3.0;
+        freeLookHoldRef.current = 3.5;
       }
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (useGardenStore.getState().mode !== 'tour') return;
+      camDistanceOffsetRef.current = Math.max(
+        -2.2,
+        Math.min(3.8, camDistanceOffsetRef.current + e.deltaY * 0.0024)
+      );
     };
 
     dom.addEventListener('pointerdown', onDown);
+    dom.addEventListener('wheel', onWheel, { passive: true });
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => {
       dom.removeEventListener('pointerdown', onDown);
+      dom.removeEventListener('wheel', onWheel);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
@@ -181,17 +222,31 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       state.tickPowerUps(delta);
     }
 
-    // Respect 3-second free-look hold after dragging before smoothly re-centering camera
+    // Consume smooth 45-degree corner pan sweeps from Q/E keys or HUD buttons
+    if (Math.abs(freeRoamInput.pendingPanRad) > 1e-4) {
+      smoothPanTargetRef.current += freeRoamInput.pendingPanRad;
+      freeRoamInput.pendingPanRad = 0;
+      freeLookHoldRef.current = 4.5;
+    }
+    if (Math.abs(smoothPanTargetRef.current) > 1e-4) {
+      const panStep = smoothPanTargetRef.current * expDampFactor(10.5, delta);
+      lookYawOffsetRef.current = wrapAngleRad(lookYawOffsetRef.current + panStep);
+      smoothPanTargetRef.current -= panStep;
+    }
+
+    const isFreeRoam = state.mode === 'tour' && !isLiveGPS && state.tourControlMode === 'free_roam';
+
+    // Respect free-look hold in Auto-Tour; keep user-chosen 360° orbit angle steady in Free-Roam!
     if (state.mode === 'runner') {
       freeLookHoldRef.current = 0;
       const recenter = expDampFactor(4.5, delta);
       lookYawOffsetRef.current *= 1 - recenter;
       lookPitchOffsetRef.current *= 1 - recenter;
-    } else if (!isDraggingLookRef.current) {
+    } else if (!isDraggingLookRef.current && !isFreeRoam) {
       if (freeLookHoldRef.current > 0) {
         freeLookHoldRef.current = Math.max(0, freeLookHoldRef.current - delta);
-      } else if (state.tourSpeed > 0.5) {
-        const recenter = expDampFactor(1.6, delta);
+      } else if (state.tourSpeed > 0.5 && Math.abs(smoothPanTargetRef.current) < 0.01) {
+        const recenter = expDampFactor(1.4, delta);
         lookYawOffsetRef.current *= 1 - recenter;
         lookPitchOffsetRef.current *= 1 - recenter;
       }
@@ -247,125 +302,262 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       (targetLane - lanePosRef.current) * expDampFactor(RUNNER_PHYSICS.LANE_DAMP_LAMBDA, delta);
     const lateralVelocity = delta > 1e-5 ? (lanePosRef.current - prevLanePos) / delta : 0;
 
-    // Compute active speed (keep un-surged baseRunnerSpeed clean so Liana Surge never corrupts store speed)
+    // Compute active speed & world position (GTA Free-Roam on grass/trails OR Auto-Trail / Runner)
     let speed = 0;
     let baseRunnerSpeed = state.runnerSpeed;
-    if (!state.isPaused && !isLiveGPS) {
-      if (state.mode === 'runner') {
-        baseRunnerSpeed =
-          state.runnerState === 'playing'
-            ? Math.min(
-                RUNNER_PHYSICS.MAX_SPEED,
-                state.runnerSpeed + delta * RUNNER_PHYSICS.ACCEL_PER_SEC
-              )
-            : 0;
-        speed = state.surgeRemaining > 0 ? baseRunnerSpeed * 1.34 : baseRunnerSpeed;
-      } else {
-        speed = state.tourSpeed;
-      }
-    }
-
-    // Sync local 60fps progress ref when external teleport / route jump / startRunner mutates store
-    if (
-      isLiveGPS ||
-      state.currentEdgeId !== localEdgeIdRef.current ||
-      state.forward !== localForwardRef.current ||
-      Math.abs(state.progress - lastStoreProgressRef.current) > 0.001
-    ) {
-      localEdgeIdRef.current = state.currentEdgeId;
-      localForwardRef.current = state.forward;
-      localProgressRef.current = state.progress;
-      lastStoreProgressRef.current = state.progress;
-    }
-
-    // Advance along directed edge (directedProgress goes 0 -> 1)
-    let dirProgress = state.forward ? localProgressRef.current : 1 - localProgressRef.current;
-    const stepMeters = speed * delta;
-    dirProgress += stepMeters / edgeLength;
-
     let activeEdge = edge;
     let activeForward = state.forward;
     let activePts = pts;
+    let storedProgress = state.progress;
+    let dirProgress = state.forward ? localProgressRef.current : 1 - localProgressRef.current;
+    let stepMeters = 0;
+    let wx = state.worldX;
+    let wz = state.worldZ;
+    let targetHeading = smoothHeadingRef.current;
+    let activeZoneId = state.currentZoneId;
+    let isWading = false;
+    let benchSeatLift = 0;
+    let sample = samplePolylineAtProgress(activePts, Math.max(0, Math.min(1, dirProgress)));
 
-    // Handle node arrival / intersection branching
-    if (dirProgress >= 1 && !isLiveGPS) {
-      const overshootMeters = (dirProgress - 1) * edgeLength;
-      const arrivalNodeId = activeForward ? activeEdge.to : activeEdge.from;
-      const arrivalSample = samplePolylineAtProgress(activePts, 1);
-      const turns = trailGraph.getTurnOptions(
-        arrivalNodeId,
-        activeEdge.id,
-        arrivalSample.heading
-      );
-
-      let chosen: { edgeId: string; forward: boolean } | null = null;
-      let nextPlannedRoute = state.plannedRoute;
-
-      // 1. Follow A* planned route if active
-      if (state.plannedRoute.length > 0) {
-        const nextStep = state.plannedRoute[0];
-        if (nextStep.fromNodeId === arrivalNodeId) {
-          chosen = { edgeId: nextStep.edge.id, forward: nextStep.forward };
-          nextPlannedRoute = state.plannedRoute.slice(1);
-        }
-      }
-
-      // 2. Follow user's queued turn (left/straight/right) if available
-      if (!chosen && state.queuedTurn && turns.length > 0) {
-        const match = turns.find((t) => t.slot === state.queuedTurn);
-        if (match) {
-          chosen = { edgeId: match.edgeId, forward: match.forward };
-        }
-      }
-
-      // 3. Otherwise choose straightest non-uturn branch (or uturn at dead-end)
-      if (!chosen && turns.length > 0) {
-        const nonUturn = turns.filter((t) => t.slot !== 'uturn');
-        if (nonUturn.length > 0) {
-          nonUturn.sort(
-            (a, b) => Math.abs(a.relativeAngleDeg) - Math.abs(b.relativeAngleDeg)
-          );
-          chosen = { edgeId: nonUturn[0].edgeId, forward: nonUturn[0].forward };
-        } else {
-          chosen = { edgeId: turns[0].edgeId, forward: turns[0].forward };
-        }
-      }
-
-      if (chosen) {
-        const nextEdge = trailGraph.edgesById.get(chosen.edgeId) ?? activeEdge;
-        activeEdge = nextEdge;
-        activeForward = chosen.forward;
-        activePts = trailGraph.getDirectedPoints(activeEdge.id, activeForward);
-        dirProgress = Math.min(0.9, overshootMeters / Math.max(4, activeEdge.length));
-        if (state.queuedTurn || state.mode === 'runner') {
-          soundscape.playTurn();
-        }
-        useGardenStore.setState({
-          currentEdgeId: activeEdge.id,
-          forward: activeForward,
-          progress: activeForward ? dirProgress : 1 - dirProgress,
-          currentZoneId: activeEdge.zone,
-          queuedTurn: null,
-          plannedRoute: nextPlannedRoute,
-          routeLabel:
-            state.plannedRoute.length > 0 && nextPlannedRoute.length === 0
-              ? null
-              : state.routeLabel,
-        });
-      } else {
-        dirProgress = 1;
-      }
+    if (waterWarningTimerRef.current > 0) {
+      waterWarningTimerRef.current = Math.max(0, waterWarningTimerRef.current - delta);
     }
 
-    const storedProgress = activeForward ? dirProgress : 1 - dirProgress;
-    localEdgeIdRef.current = activeEdge.id;
-    localForwardRef.current = activeForward;
-    localProgressRef.current = storedProgress;
-    const sample = samplePolylineAtProgress(activePts, dirProgress);
-    const [wx, wz] = isLiveGPS
-      ? [state.worldX, state.worldZ]
-      : getLaneWorldXZ(sample, lanePosRef.current);
-    const groundY = sampleElevation(wx, wz, gardensGIS.elevationGrid) + 0.12;
+    if (isFreeRoam) {
+      if (!freePosRef.current.initialized) {
+        freePosRef.current.x = state.worldX;
+        freePosRef.current.z = state.worldZ;
+        freePosRef.current.initialized = true;
+      }
+
+      if (state.isSeated && state.seatedBenchId) {
+        const bench = STATIC_WORLD_INTERACTABLES.find((i) => i.id === state.seatedBenchId);
+        if (bench) {
+          const sitDamp = expDampFactor(9, delta);
+          freePosRef.current.x += (bench.x - freePosRef.current.x) * sitDamp;
+          freePosRef.current.z += (bench.z - freePosRef.current.z) * sitDamp;
+          targetHeading = bench.seatHeading ?? smoothHeadingRef.current;
+          benchSeatLift = 0.08;
+        }
+        speed = 0;
+      } else {
+        const inFwd = Math.max(-1, Math.min(1, freeRoamInput.keyForward + freeRoamInput.joyForward));
+        const inRight = Math.max(-1, Math.min(1, freeRoamInput.keyRight + freeRoamInput.joyRight));
+        const inputMag = Math.min(1, Math.hypot(inFwd, inRight));
+
+        if (inputMag > 0.04) {
+          const moveCamYaw = camYawRef.current + lookYawOffsetRef.current;
+          const cfx = Math.sin(moveCamYaw);
+          const cfz = Math.cos(moveCamYaw);
+          // Right-hand cross product: forward (cfx, 0, cfz) × up (0, 1, 0) = (-cfz, 0, cfx)
+          const crx = -cfz;
+          const crz = cfx;
+          const dirX = cfx * inFwd + crx * inRight;
+          const dirZ = cfz * inFwd + crz * inRight;
+          const dirNorm = Math.hypot(dirX, dirZ) || 1;
+          const ux = dirX / dirNorm;
+          const uz = dirZ / dirNorm;
+
+          const baseWalkSpeed = freeRoamInput.sprint ? 7.8 : 4.9;
+          const curSurface = classifySurfaceAtPoint(
+            freePosRef.current.x,
+            freePosRef.current.z,
+            state.hydrology
+          );
+          const moveSpeed = baseWalkSpeed * inputMag * curSurface.speedMultiplier;
+          isWading = curSurface.surface === 'shallow_water';
+
+          const candX = Math.max(-248, Math.min(286, freePosRef.current.x + ux * moveSpeed * delta));
+          const candZ = Math.max(-166, Math.min(204, freePosRef.current.z + uz * moveSpeed * delta));
+          const candSurface = classifySurfaceAtPoint(candX, candZ, state.hydrology);
+
+          if (!candSurface.blocked) {
+            freePosRef.current.x = candX;
+            freePosRef.current.z = candZ;
+            speed = moveSpeed;
+          } else {
+            // Smoothly slide along shoreline edge instead of hard-stopping
+            const slideX = classifySurfaceAtPoint(candX, freePosRef.current.z, state.hydrology);
+            const slideZ = classifySurfaceAtPoint(freePosRef.current.x, candZ, state.hydrology);
+            if (!slideX.blocked) {
+              freePosRef.current.x = candX;
+              speed = moveSpeed * 0.65;
+            } else if (!slideZ.blocked) {
+              freePosRef.current.z = candZ;
+              speed = moveSpeed * 0.65;
+            } else {
+              speed = 0;
+            }
+            waterWarningTimerRef.current = 2.4;
+          }
+          targetHeading = Math.atan2(ux, uz);
+        } else {
+          const curSurface = classifySurfaceAtPoint(
+            freePosRef.current.x,
+            freePosRef.current.z,
+            state.hydrology
+          );
+          isWading = curSurface.surface === 'shallow_water';
+          speed = 0;
+        }
+      }
+
+      wx = freePosRef.current.x;
+      wz = freePosRef.current.z;
+      activeZoneId = findNearestZoneId(wx, wz);
+      cornerLookLeadRef.current *= 1 - expDampFactor(6, delta);
+    } else {
+      freePosRef.current.initialized = false;
+
+      if (!state.isPaused && !isLiveGPS) {
+        if (state.mode === 'runner') {
+          baseRunnerSpeed =
+            state.runnerState === 'playing'
+              ? Math.min(
+                  RUNNER_PHYSICS.MAX_SPEED,
+                  state.runnerSpeed + delta * RUNNER_PHYSICS.ACCEL_PER_SEC
+                )
+              : 0;
+          speed = state.surgeRemaining > 0 ? baseRunnerSpeed * 1.34 : baseRunnerSpeed;
+        } else {
+          const edgeHydro = state.hydrology.edgeStatus[edge.id];
+          const wetFactor =
+            edgeHydro === 'unnavigable'
+              ? 0.58
+              : edgeHydro === 'slippery_caution'
+                ? 0.84
+                : 1.0;
+          isWading = edgeHydro === 'unnavigable';
+          speed = state.tourSpeed * wetFactor;
+        }
+      }
+
+      // Sync local 60fps progress ref when external teleport / route jump / startRunner mutates store
+      if (
+        isLiveGPS ||
+        state.currentEdgeId !== localEdgeIdRef.current ||
+        state.forward !== localForwardRef.current ||
+        Math.abs(state.progress - lastStoreProgressRef.current) > 0.001
+      ) {
+        localEdgeIdRef.current = state.currentEdgeId;
+        localForwardRef.current = state.forward;
+        localProgressRef.current = state.progress;
+        lastStoreProgressRef.current = state.progress;
+      }
+
+      // Advance along directed edge (directedProgress goes 0 -> 1)
+      dirProgress = state.forward ? localProgressRef.current : 1 - localProgressRef.current;
+      stepMeters = speed * delta;
+      dirProgress += stepMeters / edgeLength;
+
+      // Handle node arrival / intersection branching
+      if (dirProgress >= 1 && !isLiveGPS) {
+        const overshootMeters = (dirProgress - 1) * edgeLength;
+        const arrivalNodeId = activeForward ? activeEdge.to : activeEdge.from;
+        const arrivalSample = samplePolylineAtProgress(activePts, 1);
+        const turns = trailGraph.getTurnOptions(
+          arrivalNodeId,
+          activeEdge.id,
+          arrivalSample.heading
+        );
+
+        let chosen: { edgeId: string; forward: boolean } | null = null;
+        let nextPlannedRoute = state.plannedRoute;
+
+        // 1. Follow A* planned route if active
+        if (state.plannedRoute.length > 0) {
+          const nextStep = state.plannedRoute[0];
+          if (nextStep.fromNodeId === arrivalNodeId) {
+            chosen = { edgeId: nextStep.edge.id, forward: nextStep.forward };
+            nextPlannedRoute = state.plannedRoute.slice(1);
+          }
+        }
+
+        // 2. Follow user's queued turn (left/straight/right) if available
+        if (!chosen && state.queuedTurn && turns.length > 0) {
+          const match = turns.find((t) => t.slot === state.queuedTurn);
+          if (match) {
+            chosen = { edgeId: match.edgeId, forward: match.forward };
+          }
+        }
+
+        // 3. Choose straightest non-uturn DRY branch in Tour mode (avoid barricaded flooded paths!)
+        if (!chosen && turns.length > 0) {
+          const nonUturn = turns.filter((t) => t.slot !== 'uturn');
+          const closedSet = new Set(state.hydrology.closedEdgeIds);
+          const dryNonUturn =
+            state.mode === 'tour'
+              ? nonUturn.filter((t) => !closedSet.has(t.edgeId))
+              : nonUturn;
+          const pool = dryNonUturn.length > 0 ? dryNonUturn : nonUturn;
+          if (pool.length > 0) {
+            pool.sort(
+              (a, b) => Math.abs(a.relativeAngleDeg) - Math.abs(b.relativeAngleDeg)
+            );
+            chosen = { edgeId: pool[0].edgeId, forward: pool[0].forward };
+          } else {
+            chosen = { edgeId: turns[0].edgeId, forward: turns[0].forward };
+          }
+        }
+
+        if (chosen) {
+          const nextEdge = trailGraph.edgesById.get(chosen.edgeId) ?? activeEdge;
+          activeEdge = nextEdge;
+          activeForward = chosen.forward;
+          activePts = trailGraph.getDirectedPoints(activeEdge.id, activeForward);
+          dirProgress = Math.min(0.9, overshootMeters / Math.max(4, activeEdge.length));
+          if (state.queuedTurn || state.mode === 'runner') {
+            soundscape.playTurn();
+          }
+          useGardenStore.setState({
+            currentEdgeId: activeEdge.id,
+            forward: activeForward,
+            progress: activeForward ? dirProgress : 1 - dirProgress,
+            currentZoneId: activeEdge.zone,
+            queuedTurn: null,
+            plannedRoute: nextPlannedRoute,
+            routeLabel:
+              state.plannedRoute.length > 0 && nextPlannedRoute.length === 0
+                ? null
+                : state.routeLabel,
+          });
+        } else {
+          dirProgress = 1;
+        }
+      }
+
+      storedProgress = activeForward ? dirProgress : 1 - dirProgress;
+      localEdgeIdRef.current = activeEdge.id;
+      localForwardRef.current = activeForward;
+      localProgressRef.current = storedProgress;
+      sample = samplePolylineAtProgress(activePts, dirProgress);
+      [wx, wz] = isLiveGPS
+        ? [state.worldX, state.worldZ]
+        : getLaneWorldXZ(sample, lanePosRef.current);
+      targetHeading = isLiveGPS ? state.heading : sample.heading;
+      activeZoneId = activeEdge.zone;
+
+      // Automatic smooth corner-anticipation camera pan (±18°) by sampling 10m ahead around bends
+      const lookAheadProg = Math.min(1, dirProgress + Math.min(0.32, 10 / Math.max(4, activeEdge.length)));
+      const aheadSample = samplePolylineAtProgress(activePts, lookAheadProg);
+      let cornerLeadTarget = Math.max(
+        -0.31,
+        Math.min(0.31, wrapAngleRad(aheadSample.heading - sample.heading) * 0.65)
+      );
+      if (state.plannedRoute.length > 0 && dirProgress > 0.72) {
+        const nextLeg = state.plannedRoute[0];
+        const nextPts = trailGraph.getDirectedPoints(nextLeg.edge.id, nextLeg.forward);
+        const nextStart = samplePolylineAtProgress(nextPts, 0.05);
+        cornerLeadTarget = Math.max(
+          -0.32,
+          Math.min(0.32, wrapAngleRad(nextStart.heading - sample.heading) * 0.55)
+        );
+      }
+      cornerLookLeadRef.current +=
+        (cornerLeadTarget - cornerLookLeadRef.current) * expDampFactor(4.5, delta);
+    }
+
+    const groundY = sampleElevation(wx, wz, gardensGIS.elevationGrid) + 0.12 + benchSeatLift;
     const surgeLift = state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
     const wy = groundY + jumpHeightRef.current + surgeLift;
 
@@ -373,19 +565,19 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const activeEdgeLen = Math.max(4, activeEdge.length);
     const liveArrivalId = activeForward ? activeEdge.to : activeEdge.from;
     const liveNeighbors = trailGraph.adjacency.get(liveArrivalId) ?? [];
-    liveTraversalSnapshot.remainingMeters = Math.max(0, (1 - dirProgress) * activeEdgeLen);
-    liveTraversalSnapshot.hasMultiFork = liveNeighbors.length >= 3 && state.plannedRoute.length === 0;
+    liveTraversalSnapshot.remainingMeters = isFreeRoam
+      ? 999
+      : Math.max(0, (1 - dirProgress) * activeEdgeLen);
+    liveTraversalSnapshot.hasMultiFork =
+      !isFreeRoam && liveNeighbors.length >= 3 && state.plannedRoute.length === 0;
     liveTraversalSnapshot.worldX = wx;
     liveTraversalSnapshot.worldY = groundY;
     liveTraversalSnapshot.worldZ = wz;
     liveTraversalSnapshot.heading = smoothHeadingRef.current;
 
     // Frame-rate independent smooth heading wrap
-    const targetHeading = isLiveGPS ? state.heading : sample.heading;
-    let dh = targetHeading - smoothHeadingRef.current;
-    while (dh > Math.PI) dh -= Math.PI * 2;
-    while (dh < -Math.PI) dh += Math.PI * 2;
-    smoothHeadingRef.current += dh * expDampFactor(state.mode === 'runner' ? 14 : 8.5, delta);
+    const dh = wrapAngleRad(targetHeading - smoothHeadingRef.current);
+    smoothHeadingRef.current += dh * expDampFactor(state.mode === 'runner' ? 14 : 10.5, delta);
 
     // Animate 3rd-person / Selfie Explorer Rig
     if (characterRef.current) {
@@ -407,6 +599,8 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       glbLocomotionRef.current.speed = speed;
       glbLocomotionRef.current.isJumping = jumpHeightRef.current > 0.08;
       glbLocomotionRef.current.isSliding = isSliding;
+      glbLocomotionRef.current.isSeated = state.isSeated;
+      glbLocomotionRef.current.isWading = isWading;
       glbLocomotionRef.current.lateralVelocity = lateralVelocity;
 
       if (torsoRef.current) {
@@ -586,17 +780,18 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       }
     }
 
-    // Polar-Orbit Temple Run Chase Camera:
-    // Orbits at exact locked distance behind the runner so 90° turns never cut corners or zoom weirdly,
-    // and keeps the horizon steady during jumps instead of tilting downward at the ground!
-    let dCamYaw = targetHeading - camYawRef.current;
-    while (dCamYaw > Math.PI) dCamYaw -= Math.PI * 2;
-    while (dCamYaw < -Math.PI) dCamYaw += Math.PI * 2;
-    camYawRef.current += dCamYaw * expDampFactor(state.mode === 'runner' ? 11.5 : 7.5, delta);
+    // Polar-Orbit Chase & GTA Free-Roam Camera:
+    // In Auto-Tour & Runner: follows heading smoothly with ±18° corner-anticipation look-ahead.
+    // In Free-Roam: stays at user's chosen 360° orbit angle (GTA-style) so mouse drag / Q-E corner pans never snap back!
+    if (!isFreeRoam) {
+      const dCamYaw = wrapAngleRad(targetHeading - camYawRef.current);
+      camYawRef.current += dCamYaw * expDampFactor(state.mode === 'runner' ? 11.5 : 7.5, delta);
+    }
 
     const totalYaw =
       (state.pov === 'first' ? smoothHeadingRef.current : camYawRef.current) +
-      lookYawOffsetRef.current;
+      lookYawOffsetRef.current +
+      (state.pov === 'third' && !isFreeRoam ? cornerLookLeadRef.current : 0);
     const fx = Math.sin(totalYaw);
     const fz = Math.cos(totalYaw);
 
@@ -626,16 +821,17 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       camLookRef.current.lerp(targetLook, expDampFactor(14, delta));
     } else {
       const isRunner = state.mode === 'runner';
-      const chaseBack = isRunner ? 4.65 : 5.6;
-      const chaseUp = isRunner ? 2.58 : 3.1;
+      const chaseBack = isRunner ? 4.65 : Math.max(3.2, 5.6 + camDistanceOffsetRef.current);
+      const chaseUp = isRunner ? 2.58 : Math.max(2.1, 3.1 + camDistanceOffsetRef.current * 0.25);
       const slideDip = slideTimerRef.current > 0 ? -0.34 : 0;
 
       // Softly track 65% of lateral lane shift so lane dodges visibly snap across screen!
       camLaneRef.current +=
         (lanePosRef.current * 0.65 - camLaneRef.current) * expDampFactor(14, delta);
-      const [anchorX, anchorZ] = isLiveGPS
-        ? [wx, wz]
-        : getLaneWorldXZ(sample, camLaneRef.current);
+      const [anchorX, anchorZ] =
+        isLiveGPS || isFreeRoam
+          ? [wx, wz]
+          : getLaneWorldXZ(sample, camLaneRef.current);
 
       const targetCamY =
         groundY + chaseUp + jumpHeightRef.current * 0.2 + surgeLift * 0.55 + slideDip;
@@ -706,27 +902,41 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       }
 
       const arrivalNodeId = activeForward ? activeEdge.to : activeEdge.from;
-      const turns = trailGraph.getTurnOptions(
-        arrivalNodeId,
-        activeEdge.id,
-        sample.heading
-      );
-      if (!isLiveGPS) state.setTraversalState({
-        currentEdgeId: activeEdge.id,
-        forward: activeForward,
-        progress: storedProgress,
-        worldX: wx,
-        worldY: wy,
-        worldZ: wz,
-        heading: smoothHeadingRef.current,
-        currentZoneId: activeEdge.zone,
-        availableTurns: turns,
-      });
+      const turns = isFreeRoam
+        ? []
+        : trailGraph.getTurnOptions(arrivalNodeId, activeEdge.id, sample.heading);
+      if (!isLiveGPS) {
+        state.setTraversalState({
+          currentEdgeId: activeEdge.id,
+          forward: activeForward,
+          progress: storedProgress,
+          worldX: wx,
+          worldY: wy,
+          worldZ: wz,
+          heading: smoothHeadingRef.current,
+          currentZoneId: activeZoneId,
+          availableTurns: turns,
+        });
+      }
+      if (state.mode === 'tour') {
+        const nearestItem = findNearestInteractable(wx, wz, state.hydrology);
+        state.setNearbyInteractable(nearestItem);
+        const surf = classifySurfaceAtPoint(wx, wz, state.hydrology);
+        const warn =
+          waterWarningTimerRef.current > 0
+            ? 'Deep Lake Victoria water ahead — stay on shore or use the timber pier'
+            : surf.surface === 'shallow_water'
+              ? `Ankle-deep shoreline surge (${Math.round(surf.waterDepth * 100)} cm) — wading slowly`
+              : null;
+        state.setSurfaceTelemetry(surf.surface, warn);
+      } else if (state.nearbyInteractable) {
+        state.setNearbyInteractable(null);
+      }
       if (state.mode === 'runner' && state.runnerState === 'playing') {
         state.reportMissionProgress('distance', Math.floor(state.distanceMeters), true);
       }
       soundscape.updateSpatialContext(
-        activeEdge.zone,
+        activeZoneId,
         distanceToLakeVictoria(wx, wz)
       );
     }

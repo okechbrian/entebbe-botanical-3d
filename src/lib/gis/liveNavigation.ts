@@ -2,7 +2,7 @@ import { trailGraph } from './data';
 import { distanceFromEntebbeGardensMeters, snapWorldToNearestTrail } from './phoneGps';
 import { latLonToENU } from './projection';
 import { samplePolylineAtProgress } from './splineMath';
-import type { DirectedEdgeRef, TrailGraph } from './trailGraph';
+import type { DirectedEdgeRef, PathRoutingOptions, TrailGraph } from './trailGraph';
 
 // Conservative starting limits; field testing is still needed under canopy.
 export const GPS_MAX_AGE_MS = 10000;
@@ -28,13 +28,17 @@ export interface GPSNavigationState {
 }
 
 export function planGPSRoute(
-  edgeId: string, progress: number, goalNodeId: string, graph: TrailGraph = trailGraph
+  edgeId: string,
+  progress: number,
+  goalNodeId: string,
+  graph: TrailGraph = trailGraph,
+  routingOptions?: PathRoutingOptions
 ): { forward: boolean; plannedRoute: DirectedEdgeRef[] } | null {
   const edge = graph.edgesById.get(edgeId);
   if (!edge) return null;
   const options = [true, false].flatMap((forward) => {
     const node = forward ? edge.to : edge.from;
-    const plannedRoute = graph.findShortestPath(node, goalNodeId);
+    const plannedRoute = graph.findShortestPath(node, goalNodeId, routingOptions);
     if (node !== goalNodeId && plannedRoute.length === 0) return [];
     const cost = (forward ? 1 - progress : progress) * edge.length +
       plannedRoute.reduce((sum, step) => sum + step.edge.length, 0);

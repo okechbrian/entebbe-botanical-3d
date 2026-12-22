@@ -4,19 +4,26 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { gardensGIS } from '@/lib/gis/data';
+import { expDampFactor } from '@/lib/gis/splineMath';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import { computeEntebbeAtmosphere } from '@/lib/weather/entebbeSolar';
 
 const RAIN_COUNT = 750;
 const FIREFLY_COUNT = 110;
 
 export function WeatherAndShoreEffects() {
   const weather = useGardenStore((s) => s.weather);
+  const hydrology = useGardenStore((s) => s.hydrology);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const { camera } = useThree();
 
   const rainRef = useRef<THREE.InstancedMesh>(null);
   const fireflyRef = useRef<THREE.InstancedMesh>(null);
+  const foamMeshRef = useRef<THREE.Mesh>(null);
   const foamMatRef = useRef<THREE.MeshBasicMaterial>(null);
+
+  const showRain = weather === 'rain' || hydrology.isRaining;
+  const showFireflies = computeEntebbeAtmosphere(timeOfDay, new Date()).showFireflies;
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
@@ -98,13 +105,18 @@ export function WeatherAndShoreEffects() {
     const dt = Math.min(0.05, rawDelta);
     const t = clock.elapsedTime;
 
-    // Pulse Lake Victoria shoreline foam edge
+    // Pulse Lake Victoria shoreline foam edge & rise with live lake level
     if (foamMatRef.current) {
       foamMatRef.current.opacity = 0.24 + Math.sin(t * 1.6) * 0.1;
     }
+    if (foamMeshRef.current) {
+      const targetFoamY = useGardenStore.getState().hydrology.waterLevelY + 0.02;
+      foamMeshRef.current.position.y +=
+        (targetFoamY - foamMeshRef.current.position.y) * expDampFactor(3.2, dt);
+    }
 
     // Animate tropical rain streaks around camera
-    if (weather === 'rain' && rainRef.current) {
+    if (showRain && rainRef.current) {
       const cx = camera.position.x;
       const cz = camera.position.z;
       for (let i = 0; i < RAIN_COUNT; i++) {
@@ -120,8 +132,8 @@ export function WeatherAndShoreEffects() {
       rainRef.current.instanceMatrix.needsUpdate = true;
     }
 
-    // Animate golden dusk fireflies
-    if (timeOfDay === 'sunset' && fireflyRef.current) {
+    // Animate golden dusk & Entebbe evening fireflies
+    if (showFireflies && fireflyRef.current) {
       for (let i = 0; i < FIREFLY_COUNT; i++) {
         const f = fireflies[i];
         const pulse = 0.65 + Math.sin(t * 3.1 + f.phase) * 0.45;
@@ -142,7 +154,7 @@ export function WeatherAndShoreEffects() {
   return (
     <group>
       {/* Lake Victoria Animated Shoreline Foam */}
-      <mesh geometry={foamGeometry}>
+      <mesh ref={foamMeshRef} geometry={foamGeometry} position={[0, hydrology.waterLevelY + 0.02, 0]}>
         <meshBasicMaterial
           ref={foamMatRef}
           color="#dff6ff"
@@ -154,15 +166,15 @@ export function WeatherAndShoreEffects() {
       </mesh>
 
       {/* Tropical Rain Shower Streaks */}
-      {weather === 'rain' && (
+      {showRain && (
         <instancedMesh ref={rainRef} args={[undefined, undefined, RAIN_COUNT]} frustumCulled={false}>
           <cylinderGeometry args={[0.012, 0.012, 0.9, 3]} />
           <meshBasicMaterial color="#cbd5e1" transparent opacity={0.48} depthWrite={false} />
         </instancedMesh>
       )}
 
-      {/* Rainforest Sunset Fireflies */}
-      {timeOfDay === 'sunset' && (
+      {/* Rainforest Sunset & Equatorial Night Fireflies */}
+      {showFireflies && (
         <instancedMesh
           ref={fireflyRef}
           args={[undefined, undefined, FIREFLY_COUNT]}

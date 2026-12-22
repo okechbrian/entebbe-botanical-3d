@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  Clock,
   CloudRain,
   Compass,
   Eye,
@@ -21,6 +22,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Waves,
   Zap,
 } from 'lucide-react';
 import { getZoneById } from '@/lib/gis/data';
@@ -33,13 +35,23 @@ import {
   type QualityTier,
   type TimeOfDay,
 } from '@/lib/store/useGardenStore';
+import type { WeatherScenario } from '@/lib/weather/hydrology';
 import { soundscape } from '@/lib/audio/soundscape';
 
-const TOD_ORDER: TimeOfDay[] = ['morning', 'noon', 'sunset'];
+const TOD_ORDER: TimeOfDay[] = ['live_entebbe', 'morning', 'noon', 'sunset'];
 const TOD_LABELS: Record<TimeOfDay, string> = {
+  live_entebbe: 'Live Entebbe (EAT)',
   morning: 'Morning Mist',
   noon: 'Equatorial Noon',
   sunset: 'Golden Sunset',
+};
+
+const WEATHER_ORDER: WeatherScenario[] = ['live', 'clear_dry', 'heavy_rain', 'lake_surge'];
+const WEATHER_LABELS: Record<WeatherScenario, string> = {
+  live: 'Live Entebbe',
+  clear_dry: 'Dry Sunshine',
+  heavy_rain: 'Heavy Rain (+0.56m)',
+  lake_surge: 'Lake Surge (+1.28m)',
 };
 
 export function TopBar() {
@@ -51,6 +63,7 @@ export function TopBar() {
   const quality = useGardenStore((s) => s.quality);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const weather = useGardenStore((s) => s.weather);
+  const weatherScenario = useGardenStore((s) => s.weatherScenario);
   const satelliteEnabled = useGardenStore((s) => s.satelliteEnabled);
   const gpsMode = useGardenStore((s) => s.gpsMode);
   const audioEnabled = useGardenStore((s) => s.audioEnabled);
@@ -66,7 +79,7 @@ export function TopBar() {
   const setCustomGlb = useGardenStore((s) => s.setCustomGlb);
   const setQuality = useGardenStore((s) => s.setQuality);
   const setTimeOfDay = useGardenStore((s) => s.setTimeOfDay);
-  const toggleWeather = useGardenStore((s) => s.toggleWeather);
+  const setWeatherScenario = useGardenStore((s) => s.setWeatherScenario);
   const toggleSatellite = useGardenStore((s) => s.toggleSatellite);
   const setGpsMode = useGardenStore((s) => s.setGpsMode);
   const toggleAudio = useGardenStore((s) => s.toggleAudio);
@@ -95,10 +108,12 @@ export function TopBar() {
     soundscape.setEnabled(next);
   };
 
-  const handleWeatherToggle = () => {
-    const next = weather === 'clear' ? 'rain' : 'clear';
-    toggleWeather();
-    soundscape.setWeather(next);
+  const handleWeatherCycle = () => {
+    const idx = WEATHER_ORDER.indexOf(weatherScenario);
+    const nextScenario = WEATHER_ORDER[(idx + 1) % WEATHER_ORDER.length];
+    setWeatherScenario(nextScenario);
+    const isRain = useGardenStore.getState().hydrology.isRaining;
+    soundscape.setWeather(isRain ? 'rain' : 'clear');
   };
 
   const cycleTimeOfDay = () => {
@@ -258,29 +273,35 @@ export function TopBar() {
               className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100 hover:bg-white/10"
             >
               <span className="flex items-center gap-2">
-                {timeOfDay === 'morning' ? (
+                {timeOfDay === 'live_entebbe' ? (
+                  <Clock className="h-3.5 w-3.5 text-emerald-300" />
+                ) : timeOfDay === 'morning' ? (
                   <Sunrise className="h-3.5 w-3.5 text-amber-200" />
                 ) : timeOfDay === 'sunset' ? (
                   <Sunset className="h-3.5 w-3.5 text-orange-400" />
                 ) : (
                   <Sun className="h-3.5 w-3.5 text-yellow-300" />
                 )}
-                Time of Day
+                Sun &amp; Clock
               </span>
               <span className="font-semibold text-amber-200">{TOD_LABELS[timeOfDay]}</span>
             </button>
 
             <button
               type="button"
-              onClick={handleWeatherToggle}
+              onClick={handleWeatherCycle}
               className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-emerald-100 hover:bg-white/10"
             >
               <span className="flex items-center gap-2">
-                <CloudRain className="h-3.5 w-3.5 text-sky-300" />
-                Weather
+                {weatherScenario === 'lake_surge' ? (
+                  <Waves className="h-3.5 w-3.5 text-rose-300" />
+                ) : (
+                  <CloudRain className="h-3.5 w-3.5 text-sky-300" />
+                )}
+                Water &amp; Rain
               </span>
               <span className="font-semibold text-sky-200">
-                {weather === 'rain' ? 'Tropical Rain' : 'Clear'}
+                {WEATHER_LABELS[weatherScenario]}
               </span>
             </button>
 

@@ -11,11 +11,15 @@ import { LiveGPSController } from '@/components/hud/LiveGPSController';
 import { QuickNavBar } from '@/components/hud/QuickNavBar';
 import { RangerPortraitBadge } from '@/components/hud/RangerPortraitBadge';
 import { MultiplayerController } from '@/components/hud/MultiplayerController';
+import { WeatherDispatchHUD } from '@/components/hud/WeatherDispatchHUD';
+import { InteractionPromptHUD } from '@/components/hud/InteractionPromptHUD';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
 import {
   classifySwipeGesture,
+  freeRoamInput,
   liveTraversalSnapshot,
+  queueCornerPan,
 } from '@/lib/runner/inputPhysics';
 
 const GardenCanvas = dynamic(
@@ -49,42 +53,110 @@ export default function HomePage() {
     window.addEventListener('pointerdown', unlockAudio, { once: true });
     window.addEventListener('keydown', unlockAudio, { once: true });
 
+    const heldKeys = new Set<string>();
+    const syncFreeRoamAxes = () => {
+      const fwd =
+        (heldKeys.has('KeyW') || heldKeys.has('ArrowUp') ? 1 : 0) -
+        (heldKeys.has('KeyS') || heldKeys.has('ArrowDown') ? 1 : 0);
+      const right =
+        (heldKeys.has('KeyD') || heldKeys.has('ArrowRight') ? 1 : 0) -
+        (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft') ? 1 : 0);
+      freeRoamInput.keyForward = fwd;
+      freeRoamInput.keyRight = right;
+      freeRoamInput.sprint = heldKeys.has('ShiftLeft') || heldKeys.has('ShiftRight');
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLSelectElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
         return;
       }
       const s = useGardenStore.getState();
       const canQueueJunctionTurn =
         liveTraversalSnapshot.hasMultiFork && liveTraversalSnapshot.remainingMeters <= 18;
 
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        heldKeys.add(e.code);
+        syncFreeRoamAxes();
+        return;
+      }
+
+      if (e.code === 'Escape') {
+        if (s.activeInteraction) {
+          s.setActiveInteraction(null);
+        } else if (s.isSeated) {
+          s.setSeated(null);
+        } else if (s.isWeatherBriefingOpen) {
+          s.setWeatherBriefingOpen(false);
+        }
+        return;
+      }
+
+      // GTA Open-World Free-Roam Controls in Tour mode
+      if (
+        s.mode === 'tour' &&
+        (e.code === 'KeyW' ||
+          e.code === 'KeyS' ||
+          e.code === 'KeyA' ||
+          e.code === 'KeyD' ||
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        heldKeys.add(e.code);
+        syncFreeRoamAxes();
+        if (s.gpsMode !== 'live') {
+          if (s.tourControlMode !== 'free_roam') {
+            s.setTourControlMode('free_roam');
+          }
+          if (s.isSeated) {
+            s.setSeated(null);
+          }
+        }
+        return;
+      }
+
       switch (e.code) {
         case 'KeyA':
         case 'ArrowLeft':
           e.preventDefault();
-          if (s.mode === 'runner') {
-            s.shiftLane(-1);
-            if (canQueueJunctionTurn) s.queueTurn('left');
-          } else {
-            s.queueTurn('left');
-          }
+          s.shiftLane(-1);
+          if (canQueueJunctionTurn) s.queueTurn('left');
           break;
         case 'KeyD':
         case 'ArrowRight':
           e.preventDefault();
-          if (s.mode === 'runner') {
-            s.shiftLane(1);
-            if (canQueueJunctionTurn) s.queueTurn('right');
-          } else {
-            s.queueTurn('right');
-          }
+          s.shiftLane(1);
+          if (canQueueJunctionTurn) s.queueTurn('right');
           break;
         case 'KeyQ':
           e.preventDefault();
-          s.queueTurn('left');
+          if (s.mode === 'runner') {
+            s.queueTurn('left');
+          } else {
+            queueCornerPan(-Math.PI / 4);
+          }
           break;
         case 'KeyE':
           e.preventDefault();
-          s.queueTurn('right');
+          if (s.mode === 'runner') {
+            s.queueTurn('right');
+          } else if (s.isSeated || s.nearbyInteractable) {
+            s.triggerNearbyInteraction();
+          } else {
+            queueCornerPan(Math.PI / 4);
+          }
+          break;
+        case 'KeyF':
+          if (s.mode === 'tour') {
+            e.preventDefault();
+            s.triggerNearbyInteraction();
+          }
           break;
         case 'KeyW':
         case 'ArrowUp':
@@ -92,6 +164,8 @@ export default function HomePage() {
           e.preventDefault();
           if (s.mode === 'runner' && s.runnerState === 'crashed') {
             s.startRunner();
+          } else if (s.isSeated) {
+            s.setSeated(null);
           } else {
             s.triggerJump();
           }
@@ -122,9 +196,24 @@ export default function HomePage() {
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (heldKeys.delete(e.code)) {
+        syncFreeRoamAxes();
+      }
+    };
+
+    const onWindowBlur = () => {
+      heldKeys.clear();
+      syncFreeRoamAxes();
+    };
+
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
@@ -184,6 +273,8 @@ export default function HomePage() {
       <GardenCanvas />
       <TopBar />
       <QuickNavBar />
+      <WeatherDispatchHUD />
+      <InteractionPromptHUD />
       <LiveGPSController />
       <MultiplayerController />
       <MiniMap />

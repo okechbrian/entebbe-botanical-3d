@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { gardensGIS } from '@/lib/gis/data';
 import { latLonToENU, sampleElevation } from '@/lib/gis/projection';
+import { useGardenStore } from '@/lib/store/useGardenStore';
 
 function posAtLatLon(lat: number, lon: number): [number, number, number] {
   const [x, z] = latLonToENU(lat, lon);
@@ -12,7 +13,7 @@ function posAtLatLon(lat: number, lon: number): [number, number, number] {
   return [x, y, z];
 }
 
-function ThatchedBanda({
+export function ThatchedBanda({
   position,
   radius = 3.8,
 }: {
@@ -89,6 +90,7 @@ export function ParkLandmarks() {
     const rockyPromontory = posAtLatLon(0.06115, 32.48235); // Zoom-19 Eastern Rocky Headland Point
     const historicRuins = posAtLatLon(0.062299, 32.480032); // NODE 11271635824 Historic Colonial Ruins
     const scenicBench = posAtLatLon(0.062236, 32.478652); // NODE 11271635855 Mapped Overlook Bench
+    const heritageBench = posAtLatLon(0.06319, 32.47592); // Main Gate Heritage Lawn Mahogany Bench
     const tarzanArch = posAtLatLon(0.06445, 32.4785); // Tarzan 1940s Rainforest Canopy Arch
     const victoriaMall = posAtLatLon(0.06615, 32.47605); // NW Perimeter Landmark (Zoom-19 Red Roof + Dome)
     const imperialHotel = posAtLatLon(0.05865, 32.48075); // SW Perimeter Landmark (Imperial Botanical Beach Hotel)
@@ -138,6 +140,7 @@ export function ParkLandmarks() {
       rockyPromontory,
       historicRuins,
       scenicBench,
+      heritageBench,
       tarzanArch,
       victoriaMall,
       imperialHotel,
@@ -149,7 +152,9 @@ export function ParkLandmarks() {
   useFrame(({ clock }) => {
     if (canoeRef.current) {
       const t = clock.elapsedTime;
-      canoeRef.current.position.y = -(coords.lakePier[1] + 0.18) + Math.sin(t * 1.8) * 0.06;
+      const waterY = useGardenStore.getState().hydrology.waterLevelY;
+      canoeRef.current.position.y =
+        waterY - (coords.lakePier[1] + 0.35) + 0.14 + Math.sin(t * 1.8) * 0.06;
       canoeRef.current.rotation.z = Math.sin(t * 1.5) * 0.055;
       canoeRef.current.rotation.x = Math.cos(t * 1.2) * 0.035;
     }
@@ -263,6 +268,22 @@ export function ParkLandmarks() {
           <torusGeometry args={[0.34, 0.09, 8, 16]} />
           <meshStandardMaterial color="#f97316" emissive="#c2410c" emissiveIntensity={0.45} />
         </mesh>
+        {/* Lake Victoria Hydrology Depth Staff Gauge (Graduated 0.0m -> +1.5m Bands) */}
+        <group position={[4.5, -coords.lakePier[1] - 0.35, -2.05]}>
+          <mesh position={[0, 1.0, 0]}>
+            <boxGeometry args={[0.16, 2.2, 0.1]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.45} />
+          </mesh>
+          {[0.25, 0.75, 1.25, 1.75].map((gy, gi) => (
+            <mesh key={gi} position={[0, gy, 0.06]}>
+              <boxGeometry args={[0.17, 0.22, 0.02]} />
+              <meshStandardMaterial
+                color={gi >= 2 ? '#dc2626' : gi === 1 ? '#f59e0b' : '#0284c7'}
+                roughness={0.4}
+              />
+            </mesh>
+          ))}
+        </group>
         {/* Moored Bobbing Ugandan Ssese Wooden Canoe */}
         <group ref={canoeRef} position={[16.5, -0.35, 3.4]} rotation={[0, 0.25, 0]}>
           <mesh scale={[2.8, 0.5, 0.75]}>
@@ -314,6 +335,24 @@ export function ParkLandmarks() {
           <boxGeometry args={[2.1, 0.52, 0.08]} />
           <meshStandardMaterial color="#784f2b" roughness={0.85} />
         </mesh>
+      </group>
+
+      {/* Heritage Lawn Mahogany Shade Bench near Main Gate (Sit-able in Free-Roam!) */}
+      <group position={coords.heritageBench} rotation={[0, 1.25, 0]}>
+        <mesh position={[0, 0.45, 0]} castShadow>
+          <boxGeometry args={[2.2, 0.1, 0.58]} />
+          <meshStandardMaterial color="#6e4423" roughness={0.82} />
+        </mesh>
+        <mesh position={[0, 0.84, -0.25]} rotation={[-0.16, 0, 0]}>
+          <boxGeometry args={[2.2, 0.54, 0.08]} />
+          <meshStandardMaterial color="#6e4423" roughness={0.82} />
+        </mesh>
+        {[-0.85, 0.85].map((bx, bi) => (
+          <mesh key={bi} position={[bx, 0.22, 0]}>
+            <boxGeometry args={[0.1, 0.44, 0.5]} />
+            <meshStandardMaterial color="#27272a" roughness={0.7} />
+          </mesh>
+        ))}
       </group>
 
       {/* 7. Tarzan 1940s Rainforest Giant Buttress Liana Archway */}

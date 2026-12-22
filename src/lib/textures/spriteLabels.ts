@@ -150,3 +150,83 @@ export function createPlayerBubbleTexture(
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Pure GPU CanvasTexture signboard for 3D Flood/Mud Trailhead Barricades.
+ */
+export function getHazardSignTexture(headline: string, subline: string): THREE.CanvasTexture {
+  const key = `hazard:${headline}:${subline}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 144;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 512, 144);
+  roundRect(ctx, 10, 10, 492, 124, 22);
+  ctx.fillStyle = 'rgba(127, 29, 29, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#fbbf24';
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fde047';
+  ctx.font = 'bold 30px Inter, system-ui, sans-serif';
+  ctx.fillText(`⚠ ${headline}`, 256, 52);
+
+  ctx.fillStyle = '#fecdd3';
+  ctx.font = '600 20px Inter, system-ui, sans-serif';
+  ctx.fillText(subline.slice(0, 38), 256, 96);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Pure GPU CanvasTexture badge for Waze-style Live Community Wildlife & Hazard Pins.
+ */
+export function getCommunityPinTexture(
+  label: string,
+  subtitle: string,
+  accentColor: string
+): THREE.CanvasTexture {
+  const key = `cpin:${label}:${subtitle}:${accentColor}`;
+  const existing = textureCache.get(key);
+  if (existing) return existing;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 512, 128);
+  roundRect(ctx, 12, 10, 488, 108, 28);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = accentColor;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 26px Inter, system-ui, sans-serif';
+  ctx.fillText(label.slice(0, 28), 256, 46);
+
+  ctx.fillStyle = accentColor;
+  ctx.font = '600 20px Inter, system-ui, sans-serif';
+  ctx.fillText(subtitle.slice(0, 36), 256, 84);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  textureCache.set(key, tex);
+  return tex;
+}

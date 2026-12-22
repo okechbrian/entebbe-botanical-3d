@@ -1,12 +1,13 @@
 'use client';
 
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import { Sky } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import { TerrainAndShore } from './TerrainAndShore';
 import { ParkLandmarks } from './ParkLandmarks';
+import { FloodHazards3D } from './FloodHazards3D';
 import { BotanicalFoliage } from './BotanicalFoliage';
 import { ExplorerCharacter } from './ExplorerCharacter';
 import { RunnerEntities } from './RunnerEntities';
@@ -15,71 +16,26 @@ import { WeatherAndShoreEffects } from './WeatherAndShoreEffects';
 import { RouteGuidanceRibbon } from './RouteGuidanceRibbon';
 import { RemotePlayers } from './RemotePlayers';
 import { FPSGovernor } from './FPSGovernor';
-import { useGardenStore, type TimeOfDay } from '@/lib/store/useGardenStore';
-
-const ATMOSPHERE: Record<
-  TimeOfDay,
-  {
-    sunPosition: [number, number, number];
-    lightPosition: [number, number, number];
-    sunColor: string;
-    sunIntensity: number;
-    hemiSky: string;
-    hemiGround: string;
-    hemiIntensity: number;
-    fogColor: string;
-    fogDensity: number;
-    turbidity: number;
-    rayleigh: number;
-  }
-> = {
-  morning: {
-    sunPosition: [260, 48, 35],
-    lightPosition: [220, 95, 45],
-    sunColor: '#ffe0b5',
-    sunIntensity: 1.95,
-    hemiSky: '#fde7d2',
-    hemiGround: '#244024',
-    hemiIntensity: 0.82,
-    fogColor: '#d9e3da',
-    fogDensity: 0.0018,
-    turbidity: 6.5,
-    rayleigh: 1.7,
-  },
-  noon: {
-    sunPosition: [160, 125, 70],
-    lightPosition: [180, 190, 95],
-    sunColor: '#fff6e3',
-    sunIntensity: 2.35,
-    hemiSky: '#d8f3ff',
-    hemiGround: '#2d4a26',
-    hemiIntensity: 0.8,
-    fogColor: '#c8e6da',
-    fogDensity: 0.0011,
-    turbidity: 4.0,
-    rayleigh: 1.05,
-  },
-  sunset: {
-    sunPosition: [290, 18, -80],
-    lightPosition: [240, 42, -65],
-    sunColor: '#ff8a47',
-    sunIntensity: 1.85,
-    hemiSky: '#fca572',
-    hemiGround: '#1c2920',
-    hemiIntensity: 0.62,
-    fogColor: '#5c4b51',
-    fogDensity: 0.0016,
-    turbidity: 9.5,
-    rayleigh: 2.8,
-  },
-};
+import { useGardenStore } from '@/lib/store/useGardenStore';
+import { computeEntebbeAtmosphere } from '@/lib/weather/entebbeSolar';
 
 export function GardenCanvas({ children }: { children?: React.ReactNode }) {
   const quality = useGardenStore((s) => s.quality);
-  const timeOfDay = useGardenStore((s) => s.timeOfDay);
+  // The White Flash takes place at dawn. Keep real-time lighting in the tour.
+  const timeOfDay = useGardenStore((s) => children ? 'morning' : s.timeOfDay);
   const weather = useGardenStore((s) => s.weather);
+  const [clockTick, setClockTick] = useState(0);
   const collectedSeedIds = useRef<Set<string>>(new Set());
 
+  // Refresh real Entebbe equatorial sun arc every 60 seconds when in Live EAT mode
+  useEffect(() => {
+    if (timeOfDay !== 'live_entebbe') return;
+    const id = window.setInterval(() => setClockTick((c) => c + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, [timeOfDay]);
+
+  void clockTick;
+  const atm = computeEntebbeAtmosphere(timeOfDay, new Date());
   const isUltra = quality === 'ultra';
   const dpr: [number, number] = children
     ? [1, 1.25]
@@ -88,7 +44,6 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
       : quality === 'high'
         ? [1, 1.25]
         : [1, 1];
-  const atm = ATMOSPHERE[timeOfDay];
   const isRain = weather === 'rain';
 
   return (
@@ -104,7 +59,7 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
       gl={{
         antialias: quality !== 'balanced',
         toneMapping: THREE.ACESFilmicToneMapping,
-        toneMappingExposure: isRain ? 0.88 : timeOfDay === 'sunset' ? 1.1 : 1.05,
+        toneMappingExposure: isRain ? 0.88 : atm.isNight ? 1.12 : timeOfDay === 'sunset' ? 1.1 : 1.05,
         powerPreference: 'high-performance',
       }}
       className="h-full w-full"
@@ -120,12 +75,13 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
         attach="fog"
         args={
           children
-            ? ['#a6c4a0', 0.047]
+            ? ['#bcd1ae', 0.033]
             : [isRain ? '#697b7a' : atm.fogColor, isRain ? atm.fogDensity + 0.0014 : atm.fogDensity]
         }
       />
 
       {/* Equatorial Sunlight + Forest Fill */}
+      {children && <directionalLight position={[6, 9, 7]} intensity={1.18} color="#fff0cf" />}
       <hemisphereLight
         args={[isRain ? '#94a3b8' : atm.hemiSky, atm.hemiGround, isRain ? 0.65 : atm.hemiIntensity]}
       />
@@ -153,6 +109,7 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
         <>
           <TerrainAndShore />
           <ParkLandmarks />
+          <FloodHazards3D />
           <RouteGuidanceRibbon />
           <BotanicalFoliage />
           <WeatherAndShoreEffects />
