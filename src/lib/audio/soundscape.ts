@@ -1,6 +1,31 @@
 import type { ZoneId } from '../gis/types';
 
+import { habitats, habitatMix } from '../adventure/atmosphere';
+
 class GardenSoundscape {
+  private leaves?: BiquadFilterNode;
+  private brook?: GainNode;
+  private insects?: GainNode;
+  private streamPan?: StereoPannerNode;
+  private wavePan?: StereoPannerNode;
+  private paused=false;
+  private night=false;
+  setNight(night:boolean){this.night=night;}
+
+  get output(){return this.masterGain;}
+
+  setPaused(paused:boolean){
+    this.paused=paused;
+    this.fadeMaster();
+  }
+
+  private fadeMaster(){
+    if(!this.masterGain||!this.ctx)return;
+    const param=this.masterGain.gain;
+    param.cancelScheduledValues(this.ctx.currentTime);
+    param.setTargetAtTime(this.enabled&&!this.paused?.55:0,this.ctx.currentTime,.035);
+  }
+
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private lakeGain: GainNode | null = null;
@@ -28,12 +53,13 @@ class GardenSoundscape {
 
     this.ctx = new AudioCtx();
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.enabled ? 0.55 : 0;
+    this.masterGain.gain.value = this.enabled && !this.paused ? 0.55 : 0;
     this.masterGain.connect(this.ctx.destination);
 
     this.setupLakeWaves();
     this.setupCanopyBreeze();
     this.setupRainAmbience();
+    this.setupDetails(this.ctx,this.masterGain);
     this.startBirdLoop();
     this.started = true;
   }
@@ -50,21 +76,43 @@ class GardenSoundscape {
     if (enabled && !this.started) {
       this.init();
     }
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(enabled ? 0.55 : 0, this.ctx.currentTime, 0.12);
-    }
+    this.fadeMaster();
   }
 
-  updateSpatialContext(zone: ZoneId, distToLakeMeters: number) {
+  updateSpatialContext(zone: ZoneId, distToLakeMeters: number, stream=Infinity, pan=0, east=0) {
     this.currentZone = zone;
     if (!this.ctx || !this.lakeGain || !this.forestGain) return;
+    const m=habitatMix(zone,distToLakeMeters,stream,this.isRaining);
+    const fade=(param:AudioParam|undefined,value:number,time=.65)=>
+      param?.setTargetAtTime(value,this.ctx!.currentTime,time);
+    fade(this.lakeGain.gain,m.waves);
+    fade(this.wavePan?.pan,east*.6,.18);
+    fade(this.forestGain.gain,m.breeze);
+    fade(this.leaves?.frequency,m.leaves);
+    fade(this.insects?.gain,m.insects*(this.night?2.1:1));
+    fade(this.brook?.gain,m.brook,.33);
+    fade(this.streamPan?.pan,pan*.78,.18);
+  }
 
-    // Lake Victoria waves swell gently within 240m of shoreline
-    const lakeFactor = Math.max(0, Math.min(1, 1 - distToLakeMeters / 240));
-    this.lakeGain.gain.setTargetAtTime(0.02 + lakeFactor * 0.22, this.ctx.currentTime, 0.35);
-
-    const canopyFactor = zone === 'rainforest' ? 0.16 : 0.08;
-    this.forestGain.gain.setTargetAtTime(canopyFactor, this.ctx.currentTime, 0.35);
+  // Narrow bands of modulated noise give the stream and cicadas different
+  // textures without downloading loops or playing a continuous pitched tone.
+  private setupDetails(ctx:AudioContext,output:GainNode){
+    const layer=(hz:number,q:number,rate:number,depth:number)=>{
+      const noise=ctx.createBufferSource(),filter=ctx.createBiquadFilter();
+      const pulse=ctx.createOscillator(),swing=ctx.createGain();
+      const gain=ctx.createGain(),pan=ctx.createStereoPanner();
+      noise.buffer=this.createNoiseBuffer(5);noise.loop=true;
+      filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=q;
+      pulse.frequency.value=rate;swing.gain.value=depth;
+      pulse.connect(swing).connect(filter.frequency);
+      gain.gain.value=0;
+      noise.connect(filter).connect(gain).connect(pan).connect(output);
+      pulse.start();noise.start();
+      return {gain,pan};
+    };
+    const stream=layer(1930,.85,2.33,490);
+    this.brook=stream.gain;this.streamPan=stream.pan;
+    this.insects=layer(5180,9,5.9,390).gain;
   }
 
   private createNoiseBuffer(seconds = 3): AudioBuffer {
@@ -105,8 +153,8 @@ class GardenSoundscape {
     this.lakeGain.gain.value = 0.04;
 
     src.connect(filter);
-    filter.connect(this.lakeGain);
-    this.lakeGain.connect(this.masterGain);
+    this.wavePan=this.ctx.createStereoPanner();
+    filter.connect(this.lakeGain).connect(this.wavePan).connect(this.masterGain);
     src.start();
   }
 
@@ -118,7 +166,11 @@ class GardenSoundscape {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
+    this.leaves=filter;
     filter.frequency.value = 650;
+    const breeze=src.context.createOscillator(),swing=src.context.createGain();
+    breeze.frequency.value=.19;swing.gain.value=175;
+    breeze.connect(swing).connect(filter.frequency);breeze.start();
     filter.Q.value = 0.8;
 
     this.forestGain = this.ctx.createGain();
@@ -155,8 +207,8 @@ class GardenSoundscape {
     const scheduleNext = () => {
       const delay = 1900 + Math.random() * 3400;
       this.birdTimer = window.setTimeout(() => {
-        if (this.enabled && this.ctx && this.ctx.state === 'running') {
-          this.triggerBirdOrPrimate();
+        if (this.enabled && !this.paused && this.ctx && this.ctx.state === 'running') {
+          if(!this.night && (!this.isRaining||Math.random()<.22))this.triggerBirdOrPrimate();
         }
         scheduleNext();
       }, delay);
@@ -197,7 +249,7 @@ class GardenSoundscape {
 
     // Melodic Ugandan garden bird chirp cluster (weaver / sunbird / kingfisher)
     const notes = 2 + Math.floor(Math.random() * 3);
-    const baseFreq = this.currentZone === 'lakeshore' ? 2100 : 2400 + Math.random() * 900;
+    const baseFreq = habitats[this.currentZone].chirp * (.92 + Math.random()*.16);
     const panner = this.ctx.createStereoPanner();
     panner.pan.value = Math.random() * 1.4 - 0.7;
     panner.connect(this.masterGain);

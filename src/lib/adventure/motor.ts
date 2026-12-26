@@ -1,6 +1,30 @@
-// Local metres around the training clearing. The same profile drives mesh and contacts.
-export const ground = (x: number, z: number) =>
-  Math.max(0, Math.min(2, (x-3)*0.24)) + Math.min(3,Math.max(0, -z-7))*.12;
+import { gardensGIS, gardenZones, trailGraph } from '../gis/data';
+import { sampleElevation } from '../gis/projection';
+import { walkGarden } from '../gis/freeRoam';
+import type { ParkHydrologyState } from '../weather/hydrology';
+
+// Keep precise obstacle coordinates relative to the rainforest trail terminus.
+// The ranger and camera share this frame even hundreds of metres from the fork.
+const trailhead = trailGraph.nodesById.get('n38')!;
+export const origin = { x: trailhead.x, z: trailhead.z - 10,
+  y: sampleElevation(trailhead.x, trailhead.z, gardensGIS.elevationGrid) + .34 };
+export function clearingWeight(x:number,z:number) {
+  const d=Math.max(Math.abs(x)-12, Math.abs(z+7)-21);
+  const t=Math.min(1,Math.max(0,d/10));
+  return 1-t*t*(3-2*t);
+}
+export function ground(x:number,z:number) {
+  const weight=clearingWeight(x,z);
+  const local=Math.max(0, Math.min(2, (x-3)*0.24)) + Math.min(3,Math.max(0, -z-7))*.12;
+  if(weight===1)return local;
+  const terrain=sampleElevation(origin.x+x,origin.z+z,gardensGIS.elevationGrid)+.12-origin.y;
+  return local*weight+terrain*(1-weight);
+}
+export function zoneAt(x:number,z:number) {
+  const distance=(zone:typeof gardenZones[number])=>Math.hypot(zone.center[0]-x,zone.center[1]-z);
+  return gardenZones.reduce((best,zone)=>distance(zone)<distance(best)?zone:best);
+}
+
 export const trees = [[-3,4],[3,4],[-3,-3],[3,-3],[-7,0],[7,0],[-9,-9],[9,-9],[-9,10],[9,10],[-4,-13],[5,-16],[-5,-21],[4,-24],[-3,-27],[3,-27]];
 export const deck=2;
 export const banks=[-11.5,-21.5];
@@ -14,13 +38,12 @@ export function support(x:number,z:number){
   return overlaps(x,z,root,radius)?.6:ground(x,z);
 }
 export const rocks = [[-6,7],[6,7],[10,-5],[-10,-5]];
-export const limit = 14;
 export const root = 4, branch = -3;
 export const step = 1/120;
 export const clamp = (a:number,b:number,c:number) => Math.max(b,Math.min(a,c));
 export const spawn = () => ({
   x:0,z:10,y:0,vx:0,vz:0,vy:0,yaw:0,pitch:.24,facing:Math.PI,
-  grounded:true,low:false,stride:0,stage:0,elapsed:0,landing:0,
+  gliding:false,grounded:true,low:false,stride:0,travelled:0,stage:0,elapsed:0,landing:0,
   climb:0,fromZ:0,fromY:0,toZ:0,slip:0,balancing:false,lean:0,lastBank:-12,
   clues:0,route:'',scared:0,aim:false,ready:false
 });
@@ -63,7 +86,7 @@ export function grip(p:Player) {
   const target=face+direction*.85;
   return solid(p.x,deck,target,radius,2.12)?0:target;
 }
-export function advance(p:Player,i:Input) {
+export function advance(p:Player,i:Input,hydro?:ParkHydrologyState,platform?:(x:number,z:number,y:number)=>number,wings=false,flight?:{brake:boolean;windX:number;windZ:number;sky?:boolean;dash?:boolean}) {
   if(i.paused) return;
   p.elapsed+=step;
   p.landing=Math.max(0,p.landing-step);
@@ -104,29 +127,47 @@ export function advance(p:Player,i:Input) {
   const b=i.forward+pressed('KeyW')-pressed('KeyS');
   const under=overlaps(p.x,p.z,branch,radius);
   p.low=i.crouch || (under && p.y<1.46);
-  const speed=p.aim?1.25:p.balancing?1.85:p.low?1.9:pressed('KeyQ')?1.65:i.sprint||pressed('ShiftLeft')||pressed('ShiftRight')?7:4;
+  const fast=i.sprint||pressed('ShiftLeft')||pressed('ShiftRight');
+  const speed=flight?.sky?(fast&&flight.dash?5.25:3):flight?(fast?9.5:7):p.aim?1.25:p.balancing?1.85:p.low?1.9:pressed('KeyQ')?1.65:fast?7:4;
   const scale=speed/Math.max(1,Math.hypot(a,b));
   const s=Math.sin(p.yaw), c=Math.cos(p.yaw);
-  const dx=(c*a+s*b)*scale,dz=(s*a-c*b)*scale;
-  const ease=1-Math.exp(-step*(p.grounded?18:6));
+  const forward=flight?(flight.brake?0:Math.max(0,1+Math.min(0,b))*speed):b*scale;
+  const lateral=flight?Math.max(-1,Math.min(1,a))*5:a*scale;
+  const dx=c*lateral+s*forward+(flight?.windX??0),dz=s*lateral-c*forward+(flight?.windZ??0);
+  // Short braking step on release, gentler drive into a sprint. Retain
+  // mid-air momentum and keep the precision controls on the log.
+  const response=p.balancing?18:!dx&&!dz?23:speed>5?12:18;
+  const ease=1-Math.exp(-step*(p.grounded?response:6));
   p.vx+=(dx-p.vx)*ease;
   p.vz+=(dz-p.vz)*ease;
   if(dx||dz) {
     const turn=Math.atan2(dx,dz)-p.facing;
     p.facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-step*16));
   }
+  if(!wings||p.low||p.aim||p.grounded)p.gliding=false;
+  else if(i.jump)p.gliding=!p.gliding;
   if(i.jump && p.grounded && !p.low && !p.balancing && !p.aim) {p.vy=7.2;p.grounded=false;}
   i.jump=false;
   const oldX=p.x,oldZ=p.z;
   const height=p.low?1.32:2.12;
   // Axis separation keeps tangential motion when walking along a solid.
-  const x=clamp(p.x+p.vx*step,-limit,limit),z=clamp(p.z+p.vz*step,-28,limit);
+  let x=p.x+p.vx*step,z=p.z+p.vz*step;
+  if(hydro && clearingWeight(p.x,p.z)<1){
+    const next=walkGarden(origin.x+p.x,origin.z+p.z,p.vx,p.vz,1,step,hydro);
+    x=next.x-origin.x;
+    z=next.z-origin.z;
+  }
   if(!solid(x,p.y,p.z,radius,height)) p.x=x;
   if(!solid(p.x,p.y,z,radius,height)) p.z=z;
   const travel=Math.hypot(p.x-oldX,p.z-oldZ);
-  if(p.grounded) p.stride+=travel*3.4;
+  if(p.grounded){
+    p.travelled+=travel;
+    // Lengthen steps at speed. The same phase triggers the footfall audio.
+    const run=clamp((travel/step-3)/4,0,1);
+    p.stride+=travel*(p.low?4.45:3.65-run*1.17);
+  }
   if(bank(oldX,oldZ) && p.y===deck)p.lastBank=oldZ> -16.5?-12:-21;
-  p.balancing=logSpan(p.z)&&p.y>=deck&&p.grounded;
+  p.balancing=Math.abs(p.x)<1 && logSpan(p.z)&&p.y>=deck&&p.grounded;
   if(p.balancing){
     if(i.assist)p.x*=Math.exp(-step*2);
     p.lean=clamp(p.x*1.3,-.7,.7);
@@ -135,17 +176,21 @@ export function advance(p:Player,i:Input) {
       return;
     }
   }else p.lean=0;
-  const floor=p.balancing?deck:support(p.x,p.z);
+  // Stay on top until the whole collision capsule clears the bank. Otherwise
+  // gravity drops the centre into the side wall and both axes become blocked.
+  const onBank=p.y>=deck && bank(p.x,p.z,radius);
+  const floor=p.balancing||onBank?deck:Math.max(support(p.x,p.z),platform?.(p.x,p.z,p.y)??-Infinity);
   p.vy-=20*step;
+  if(p.gliding)p.vy=Math.max(flight?.sky?-.69:-1.65,p.vy);
   p.y+=p.vy*step;
   if(p.y<=floor || (p.grounded && p.y-floor<.05)) {
     if(!p.grounded && p.vy< -2)p.landing=.24;
-    p.y=floor;p.vy=0;p.grounded=true;
+    p.y=floor;p.vy=0;p.grounded=true;p.gliding=false;
   } else p.grounded=false;
   if(Math.abs(p.x)<3 && oldZ>=root && p.z<root && p.y>=.6) p.stage=Math.max(1,p.stage);
   if(p.stage===1 && Math.abs(p.x)<3 && oldZ>=branch && p.z<branch && p.low) p.stage=2;
   if(p.stage===2 && Math.hypot(p.x,p.z+9)<1.6) p.stage=3;
-  if(p.stage===4 && p.grounded && p.y<deck && !p.balancing)p.stage=3;
+  if(p.stage===4 && p.grounded && !onBank && !p.balancing)p.stage=3;
   if(p.stage===3 && p.clues<3){
     const [tx,tz]=perches[p.clues];
     if(Math.hypot(p.x-tx,p.z-tz)<1.55)p.clues++;

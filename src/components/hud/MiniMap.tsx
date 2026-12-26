@@ -11,6 +11,7 @@ import {
   speciesPOIs,
 } from '@/lib/gis/data';
 import { enuToLatLon } from '@/lib/gis/projection';
+import { chapters, order, site } from '@/lib/adventure/fieldbook';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { PIN_KIND_META } from '@/lib/world/communityPins';
 
@@ -388,6 +389,12 @@ export function MiniMap() {
         </g>
       ))}
 
+      {gpsMode==='off' && order.map(id=><g key={id} transform={`translate(${site(id).x}, ${site(id).z})`} pointerEvents="none">
+        <title>{chapters[id].title}</title>
+        <path d="M0 -16 L12 0 L0 16 L-12 0Z" fill="#fff6d1" stroke="#78450f" strokeWidth="4"/>
+        {expanded && <text y="-23" textAnchor="middle" fill="white" stroke="#15372a" strokeWidth="5"
+          paintOrder="stroke" fontSize="20" fontWeight="700">{chapters[id].title}</text>}
+      </g>)}
       {/* Live Phone GPS Accuracy Ring & Pulsing Blue Dot / Heading Cone */}
       {gpsMode !== 'off' && (
         <g transform={`translate(${worldX}, ${worldZ})`}>

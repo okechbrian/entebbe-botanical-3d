@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { createGait, poseExplorer } from '@/lib/adventure/rangerPose';
+import { spawn } from '@/lib/adventure/motor';
 import {
   autoRigStaticHumanoidScene,
   computeHumanoidVertexSkinWeights,
@@ -149,5 +151,41 @@ describe('Automatic GPU Humanoid SkinnedMesh Rigger (ranger.glb)', () => {
     expect(rig!.hips.position.y).toBeLessThan(0.5);
     const slideFoot = sampleSkinnedPos(leftFootIdx);
     expect(slideFoot.z).toBeGreaterThan(0.25);
+
+    // The same bundled model must clear the low branch, reach and balance
+    // in Story without accumulating offsets from previous poses.
+    const player = spawn(), gait = createGait();
+    const settle = () => {
+      for (let frame=0; frame<45; frame++) poseExplorer(rig!, player, gait, 1/60);
+    };
+    settle();
+    const relaxed = sampleSkinnedPos(leftHandIdx);
+    player.low = true;
+    settle();
+    expect(rig!.hips.position.y).toBeLessThan(rig!.restHipsY-.3);
+    expect(rig!.leftLeg.rotation.x).toBeGreaterThan(1.6);
+    player.low = false;
+    player.climb = .35;
+    settle();
+    expect(sampleSkinnedPos(leftHandIdx).y).toBeGreaterThan(relaxed.y+.4);
+    player.climb = 0;
+    player.balancing = true;
+    settle();
+    expect(sampleSkinnedPos(leftHandIdx).x).toBeGreaterThan(relaxed.x+.25);
+    player.balancing = false;
+    settle();
+    expect(sampleSkinnedPos(leftHandIdx).distanceTo(relaxed)).toBeLessThan(.025);
+    gait.speed=5;
+    player.stride=2.3;
+    player.facing+=.4;
+    poseExplorer(rig!,player,gait,1/60);
+    expect(rig!.stridePhase).toBe(player.stride);
+    expect(gait.turn).toBeGreaterThan(0);
+    settle();
+    expect(Math.abs(gait.turn)).toBeLessThan(.001);
+    player.x=6;
+    player.facing=Math.PI/2;
+    settle();
+    expect(gait.incline).toBeGreaterThan(.15);
   });
 });

@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { gardensGIS } from '@/lib/gis/data';
+import { site, order, type Point } from '@/lib/adventure/fieldbook';
+import { leafClump, leafMaterial } from '@/lib/geometry/understory';
+import { clearingWeight, origin } from '@/lib/adventure/motor';
 import { pointInPolygon2D, sampleElevation } from '@/lib/gis/projection';
 import { getProceduralTextures } from '@/lib/textures/proceduralPBR';
 import {
@@ -57,7 +60,7 @@ interface TreePlacement {
   kind: 'rainforest_fig' | 'palm' | 'arboretum' | 'medicinal';
 }
 
-export function BotanicalFoliage() {
+export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
   const quality = useGardenStore((s) => s.quality);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
   const textures = useMemo(() => getProceduralTextures(), []);
@@ -87,7 +90,7 @@ export function BotanicalFoliage() {
     const arbCanopyGeo = createHardwoodCanopyGeometry();
     const papyrusHeadGeo = createPapyrusUmbelGeometry();
 
-    const figCanopyMat = new THREE.MeshStandardMaterial({ roughness: 0.84 });
+    const figCanopyMat = new THREE.MeshStandardMaterial({ vertexColors:true, roughness: 0.84 });
     applyWindSwayShader(figCanopyMat, 0.24);
 
     const palmCrownMat = new THREE.MeshStandardMaterial({
@@ -96,7 +99,7 @@ export function BotanicalFoliage() {
     });
     applyWindSwayShader(palmCrownMat, 0.34);
 
-    const arbCanopyMat = new THREE.MeshStandardMaterial({ roughness: 0.82 });
+    const arbCanopyMat = new THREE.MeshStandardMaterial({ vertexColors:true, roughness: 0.82 });
     applyWindSwayShader(arbCanopyMat, 0.2);
 
     const papyrusMat = new THREE.MeshStandardMaterial({
@@ -112,6 +115,7 @@ export function BotanicalFoliage() {
     applyWindSwayShader(lianaMat, 0.18);
 
     return {
+      shrubs:leafClump('broad'), foliage:leafMaterial(.14), flowers:leafClump('flower'),
       figTrunkGeo,
       figCanopyGeo,
       palmTrunkGeo,
@@ -129,6 +133,7 @@ export function BotanicalFoliage() {
 
   useEffect(() => {
     return () => {
+      assets.shrubs.dispose();assets.foliage.dispose();assets.flowers.dispose();
       assets.figTrunkGeo.dispose();
       assets.figCanopyGeo.dispose();
       assets.palmTrunkGeo.dispose();
@@ -187,6 +192,7 @@ export function BotanicalFoliage() {
           const cx = a[0] + (b[0] - a[0]) * u;
           const cz = a[1] + (b[1] - a[1]) * u;
 
+          if (adventure && clearingWeight(cx-origin.x,cz-origin.z)>0) continue;
           for (const side of [-1, 1] as const) {
             // Trailside fern/shrub + wildflower border (4.0m - 6.8m from centerline)
             if (rand() < (quality === 'balanced' ? 0.52 : 0.78)) {
@@ -247,6 +253,7 @@ export function BotanicalFoliage() {
     for (let i = 0; i < maxAttempts; i++) {
       const x = -280 + rand() * 820;
       const z = -540 + rand() * 1080;
+      if (adventure && clearingWeight(x-origin.x,z-origin.z)>0) continue;
       if (!pointInPolygon2D(x, z, gardensGIS.parkBoundary)) continue;
       if (x > shoreXAtZ(z) - minShoreDist) continue;
 
@@ -292,15 +299,20 @@ export function BotanicalFoliage() {
       }
     }
 
+    // Keep the specimen silhouettes and the sprint line clear, even on Ultra.
+    const sites=order.filter(id=>id!=='rainforest').map(id=>({...site(id),id}));
+    const outsideSite=(p:Point)=>!adventure||!sites.some(s=>
+      Math.abs(p.x-s.x)<9 && p.z<s.z+6 && p.z>s.z-(s.id==='arboretum'?30:11));
+    const canopy=trees.filter(outsideSite);
     return {
-      figs: trees.filter((t) => t.kind === 'rainforest_fig'),
-      palms: trees.filter((t) => t.kind === 'palm'),
-      arbs: trees.filter((t) => t.kind === 'arboretum' || t.kind === 'medicinal'),
-      shrubs,
-      blossoms,
+      figs: canopy.filter((t) => t.kind === 'rainforest_fig'),
+      palms: canopy.filter((t) => t.kind === 'palm'),
+      arbs: canopy.filter((t) => t.kind === 'arboretum' || t.kind === 'medicinal'),
+      shrubs:shrubs.filter(outsideSite),
+      blossoms:blossoms.filter(outsideSite),
       papyrus,
     };
-  }, [quality]);
+  }, [quality, adventure]);
 
   useEffect(() => {
     const dummy = new THREE.Object3D();
@@ -388,7 +400,7 @@ export function BotanicalFoliage() {
 
     // 4. Ferns & Medicinal Shrubs
     placements.shrubs.forEach((s, i) => {
-      dummy.position.set(s.x, s.y + 0.45 * s.scale, s.z);
+      dummy.position.set(s.x, s.y - .04, s.z);
       dummy.rotation.set(0, s.rotY, 0);
       dummy.scale.set(s.scale * 1.25, s.scale * 0.72, s.scale * 1.25);
       dummy.updateMatrix();
@@ -405,7 +417,7 @@ export function BotanicalFoliage() {
     const blossomPalette = ['#f43f5e', '#fb923c', '#facc15', '#e879f9', '#ff5733'];
     placements.blossoms.forEach((b, i) => {
       dummy.position.set(b.x, b.y, b.z);
-      dummy.rotation.set(i * 0.4, i * 1.1, 0);
+      dummy.rotation.set(.5, i * 1.1, .28);
       dummy.scale.setScalar(b.scale);
       dummy.updateMatrix();
       blossomRef.current?.setMatrixAt(i, dummy.matrix);
@@ -451,7 +463,7 @@ export function BotanicalFoliage() {
 
   // Advance shared GPU wind-sway clock uniform
   useFrame(({ clock }) => {
-    windUniforms.uTime.value = clock.elapsedTime;
+    if(!adventure)windUniforms.uTime.value = clock.elapsedTime;
   });
 
   const shaftColor =
@@ -466,7 +478,7 @@ export function BotanicalFoliage() {
             ref={figTrunkRef}
             args={[assets.figTrunkGeo, undefined, placements.figs.length]}
             frustumCulled={false}
-            castShadow={quality === 'ultra'}
+            castShadow={adventure || quality === 'ultra'}
             receiveShadow={quality === 'ultra'}
           >
             <meshStandardMaterial
@@ -480,7 +492,7 @@ export function BotanicalFoliage() {
             ref={figCanopyRef}
             args={[assets.figCanopyGeo, assets.figCanopyMat, placements.figs.length]}
             frustumCulled={false}
-            castShadow={quality === 'ultra'}
+            castShadow={adventure || quality === 'ultra'}
             receiveShadow={quality === 'ultra'}
           />
           <instancedMesh
@@ -500,7 +512,7 @@ export function BotanicalFoliage() {
             ref={palmTrunkRef}
             args={[assets.palmTrunkGeo, undefined, placements.palms.length]}
             frustumCulled={false}
-            castShadow={quality === 'ultra'}
+            castShadow={adventure || quality === 'ultra'}
           >
             <meshStandardMaterial color="#85715c" roughness={0.92} />
           </instancedMesh>
@@ -508,7 +520,7 @@ export function BotanicalFoliage() {
             ref={palmCrownRef}
             args={[assets.palmCrownGeo, assets.palmCrownMat, placements.palms.length]}
             frustumCulled={false}
-            castShadow={quality === 'ultra'}
+            castShadow={adventure || quality === 'ultra'}
           />
         </>
       )}
@@ -520,7 +532,7 @@ export function BotanicalFoliage() {
             ref={arbTrunkRef}
             args={[assets.arbTrunkGeo, undefined, placements.arbs.length]}
             frustumCulled={false}
-            castShadow={quality === 'ultra'}
+            castShadow={adventure || quality === 'ultra'}
             receiveShadow={quality === 'ultra'}
           >
             <meshStandardMaterial
@@ -534,7 +546,7 @@ export function BotanicalFoliage() {
             ref={arbCanopyRef}
             args={[assets.arbCanopyGeo, assets.arbCanopyMat, placements.arbs.length]}
             frustumCulled={false}
-            castShadow={quality === 'ultra'}
+            castShadow={adventure || quality === 'ultra'}
             receiveShadow={quality === 'ultra'}
           />
         </>
@@ -544,27 +556,24 @@ export function BotanicalFoliage() {
       {placements.shrubs.length > 0 && (
         <instancedMesh
           ref={shrubRef}
-          args={[undefined, undefined, placements.shrubs.length]}
+          args={[assets.shrubs, assets.foliage, placements.shrubs.length]}
           frustumCulled={false}
           receiveShadow={quality === 'ultra'}
-        >
-          <dodecahedronGeometry args={[1.05, 1]} />
-          <meshStandardMaterial color="#ffffff" roughness={0.86} />
-        </instancedMesh>
+        />
       )}
 
       {/* Tropical Heliconia & Hibiscus Trailside Blossoms */}
       {placements.blossoms.length > 0 && (
         <instancedMesh
           ref={blossomRef}
-          args={[undefined, undefined, placements.blossoms.length]}
+          args={[assets.flowers, undefined, placements.blossoms.length]}
           frustumCulled={false}
         >
-          <octahedronGeometry args={[0.24, 0]} />
+
           <meshStandardMaterial
             color="#ffffff"
             emissive="#ffffff"
-            emissiveIntensity={0.22}
+            side={THREE.DoubleSide} vertexColors emissiveIntensity={0.05}
             roughness={0.6}
           />
         </instancedMesh>

@@ -30,3 +30,46 @@
 .training figure img {width:100%;max-height:22vh;object-fit:contain}
 .training aside section {margin-block:auto;max-height:96dvh;overflow:auto;touch-action:pan-y}
 .training figcaption {font-size:12px;color:#ffda84}
+
+.training aside {z-index:45}
+.training header button {padding:0 9px;font-size:12px}
+@media(max-width:520px){.training header{gap:6px;padding:7px 9px}.training small{letter-spacing:.07em}}
+
+.training header{width:min(440px,94%);gap:9px}
+.training .context{top:max(118px,calc(env(safe-area-inset-top) + 105px))}
+@media(max-height:480px){.training .context{top:85px}}
+
+.training .discovery {position:absolute;top:calc(50% + 68px);left:50%;transform:translate(-50%,-50%);width:min(360px,88%);padding:12px 16px;border-radius:14px;background:#062b25ef;border:1px solid #e6ca8180;font-size:14px;pointer-events:none}
+.training .entry{text-align:left;border-top:1px solid #ffffff33;padding-top:10px}
+.training .entry h2{font:22px Georgia,serif}
+.training .entry p{font-size:14px;color:#d3e6d2}
+.training .context {flex-wrap:wrap;padding-inline:12px}
+@media(max-height:540px){.training .discovery{width:43%;font-size:12px;top:62%}}
+
+.training .conditions{position:absolute;left:16px;top:17px;border:1px solid #ffffff40;border-radius:20px;background:#072d27e8;color:#ffe3a7;padding:7px 12px;font-size:12px;font-weight:650;pointer-events:none;font-variant-numeric:tabular-nums}
+@media(max-width:850px){.training .conditions{top:auto;left:var(--pad);bottom:calc(var(--bottom) + 132px);font-size:11px}}
+
+.training .watch {position:absolute;bottom:calc(var(--bottom) + 62px);left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:center;background:#062922ee;padding:8px 12px;border:1px solid #78e7cc;border-radius:16px;font-size:13px;width:max-content;max-width:90%;pointer-events:none}
+.training .watch small {color:#84fcdc}
+.training .watch button {padding:0 12px;white-space:nowrap}
+.training .watch[data-ready=true] button {background:#84fcdc;color:#052e26}
+@media(max-width:760px){.training .watch{bottom:calc(var(--bottom) + 176px)}}
+@media(max-height:520px){.training .watch{bottom:8px;max-width:calc(100% - 310px);font-size:11px;gap:4px;padding:4px 6px}}
+
+.training .melody {display:grid;gap:6px;text-align:center;padding:8px}
+.training .notes {display:flex;gap:4px}
+.training .notes button {flex:1;padding:0 6px;font-size:12px}
+.training .notes button[data-lit=true] {color:#182f24;background:#ffdf87;transform:translateY(-4px)}
+@media(max-width:460px),(max-height:520px){
+  .training .notes button {white-space:normal;min-width:36px;font-size:11px;padding:2px}
+  .training .melody {width:min(340px,96%);max-width:96%}
+}
+@media(max-height:520px){.training .melody{bottom:34%}}
+
+.training .sky-watch {max-width:min(95%,480px);gap:6px}
+.training .sky-watch button {padding:0 9px}
+@media(max-height:520px){.training .sky-watch{max-width:calc(100% - 308px);font-size:11px}}
+
+.training .sky-brief {display:grid;width:min(375px,94%);padding:14px;gap:8px;pointer-events:auto}
+.training .sky-brief div {display:flex;justify-content:space-between}
+@media(max-height:520px){.training .sky-brief{bottom:50%;transform:translate(-50%,50%);max-height:68vh;overflow:auto;touch-action:pan-y}}

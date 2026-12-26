@@ -5,6 +5,25 @@ export const windUniforms = {
   uTime: { value: 0 },
 };
 
+// Adjacent faces share the same displacement, even after conversion to
+// non-indexed triangles. Darken interior foliage and sun-light the upper tips.
+function canopy(geo:THREE.BufferGeometry){
+  const pos=geo.attributes.position;
+  const colors=new Float32Array(pos.count*3);
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    const variation=Math.sin(x*4.2+z*2.4)*Math.cos(y*5-z*.6);
+    const scale=1+.083*variation;
+    pos.setXYZ(i,x*scale,y+.28*variation,z*scale);
+    const light=.68+.54*THREE.MathUtils.smoothstep(y,-2,2.6)+.22*variation;
+    colors.set([light*(.89+.08*y),light,.84*light],3*i);
+  }
+  geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 function normalizeGeo(raw: THREE.BufferGeometry): THREE.BufferGeometry {
   const geo = raw.index ? raw.toNonIndexed() : raw.clone();
   if (!geo.attributes.normal) geo.computeVertexNormals();
@@ -89,7 +108,7 @@ export function createMultiLobeCanopyGeometry(): THREE.BufferGeometry {
     parts.push(g);
   }
 
-  return safeMerge(parts);
+  return canopy(safeMerge(parts));
 }
 
 /**
@@ -130,23 +149,24 @@ export function createPalmCrownGeometry(): THREE.BufferGeometry {
     const tierPitch = i % 2 === 0 ? 0.18 : -0.14;
     const length = i % 2 === 0 ? 4.4 : 3.8;
 
-    // Build an arched, tapered palm frond blade with 5 segments
-    const segs = 5;
-    const frond = new THREE.PlaneGeometry(1.15, length, 2, segs);
-    const pos = frond.attributes.position;
-    for (let v = 0; v < pos.count; v++) {
-      const lx = pos.getX(v);
-      const ly = pos.getY(v) + length * 0.5; // 0 at stem base -> length at tip
-      const t = Math.max(0, Math.min(1, ly / length));
-      // Taper width toward tip & base
-      const widthProfile = Math.sin(Math.pow(t, 0.72) * Math.PI);
-      const archY = Math.sin(t * Math.PI * 0.85) * 1.1 - t * t * 1.65;
-      // V-fold leaf cross section
-      const foldY = -Math.abs(lx) * 0.18;
-      pos.setX(v, lx * widthProfile);
-      pos.setY(v, archY + foldY);
-      pos.setZ(v, ly);
+    // A narrow central stalk with pairs of swept leaflets. Individual tips
+    // droop below the rachis and leave gaps in the silhouette.
+    const vertices:number[]=[];
+    const arch=(t:number)=>Math.sin(t*Math.PI*.85)*1.1-t*t*1.65;
+    for(let k=0;k<12;k++){
+      const a=k/12,b=(k+1)/12;
+      const width=.1+.78*Math.sin(Math.PI*a)**.66;
+      const y=arch(a),z=a*length,end=b*length;
+      for(const sign of [-1,1]){
+        vertices.push(0,y,z,sign*.055,y,z,0,arch(b),end,
+          sign*.055,y,z,sign*.055,arch(b),end,0,arch(b),end);
+        const tip=sign*width;
+        vertices.push(0,y,z,tip*.6,y-.05,z+.33,0,arch(b),end,
+          tip*.6,y-.05,z+.33,tip,y-width*.6,z+.54,0,arch(b),end);
+      }
     }
+    const frond=new THREE.BufferGeometry();
+    frond.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     frond.rotateX(tierPitch);
     frond.rotateY(angle);
     frond.computeVertexNormals();
@@ -193,7 +213,7 @@ export function createHardwoodCanopyGeometry(): THREE.BufferGeometry {
     g.translate(x, y, z);
     parts.push(g);
   }
-  return safeMerge(parts);
+  return canopy(safeMerge(parts));
 }
 
 /**
@@ -217,7 +237,8 @@ export function createPapyrusUmbelGeometry(): THREE.BufferGeometry {
  */
 export function applyWindSwayShader(
   material: THREE.MeshStandardMaterial,
-  strength = 0.22
+  strength = 0.22,
+  rooted = false
 ): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = windUniforms.uTime;
@@ -237,11 +258,12 @@ export function applyWindSwayShader(
         vec3 instPos = vec3(0.0);
       #endif
       float windPhase = uTime * 1.45 + instPos.x * 0.07 + instPos.z * 0.05;
-      float swayFactor = clamp((position.y + 1.5) * 0.22, 0.0, 1.6);
+      float swayFactor = ${rooted?'smoothstep(0.0, 1.45, position.y)':'clamp((position.y + 1.5) * 0.22, 0.0, 1.6)'};
+      swayFactor *= .8 + .32 * sin(.64 * uTime + instPos.x * .15 + instPos.z * .12);
       transformed.x += sin(windPhase + position.z * 0.4) * uWindStrength * swayFactor;
       transformed.z += cos(windPhase * 0.85 + position.x * 0.4) * uWindStrength * 0.7 * swayFactor;`
     );
   };
-  material.customProgramCacheKey = () => `ebg-wind-sway-${strength.toFixed(2)}`;
+  material.customProgramCacheKey = () => `ebg-wind-sway-${strength.toFixed(2)}-${rooted}`;
   material.needsUpdate = true;
 }

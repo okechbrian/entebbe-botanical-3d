@@ -29,6 +29,7 @@ import {
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { soundscape } from '@/lib/audio/soundscape';
 import { computeRangerExpression } from '@/lib/character/rangerExpressions';
+import { roamSurface, safeRoamStart, walkGarden } from '@/lib/gis/freeRoam';
 import { classifySurfaceAtPoint } from '@/lib/weather/hydrology';
 import {
   findNearestInteractable,
@@ -122,7 +123,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const camDistanceOffsetRef = useRef(0);
   const cornerLookLeadRef = useRef(0);
   const smoothPanTargetRef = useRef(0);
-  const freePosRef = useRef({ x: -220, z: -25, initialized: false });
+  const freePosRef = useRef({ x: -220, z: -25, revision: -1, hydro: null as ReturnType<typeof useGardenStore.getState>["hydrology"] | null });
   const waterWarningTimerRef = useRef(0);
   const isDraggingLookRef = useRef(false);
   const freeLookHoldRef = useRef(0);
@@ -212,7 +213,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const delta = Math.min(0.05, rawDelta);
     const state = useGardenStore.getState();
     const isLiveGPS = state.mode === 'tour' && state.gpsMode === 'live';
-    if (state.mode === 'runner' && state.isPaused) return;
+    if (state.isPaused && (state.mode === 'runner' || (!isLiveGPS && state.tourControlMode === 'free_roam'))) return;
     if (state.mode !== 'runner' || state.runnerState === 'playing') {
       gameplayTimeRef.current += delta;
     }
@@ -324,10 +325,17 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     }
 
     if (isFreeRoam) {
-      if (!freePosRef.current.initialized) {
-        freePosRef.current.x = state.worldX;
-        freePosRef.current.z = state.worldZ;
-        freePosRef.current.initialized = true;
+      const pos = freePosRef.current;
+      if (pos.revision !== state.roamRevision) {
+        pos.x = state.worldX;
+        pos.z = state.worldZ;
+        pos.revision = state.roamRevision;
+        pos.hydro = null;
+        waterWarningTimerRef.current = 0;
+      }
+      if (pos.hydro !== state.hydrology) {
+        Object.assign(pos, safeRoamStart(pos.x, pos.z, state.hydrology));
+        pos.hydro = state.hydrology;
       }
 
       if (state.isSeated && state.seatedBenchId) {
@@ -359,37 +367,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
           const uz = dirZ / dirNorm;
 
           const baseWalkSpeed = freeRoamInput.sprint ? 7.8 : 4.9;
-          const curSurface = classifySurfaceAtPoint(
-            freePosRef.current.x,
-            freePosRef.current.z,
-            state.hydrology
-          );
-          const moveSpeed = baseWalkSpeed * inputMag * curSurface.speedMultiplier;
-          isWading = curSurface.surface === 'shallow_water';
-
-          const candX = Math.max(-248, Math.min(286, freePosRef.current.x + ux * moveSpeed * delta));
-          const candZ = Math.max(-166, Math.min(204, freePosRef.current.z + uz * moveSpeed * delta));
-          const candSurface = classifySurfaceAtPoint(candX, candZ, state.hydrology);
-
-          if (!candSurface.blocked) {
-            freePosRef.current.x = candX;
-            freePosRef.current.z = candZ;
-            speed = moveSpeed;
-          } else {
-            // Smoothly slide along shoreline edge instead of hard-stopping
-            const slideX = classifySurfaceAtPoint(candX, freePosRef.current.z, state.hydrology);
-            const slideZ = classifySurfaceAtPoint(freePosRef.current.x, candZ, state.hydrology);
-            if (!slideX.blocked) {
-              freePosRef.current.x = candX;
-              speed = moveSpeed * 0.65;
-            } else if (!slideZ.blocked) {
-              freePosRef.current.z = candZ;
-              speed = moveSpeed * 0.65;
-            } else {
-              speed = 0;
-            }
-            waterWarningTimerRef.current = 2.4;
-          }
+          const next = walkGarden(pos.x, pos.z, ux, uz, baseWalkSpeed * inputMag, delta, state.hydrology);
+          pos.x = next.x;
+          pos.z = next.z;
+          speed = next.speed;
+          isWading = next.wading;
+          if (next.water) waterWarningTimerRef.current = 2.4;
           targetHeading = Math.atan2(ux, uz);
         } else {
           const curSurface = classifySurfaceAtPoint(
@@ -407,7 +390,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       activeZoneId = findNearestZoneId(wx, wz);
       cornerLookLeadRef.current *= 1 - expDampFactor(6, delta);
     } else {
-      freePosRef.current.initialized = false;
+      freePosRef.current.revision = -1;
 
       if (!state.isPaused && !isLiveGPS) {
         if (state.mode === 'runner') {
@@ -921,7 +904,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       if (state.mode === 'tour') {
         const nearestItem = findNearestInteractable(wx, wz, state.hydrology);
         state.setNearbyInteractable(nearestItem);
-        const surf = classifySurfaceAtPoint(wx, wz, state.hydrology);
+        const surf = (isFreeRoam ? roamSurface : classifySurfaceAtPoint)(wx, wz, state.hydrology);
         const warn =
           waterWarningTimerRef.current > 0
             ? 'Deep Lake Victoria water ahead — stay on shore or use the timber pier'

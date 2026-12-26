@@ -2,6 +2,8 @@
 
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { CycleContext } from './CycleContext';
+import { useContext } from 'react';
 import { useFrame } from '@react-three/fiber';
 import {
   ENTRY_GATES,
@@ -32,6 +34,7 @@ export function InteractiveMarkers() {
   const poiSearchQuery = useGardenStore((s) => s.poiSearchQuery);
   const customWaypoints = useGardenStore((s) => s.customWaypoints);
 
+  const cycle=useContext(CycleContext);
   const monkeyGroupRef = useRef<THREE.Group>(null);
   const kingfisherRef = useRef<THREE.Group>(null);
 
@@ -63,13 +66,16 @@ export function InteractiveMarkers() {
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
+    const quiet=cycle && (cycle.now.night||cycle.now.rain>.55);
     if (monkeyGroupRef.current) {
+      monkeyGroupRef.current.visible=!quiet;
       monkeyGroupRef.current.children.forEach((m, idx) => {
         m.position.y = 7.5 + Math.sin(t * 2.1 + idx * 1.7) * 0.9;
         m.position.x = Math.cos(t * 0.6 + idx * 2.1) * 2.8;
       });
     }
     if (kingfisherRef.current) {
+      kingfisherRef.current.visible=!quiet;
       kingfisherRef.current.position.x = kingfisherPos[0] + Math.cos(t * 0.8) * 9;
       kingfisherRef.current.position.z = kingfisherPos[1] + Math.sin(t * 0.8) * 9;
       kingfisherRef.current.position.y = kingfisherBaseY + 4.8 + Math.sin(t * 3.2) * 0.6;

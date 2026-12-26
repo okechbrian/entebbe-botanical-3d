@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { useFrame } from '@react-three/fiber';
+import { WaterSurface } from './WaterSurface';
 import { useTexture } from '@react-three/drei';
 import { gardensGIS, satelliteMeta } from '@/lib/gis/data';
 import { pointInPolygon2D, sampleElevation } from '@/lib/gis/projection';
@@ -27,7 +28,7 @@ function buildShorelineEastXLookup(): (z: number) => number {
   };
 }
 
-export function TerrainAndShore() {
+export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boolean;shower?:boolean}) {
   const mode = useGardenStore((s) => s.mode);
   const quality = useGardenStore((s) => s.quality);
   const weather = useGardenStore((s) => s.weather);
@@ -294,7 +295,7 @@ export function TerrainAndShore() {
     }
   });
 
-  const wetnessNorm = Math.max(0, Math.min(1, hydrology.groundWetnessPct / 100));
+  const wetnessNorm = Math.max(shower?.88:0, Math.min(1, hydrology.groundWetnessPct / 100));
   const terrainRoughness = 0.89 - wetnessNorm * 0.42;
   const murramRoughness = 0.88 - wetnessNorm * 0.56;
   const murramTint = wetnessNorm > 0.62 ? '#9e5934' : wetnessNorm > 0.35 ? '#b86b40' : '#c87a4b';
@@ -380,7 +381,7 @@ export function TerrainAndShore() {
       {/* Lake Victoria Water Surface (Dynamically Rises & Falls with Live Hydrology / Surge Level) */}
       <mesh ref={waterMeshRef} position={[850, hydrology.waterLevelY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[2600, 2600]} />
-        <meshStandardMaterial
+        {adventure?<WaterSurface kind="lake"/>:<meshStandardMaterial
           ref={waterMatRef}
           color={
             hydrology.lakeSurgeCm >= 45
@@ -397,7 +398,7 @@ export function TerrainAndShore() {
           opacity={0.94}
           normalMap={textures.waterNormal}
           normalScale={new THREE.Vector2(0.45, 0.45)}
-        />
+        />}
       </mesh>
 
       {/* Real Polygon-Aligned OSM Park Buildings & Terracotta/Thatch Roofs */}

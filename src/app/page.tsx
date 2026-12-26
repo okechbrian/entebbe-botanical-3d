@@ -1,6 +1,7 @@
 'use client';
 
-import dynamic from 'next/dynamic';
+import { usePathname } from 'next/navigation';
+import Adventure from './expedition/3d/Adventure';
 import { useEffect, useRef } from 'react';
 import { TopBar } from '@/components/hud/TopBar';
 import { MiniMap } from '@/components/hud/MiniMap';
@@ -22,29 +23,18 @@ import {
   queueCornerPan,
 } from '@/lib/runner/inputPhysics';
 
-const GardenCanvas = dynamic(
-  () => import('@/components/scene/GardenCanvas').then((m) => m.GardenCanvas),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-screen w-screen flex-col items-center justify-center bg-[#071912] text-emerald-100">
-        <div className="h-10 w-10 animate-spin rounded-full border-2 border-emerald-400 border-t-transparent" />
-        <p className="mt-4 text-sm font-medium">
-          Loading Entebbe Botanical Gardens 3D GIS Terrain & Canopy...
-        </p>
-        <p className="mt-1 text-xs text-emerald-300/70">
-          0.06307°N, 32.47772°E · Lake Victoria Peninsula
-        </p>
-      </div>
-    ),
-  }
-);
-
 export default function HomePage() {
+  const story=usePathname()==='/expedition/3d';
+  const roaming=useGardenStore(s=>s.mode==='tour' && s.gpsMode!=='live' && s.tourControlMode==='free_roam');
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const touchFiredRef = useRef(false);
 
   useEffect(() => {
+    const initial = useGardenStore.getState();
+    if ((story || new URLSearchParams(window.location.search).get('roam') === 'rainforest') && initial.gpsMode === 'off') {
+      initial.setTourControlMode('free_roam');
+      initial.navigateToZone('rainforest', 'Rainforest', true);
+    }
     const unlockAudio = () => {
       if (useGardenStore.getState().audioEnabled) {
         soundscape.init();
@@ -75,6 +65,7 @@ export default function HomePage() {
         return;
       }
       const s = useGardenStore.getState();
+      if(s.mode==='tour' && s.tourControlMode==='free_roam' && s.gpsMode!=='live')return;
       const canQueueJunctionTurn =
         liveTraversalSnapshot.hasMultiFork && liveTraversalSnapshot.remainingMeters <= 18;
 
@@ -204,6 +195,7 @@ export default function HomePage() {
 
     const onWindowBlur = () => {
       heldKeys.clear();
+      freeRoamInput.joyForward = freeRoamInput.joyRight = 0;
       syncFreeRoamAxes();
     };
 
@@ -211,18 +203,24 @@ export default function HomePage() {
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onWindowBlur);
     return () => {
+      onWindowBlur();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
-  }, []);
+  }, [story]);
 
   return (
     <main
       className="relative h-screen w-screen overflow-hidden bg-[#071912]"
       onTouchStart={(e) => {
+        const s = useGardenStore.getState();
+        if (s.mode === 'tour' && (s.tourControlMode === 'free_roam' || s.gpsMode === 'live')) {
+          touchStartRef.current = null;
+          return;
+        }
         const t = e.touches[0];
         if (t) {
           touchStartRef.current = { x: t.clientX, y: t.clientY };
@@ -270,18 +268,20 @@ export default function HomePage() {
         touchFiredRef.current = false;
       }}
     >
-      <GardenCanvas />
-      <TopBar />
-      <QuickNavBar />
-      <WeatherDispatchHUD />
+      <Adventure active={roaming}/>
+      {!roaming&&<>
+        <TopBar />
+        <QuickNavBar />
+        <WeatherDispatchHUD />
+        <RangerPortraitBadge />
+        <RunnerHUD />
+      </>}
       <InteractionPromptHUD />
       <LiveGPSController />
       <MultiplayerController />
       <MiniMap />
       <ZoneSelector />
       <SpecimenDrawer />
-      <RangerPortraitBadge />
-      <RunnerHUD />
     </main>
   );
 }

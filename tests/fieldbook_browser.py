@@ -1,0 +1,61 @@
+"""Use python tests/adventure_browser.py PORT --fieldbook for all five pages."""
+from pathlib import Path
+import tempfile
+
+def recover_pages(page):
+    canvas = page.locator('canvas[data-pose]').element_handle()
+    def visit(index, title):
+        page.keyboard.press('g')
+        page.get_by_role('button', name='Teleport', exact=True).nth(index).click()
+        page.locator('header small', has_text=title).wait_for(timeout=20000)
+        page.wait_for_function('() => window.level() > .00005',timeout=18000)
+        page.wait_for_timeout(900)
+        page.screenshot(path=Path(tempfile.gettempdir())/('field-site-'+str(index)+'.png'))
+    def award(count):
+        page.locator('.discovery small', has_text=str(count)+' / 5' if count<5 else 'FIELDBOOK COMPLETE').wait_for(timeout=18000)
+        print('Fieldbook pages',count,flush=True)
+        assert canvas.evaluate("el=>el===document.querySelector('canvas[data-pose]')")
+    def until(condition):
+        page.wait_for_function("""() => {
+            const [x,y,z]=document.querySelector('canvas[data-pose]').dataset.pose.split(',').map(Number);
+            return """+condition+";}",timeout=18000)
+    visit(0,'Brass Compass')
+    page.mouse.move(340,310)
+    page.mouse.down()
+    page.mouse.move(515,310,steps=3)
+    page.mouse.up()
+    award(2)
+    visit(2,'Missing Label')
+    page.keyboard.down('w')
+    page.keyboard.down('d')
+    until('x > -53.5')
+    page.keyboard.up('d')
+    until('z < 177.8')
+    page.keyboard.up('w')
+    page.get_by_role('button',name='Check label · F').click(timeout=14000)
+    award(3)
+    visit(3,'Race the Wind')
+    # Zigzag through the gold hoops at full speed.
+    page.keyboard.down('Shift')
+    page.keyboard.down('w')
+    until('z < 294.4')
+    page.keyboard.down('a')
+    until('x < 47.9')
+    page.keyboard.up('a')
+    until('z < 287.8')
+    page.keyboard.down('d')
+    until('x > 52.8')
+    page.keyboard.up('d')
+    until('z < 280.7')
+    page.keyboard.down('a')
+    until('x < 51.0')
+    page.keyboard.up('a')
+    until('z < 273.0')
+    page.keyboard.up('w')
+    page.keyboard.up('Shift')
+    award(4)
+    visit(4,'Silver Dive')
+    page.keyboard.press('c')
+    page.locator('h1',has_text='Record it now').wait_for(timeout=20000)
+    page.keyboard.press('f')
+    award(5)

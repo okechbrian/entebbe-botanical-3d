@@ -46,7 +46,7 @@ export function InteractionPromptHUD() {
         <button
           type="button"
           onClick={triggerNearbyInteraction}
-          className="pointer-events-auto fixed bottom-[4.35rem] right-2.5 z-20 flex max-w-[16rem] cursor-pointer items-center gap-2 rounded-2xl border border-amber-300/55 bg-emerald-950/92 px-3 py-2 text-left shadow-2xl backdrop-blur-md transition hover:scale-[1.02] hover:border-amber-200 sm:bottom-[4.85rem] sm:right-4 sm:max-w-xs"
+          className="pointer-events-auto fixed bottom-[10rem] right-2.5 z-20 flex max-w-[16rem] cursor-pointer items-center gap-2 rounded-2xl border border-amber-300/55 bg-emerald-950/92 px-3 py-2 text-left shadow-2xl backdrop-blur-md transition hover:scale-[1.02] hover:border-amber-200 sm:bottom-[10rem] sm:right-4 sm:max-w-xs"
         >
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-400 font-mono text-xs font-extrabold text-amber-950 shadow">
             E

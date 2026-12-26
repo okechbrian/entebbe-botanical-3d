@@ -30,6 +30,7 @@ export interface AutoRiggedHumanoid {
 }
 
 export interface AutoRigPoseInput {
+  stridePhase?: number;
   speed: number;
   isJumping: boolean;
   isSliding: boolean;
@@ -407,7 +408,9 @@ export function poseAutoRiggedHumanoid(rig: AutoRiggedHumanoid, input: AutoRigPo
   rig.curWadeBlend += (targetWade - rig.curWadeBlend) * expDampFactor(10, dt);
 
   // Advance stride cycle smoothly proportional to speed
-  if (isMoving && !isJumping && !isSliding) {
+  if (input.stridePhase !== undefined) {
+    rig.stridePhase = input.stridePhase;
+  } else if (isMoving && !isJumping && !isSliding) {
     const cadence = 1.35 + rig.curRunBlend * 0.22 - rig.curWadeBlend * 0.25;
     rig.stridePhase += dt * Math.min(24, speed) * cadence;
   }

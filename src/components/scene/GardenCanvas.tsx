@@ -5,6 +5,10 @@ import * as THREE from 'three';
 import { Canvas } from '@react-three/fiber';
 import { Sky } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
+import { GardenSky } from './GardenSky';
+import type { Cycle } from '@/lib/adventure/cycle';
+import { CycleContext } from './CycleContext';
+import { DawnLight } from './DawnLight';
 import { TerrainAndShore } from './TerrainAndShore';
 import { ParkLandmarks } from './ParkLandmarks';
 import { FloodHazards3D } from './FloodHazards3D';
@@ -19,9 +23,9 @@ import { FPSGovernor } from './FPSGovernor';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import { computeEntebbeAtmosphere } from '@/lib/weather/entebbeSolar';
 
-export function GardenCanvas({ children }: { children?: React.ReactNode }) {
+export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boolean; children?: React.ReactNode; cycle?:Cycle|null }) {
   const quality = useGardenStore((s) => s.quality);
-  // The White Flash takes place at dawn. Keep real-time lighting in the tour.
+  // Adventure uses its own clock; the guided tour retains Entebbe time.
   const timeOfDay = useGardenStore((s) => children ? 'morning' : s.timeOfDay);
   const weather = useGardenStore((s) => s.weather);
   const [clockTick, setClockTick] = useState(0);
@@ -48,7 +52,7 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
 
   return (
     <Canvas
-      shadows={!children && isUltra}
+      shadows={children?'soft':isUltra}
       dpr={dpr}
       camera={{
         fov: children ? 64 : 56,
@@ -65,23 +69,24 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
       className="h-full w-full"
     >
       {/* Equatorial Sky & Atmospheric Fog */}
-      <Sky
+      <CycleContext.Provider value={cycle}>
+      {cycle?<GardenSky cycle={cycle}/>:<Sky
         distance={4500}
         sunPosition={atm.sunPosition}
         turbidity={isRain ? 12 : atm.turbidity}
         rayleigh={isRain ? 0.6 : atm.rayleigh}
-      />
+      />}
       <fogExp2
         attach="fog"
         args={
           children
-            ? ['#bcd1ae', 0.033]
+            ? ['#c2d9cf', 0.008]
             : [isRain ? '#697b7a' : atm.fogColor, isRain ? atm.fogDensity + 0.0014 : atm.fogDensity]
         }
       />
 
       {/* Equatorial Sunlight + Forest Fill */}
-      {children && <directionalLight position={[6, 9, 7]} intensity={1.18} color="#fff0cf" />}
+      {cycle ? <DawnLight cycle={cycle}/> : <>
       <hemisphereLight
         args={[isRain ? '#94a3b8' : atm.hemiSky, atm.hemiGround, isRain ? 0.65 : atm.hemiIntensity]}
       />
@@ -100,25 +105,22 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
         shadow-camera-bottom={-420}
         shadow-bias={-0.0005}
       />
+      </>}
 
       {/* Adaptive FPS Governor & On-Demand Postcard Snapshot */}
       <FPSGovernor />
 
       {/* World Layers */}
-      {children ?? (
-        <>
-          <TerrainAndShore />
-          <ParkLandmarks />
-          <FloodHazards3D />
-          <RouteGuidanceRibbon />
-          <BotanicalFoliage />
-          <WeatherAndShoreEffects />
-          <RunnerEntities collectedSeedIds={collectedSeedIds} />
-          <ExplorerCharacter collectedSeedIds={collectedSeedIds} />
-          <RemotePlayers />
-          <InteractiveMarkers />
-        </>
-      )}
+      <TerrainAndShore adventure={Boolean(children)} shower={cycle?.now.weather==='Rain'}/>
+      <ParkLandmarks />
+      <FloodHazards3D />
+      <RouteGuidanceRibbon />
+      <BotanicalFoliage adventure={Boolean(children)} />
+      <WeatherAndShoreEffects />
+      <RunnerEntities collectedSeedIds={collectedSeedIds} />
+      {children ?? <ExplorerCharacter collectedSeedIds={collectedSeedIds} />}
+      <group visible={!solo}><RemotePlayers /></group>
+      <InteractiveMarkers />
 
       {/* Multi-Pass Bloom & Vignette strictly on Ultra preset for 60 FPS mobile/laptop speed */}
       {!children && isUltra && (
@@ -131,6 +133,7 @@ export function GardenCanvas({ children }: { children?: React.ReactNode }) {
           <Vignette eskil={false} offset={0.22} darkness={0.35} />
         </EffectComposer>
       )}
+      </CycleContext.Provider>
     </Canvas>
   );
 }

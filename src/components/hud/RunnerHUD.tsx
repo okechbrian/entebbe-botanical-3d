@@ -35,6 +35,7 @@ export function RunnerHUD() {
   const mode = useGardenStore((s) => s.mode);
   const isPaused = useGardenStore((s) => s.isPaused);
   const tourSpeed = useGardenStore((s) => s.tourSpeed);
+  const liveGPS = useGardenStore((s) => s.gpsMode === 'live');
   const tourControlMode = useGardenStore((s) => s.tourControlMode);
   const currentSurface = useGardenStore((s) => s.currentSurface);
   const plannedRoute = useGardenStore((s) => s.plannedRoute);
@@ -626,9 +627,9 @@ export function RunnerHUD() {
       )}
 
       {/* Mobile-Only Compact Left-Thumb Free-Roam Stick (Far Bottom-Left Corner — Center Character 100% Unobstructed!) */}
-      {mode === 'tour' && tourControlMode === 'free_roam' && (
+      {mode === 'tour' && !liveGPS && tourControlMode === 'free_roam' && !isPaused && (
         <div
-          className="pointer-events-auto fixed bottom-3 left-2.5 z-20 flex h-20 w-20 touch-none items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-950/75 shadow-2xl backdrop-blur-md sm:hidden"
+          className="pointer-events-auto fixed bottom-3 left-2.5 z-20 flex h-20 w-20 touch-none items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-950/75 shadow-2xl backdrop-blur-md [@media(pointer:coarse)]:flex sm:hidden"
           onPointerDown={(e) => {
             e.stopPropagation();
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -689,7 +690,9 @@ export function RunnerHUD() {
             onClick={() =>
               setTourControlMode(tourControlMode === 'free_roam' ? 'auto_trail' : 'free_roam')
             }
-            title="Switch between GTA Free-Roam on Grass (WASD) and Auto-Trail Walk"
+            disabled={liveGPS}
+            aria-pressed={tourControlMode === 'free_roam'}
+            title={liveGPS ? 'End GPS tracking to roam' : 'Switch between walking freely and following trails'}
             className={`flex cursor-pointer items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition sm:px-2.5 sm:text-xs ${
               tourControlMode === 'free_roam'
                 ? 'bg-amber-400 text-amber-950 shadow'
@@ -756,11 +759,17 @@ export function RunnerHUD() {
               </div>
             </>
           ) : (
+            <>
+            <button type="button" onClick={togglePause} aria-label={isPaused ? 'Resume Walk' : 'Pause Walk'}
+              className="rounded-lg bg-emerald-500 p-1.5 text-emerald-950">
+              {isPaused ? <Play size={14} /> : <Pause size={14} />}
+            </button>
             <div className="hidden items-center gap-1.5 rounded-xl bg-black/35 px-2.5 py-1 text-[11px] text-emerald-200/90 sm:flex">
               <span className="capitalize text-amber-200">{currentSurface.replace('_', ' ')}</span>
               <span className="text-white/25">·</span>
               <span>WASD + Drag</span>
             </div>
+            </>
           )}
         </div>
       )}

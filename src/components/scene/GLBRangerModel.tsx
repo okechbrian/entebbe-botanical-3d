@@ -257,6 +257,9 @@ export function GLBRangerModel({
     }
 
     const clipNames = loadedGltf.animations.map((c) => c.name);
+    if(showFieldPack)cloned.traverse(obj=>{
+      if(obj instanceof THREE.Mesh){obj.castShadow=true;obj.receiveShadow=true;}
+    });
     const matched = matchAnimationClips(clipNames);
     return { scene: cloned, animations: loadedGltf.animations, matched, autoRig };
   }, [loadedGltf, targetHeightMeters, facingYawOffset, showFieldPack]);

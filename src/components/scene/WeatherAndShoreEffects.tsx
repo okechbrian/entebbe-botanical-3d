@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { CycleContext } from './CycleContext';
+import { useContext, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { gardensGIS } from '@/lib/gis/data';
@@ -22,8 +23,9 @@ export function WeatherAndShoreEffects() {
   const foamMeshRef = useRef<THREE.Mesh>(null);
   const foamMatRef = useRef<THREE.MeshBasicMaterial>(null);
 
-  const showRain = weather === 'rain' || hydrology.isRaining;
-  const showFireflies = computeEntebbeAtmosphere(timeOfDay, new Date()).showFireflies;
+  const cycle=useContext(CycleContext);
+  const showRain = cycle?cycle.now.rain>.02:weather === 'rain' || hydrology.isRaining;
+  const showFireflies = cycle?cycle.now.daylight<.45:computeEntebbeAtmosphere(timeOfDay, new Date()).showFireflies;
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
@@ -103,7 +105,12 @@ export function WeatherAndShoreEffects() {
 
   useFrame(({ clock }, rawDelta) => {
     const dt = Math.min(0.05, rawDelta);
-    const t = clock.elapsedTime;
+    const t = cycle?.now.seconds??clock.elapsedTime;
+    if (rainRef.current){
+      rainRef.current.visible=showRain;
+      if(cycle)rainRef.current.count=Math.ceil(RAIN_COUNT*cycle.now.rain);
+    }
+    if(fireflyRef.current)fireflyRef.current.visible=showFireflies;
 
     // Pulse Lake Victoria shoreline foam edge & rise with live lake level
     if (foamMatRef.current) {
@@ -123,7 +130,7 @@ export function WeatherAndShoreEffects() {
         const drop = rainDrops[i];
         drop.y -= drop.speed * dt;
         if (drop.y < 0.2) drop.y = 22 + Math.random() * 4;
-        dummy.position.set(cx + drop.dx, drop.y, cz + drop.dz);
+        dummy.position.set(cx + drop.dx, drop.y+(cycle?camera.position.y-6:0), cz + drop.dz);
         dummy.rotation.set(0.08, 0, 0.06);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -142,8 +149,14 @@ export function WeatherAndShoreEffects() {
           f.y + Math.cos(t * 1.1 + f.phase) * 0.6,
           f.z + Math.cos(t * 0.6 + f.phase) * 1.8
         );
+        if(cycle){
+          const wrap=(n:number)=>n-38*Math.floor((n+19)/38);
+          dummy.position.set(camera.position.x+wrap(f.x-camera.position.x)+Math.sin(t*.7+f.phase),
+            camera.position.y-2+f.y*.52+Math.cos(t+f.phase)*.48,
+            camera.position.z+wrap(f.z-camera.position.z)+Math.cos(t*.6+f.phase));
+        }
         dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(pulse);
+        dummy.scale.setScalar(cycle?pulse*.41*(1-cycle.now.rain*.72):pulse);
         dummy.updateMatrix();
         fireflyRef.current.setMatrixAt(i, dummy.matrix);
       }
@@ -166,7 +179,7 @@ export function WeatherAndShoreEffects() {
       </mesh>
 
       {/* Tropical Rain Shower Streaks */}
-      {showRain && (
+      {(cycle||showRain) && (
         <instancedMesh ref={rainRef} args={[undefined, undefined, RAIN_COUNT]} frustumCulled={false}>
           <cylinderGeometry args={[0.012, 0.012, 0.9, 3]} />
           <meshBasicMaterial color="#cbd5e1" transparent opacity={0.48} depthWrite={false} />
@@ -174,7 +187,7 @@ export function WeatherAndShoreEffects() {
       )}
 
       {/* Rainforest Sunset & Equatorial Night Fireflies */}
-      {showFireflies && (
+      {(cycle||showFireflies) && (
         <instancedMesh
           ref={fireflyRef}
           args={[undefined, undefined, FIREFLY_COUNT]}

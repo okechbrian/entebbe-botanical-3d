@@ -3,6 +3,8 @@ import type { CustomFieldWaypoint, POICategory, ZoneId } from '../gis/types';
 import type { RangerExpression, WardrobePreset } from '../character/rangerExpressions';
 import { gardensGIS, gardenZones, poiWorldPositions, trailGraph } from '../gis/data';
 import type { DirectedEdgeRef, TurnOption } from '../gis/trailGraph';
+import { safeRoamStart } from '../gis/freeRoam';
+import { snapWorldToNearestTrail } from '../gis/phoneGps';
 import { planGPSRoute } from '../gis/liveNavigation';
 import {
   advanceMissions,
@@ -117,6 +119,7 @@ interface GardenStore {
   isWeatherBriefingOpen: boolean;
   satelliteEnabled: boolean;
   tourControlMode: TourControlMode;
+  roamRevision: number;
   isSeated: boolean;
   seatedBenchId: string | null;
   nearbyInteractable: (WorldInteractable & { distance: number }) | null;
@@ -295,6 +298,21 @@ interface GardenStore {
   crashRunner: (reason: string) => void;
 }
 
+function roamJump(s: GardenStore, x: number, z: number) {
+  if (s.tourControlMode !== 'free_roam') return {};
+  const start = safeRoamStart(x, z, s.hydrology);
+  return {
+    worldX: start.x, worldZ: start.z, roamRevision: s.roamRevision + 1,
+    isSeated: false, seatedBenchId: null, nearbyInteractable: null, activeInteraction: null,
+  };
+}
+
+function trailOrigin(s: GardenStore) {
+  if (s.tourControlMode !== 'free_roam' || s.gpsMode === 'live') return s;
+  const snap = snapWorldToNearestTrail(s.worldX, s.worldZ);
+  return { ...s, currentEdgeId: snap.edgeId, progress: snap.progress };
+}
+
 export const useGardenStore = create<GardenStore>((set, get) => ({
   mode: 'tour',
   pov: 'third',
@@ -311,6 +329,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   isWeatherBriefingOpen: false,
   satelliteEnabled: true,
   tourControlMode: 'auto_trail',
+  roamRevision: 0,
   isSeated: false,
   seatedBenchId: null,
   nearbyInteractable: null,
@@ -510,6 +529,13 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     set({ isWeatherBriefingOpen, isZonePanelOpen: false, isSocialOpen: false }),
   setTourControlMode: (tourControlMode) =>
     set((s) => {
+      if (tourControlMode === 'free_roam') {
+        if (s.gpsMode === 'live' || s.mode !== 'tour') return s;
+        return {
+          tourControlMode, isPaused: false, plannedRoute: [], targetZoneId: null,
+          targetPoiId: null, routeLabel: null, routeGoalNodeId: null, queuedTurn: null,
+        };
+      }
       if (tourControlMode === 'auto_trail' && s.tourControlMode === 'free_roam') {
         const nearest = trailGraph.findNearestNode(s.worldX, s.worldZ);
         const refs = nearest ? trailGraph.adjacency.get(nearest.id) ?? [] : [];
@@ -607,6 +633,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   setGpsMode: (gpsMode) =>
     set((s) => ({
       gpsMode,
+      ...(gpsMode === 'live' ? { tourControlMode: 'auto_trail' as const, isSeated: false, seatedBenchId: null } : {}),
       gpsArrived: false,
       mode: gpsMode !== 'off' ? 'tour' : s.mode,
       gpsStatus:
@@ -645,7 +672,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   setTraversalState: (partial) => set((s) => ({ ...s, ...partial })),
 
   navigateToZone: (zoneId, label, jumpImmediately = false) => {
-    const state = get();
+    const state = trailOrigin(get());
     const edge = trailGraph.edgesById.get(state.currentEdgeId);
     const currentNodeId = edge ? (state.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
     const zoneMeta = gardenZones.find((z) => z.id === zoneId);
@@ -659,6 +686,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
       const out = refs.find((r) => r.edge.zone === zoneId) ?? refs[0];
       if (out) {
         set({
+          ...roamJump(state, goalNode.x, goalNode.z),
           currentEdgeId: out.edge.id,
           forward: out.forward,
           progress: out.forward ? 0.08 : 0.92,
@@ -676,11 +704,13 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
 
     const routingOpts = hydrologyRoutingOptions(state.hydrology);
     const route = trailGraph.findShortestPath(currentNodeId, goalNode.id, routingOpts);
-    const gpsRoute = state.gpsMode === 'live'
+    const gpsRoute = (state.gpsMode === 'live' || state.tourControlMode === 'free_roam')
       ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id, trailGraph, routingOpts) : null;
     set({
       targetZoneId: zoneId,
       targetPoiId: null,
+      currentEdgeId: state.currentEdgeId,
+      progress: state.progress,
       plannedRoute: gpsRoute?.plannedRoute ?? route,
       forward: gpsRoute?.forward ?? state.forward,
       routeGoalNodeId: goalNode.id,
@@ -698,7 +728,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   navigateToPOI: (poiId, title, jumpImmediately = false) => {
     const pos = poiWorldPositions[poiId];
     if (!pos) return;
-    const state = get();
+    const state = trailOrigin(get());
     const goalNode = trailGraph.findNearestNode(pos[0], pos[1]);
     if (!goalNode) return;
 
@@ -710,6 +740,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
           currentEdgeId: out.edge.id,
           forward: out.forward,
           progress: out.forward ? 0.08 : 0.92,
+          ...roamJump(state, pos[0], pos[1]),
           currentZoneId: goalNode.zone,
           selectedPoiId: poiId,
           targetPoiId: null,
@@ -727,11 +758,13 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     const currentNodeId = edge ? (state.forward ? edge.to : edge.from) : gardensGIS.nodes[0].id;
     const routingOpts = hydrologyRoutingOptions(state.hydrology);
     const route = trailGraph.findShortestPath(currentNodeId, goalNode.id, routingOpts);
-    const gpsRoute = state.gpsMode === 'live'
+    const gpsRoute = (state.gpsMode === 'live' || state.tourControlMode === 'free_roam')
       ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id, trailGraph, routingOpts) : null;
     set({
       targetPoiId: poiId,
       targetZoneId: goalNode.zone,
+      currentEdgeId: state.currentEdgeId,
+      progress: state.progress,
       plannedRoute: gpsRoute?.plannedRoute ?? route,
       forward: gpsRoute?.forward ?? state.forward,
       routeGoalNodeId: goalNode.id,
@@ -763,7 +796,7 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
   setSocialOpen: (isSocialOpen) => set({ isSocialOpen, isZonePanelOpen: false }),
 
   navigateToWorldPoint: (x, z, label) => {
-    const state = get();
+    const state = trailOrigin(get());
     const goalNode = trailGraph.findNearestNode(x, z);
     if (!goalNode) return;
     const edge = trailGraph.edgesById.get(state.currentEdgeId);
@@ -771,12 +804,14 @@ export const useGardenStore = create<GardenStore>((set, get) => ({
     const routingOpts = hydrologyRoutingOptions(state.hydrology);
     const route = trailGraph.findShortestPath(currentNodeId, goalNode.id, routingOpts);
     const gpsRoute =
-      state.gpsMode === 'live'
+      (state.gpsMode === 'live' || state.tourControlMode === 'free_roam')
         ? planGPSRoute(state.currentEdgeId, state.progress, goalNode.id, trailGraph, routingOpts)
         : null;
     set({
       targetZoneId: goalNode.zone,
       targetPoiId: null,
+      currentEdgeId: state.currentEdgeId,
+      progress: state.progress,
       plannedRoute: gpsRoute?.plannedRoute ?? route,
       forward: gpsRoute?.forward ?? state.forward,
       routeGoalNodeId: goalNode.id,
