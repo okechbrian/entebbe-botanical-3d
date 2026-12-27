@@ -10,15 +10,31 @@ export function servicePavilion() {
   const group = new T.Group();
   group.name = 'rally-service-pavilion';
 
-  // Damp-sheen dark stone concrete pad
-  const padMat = new T.MeshStandardMaterial({
-    color: '#252a2e',
-    roughness: 0.28,
-    metalness: 0.14,
-    envMapIntensity: 1.4,
+  // Glossy wet-sealed stone workshop floor (High Pass-style clearcoat reflection & grounded AO)
+  const padMat = new T.MeshPhysicalMaterial({
+    color: '#202529',
+    roughness: 0.2,
+    metalness: 0.16,
+    clearcoat: 0.88,
+    clearcoatRoughness: 0.14,
+    envMapIntensity: 2.05,
   });
   const pad = new T.Mesh(new T.BoxGeometry(9.2, 1.2, 11.4), padMat);
   pad.position.set(-0.4, -0.606, 0.2);
+
+  // Grounded radial contact-shadow mat directly beneath the turntable bay
+  const bayShadow = new T.Mesh(
+    new T.CircleGeometry(2.38, 48),
+    new T.MeshBasicMaterial({
+      color: '#070a0d',
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    }),
+  );
+  bayShadow.rotation.x = -Math.PI / 2;
+  bayShadow.position.set(0, 0.005, 0);
+  group.add(bayShadow);
   // Expansion joints, paired workshop safety stripes and a recessed grate.
   const joint = new T.MeshStandardMaterial({ color: 0x101416, roughness: 0.8 });
   const stripe = new T.MeshStandardMaterial({ color: 0xd0912f, roughness: 0.64 });

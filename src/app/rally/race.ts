@@ -396,8 +396,8 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     brake = input.brake && !backing ? clamp(forward / step, -12, 12) : 0;
   }
   const relative = v.yaw + (v.street?.heading ?? t.heading(v.d));
-  const halfRoad = v.street ? v.street.width / 2 : 4.25;
-  const surface = (x: number) => 1 - 0.49 * clamp((Math.abs(x) - halfRoad) / 2.2, 0, 1);
+  const halfRoad = v.street ? v.street.width / 2 : 4.55;
+  const surface = (x: number) => 1 - 0.42 * clamp((Math.abs(x) - halfRoad) / 2.6, 0, 1);
   let ax = 0,
     ay = 0,
     moment = 0,
@@ -460,9 +460,9 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     slip = Math.max(slip, locked ? 1 : Math.abs(angle) * 2.6);
   }
   const drag = polo
-    ? ((gravel ? 0.245 : 0.128) + 0.00035 * forward ** 2 + 2 * loose) *
+    ? ((gravel ? 0.245 : 0.128) + 0.00035 * forward ** 2 + 1.15 * loose) *
       clamp(forward * 4, -1, 1)
-    : (0.58 + forward ** 2 * 0.0019 + 3 * loose) * clamp(forward * 3, -1, 1);
+    : (0.58 + forward ** 2 * 0.0019 + 1.75 * loose) * clamp(forward * 3, -1, 1);
   ax -= drag;
   // Resolve gravity along the actual heading, including reverse travel.
   // Tyres hold the cross slope at rest. Gravity does not pitch the springs.

@@ -23,28 +23,39 @@ export function mirrors(root: T.Group, paint: string, scale = 1) {
     root.add(frame);
     const width = camera.aspect;
     const housing = new T.Mesh(
-      new RoundedBoxGeometry(width + 0.19, 1.19, 0.28, 3, 0.135),
-      new T.MeshStandardMaterial({ color: side ? paint : '#272830', roughness: 0.37 }),
+      new RoundedBoxGeometry(width + 0.24, 1.24, 0.34, 4, 0.22),
+      new T.MeshStandardMaterial({
+        color: side ? paint : '#1c1f26',
+        roughness: side ? 0.26 : 0.42,
+        metalness: side ? 0.35 : 0.08,
+      }),
     );
     frame.add(housing);
     const trim = new T.Mesh(
-      new RoundedBoxGeometry(width + 0.1, 1.11, 0.12, 2, 0.055),
-      new T.MeshStandardMaterial({ color: '#10141a' }),
+      new RoundedBoxGeometry(width + 0.12, 1.12, 0.14, 3, 0.11),
+      new T.MeshStandardMaterial({ color: '#0d1015', roughness: 0.55 }),
     );
-    trim.position.z = 0.104;
+    trim.position.z = 0.118;
     frame.add(trim);
     const pane = new T.PlaneGeometry(width, 1);
     // A rear-facing camera reverses the vehicle's left and right. Reflect the view once.
     const uv = pane.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
     const glass = new T.Mesh(pane, new T.MeshBasicMaterial({ map: target.texture, fog: false }));
-    glass.position.z = 0.166;
+    glass.position.z = 0.192;
     frame.add(glass);
+    // Tapered A-pillar gusset mount (wing mirrors) or upper header ball-stalk (center mirror)
     const arm = new T.Mesh(
-      new T.BoxGeometry(side ? 0.92 : 0.19, side ? 0.18 : 1.35, 0.16),
+      new T.CylinderGeometry(side ? 0.11 : 0.085, side ? 0.22 : 0.11, side ? 1.28 : 1.5, 10),
       trim.material,
     );
-    arm.position.set(side * 1.17, side ? -0.22 : 0.91, -0.08);
+    if (side) {
+      arm.rotation.z = side * 1.26;
+      arm.position.set(side * 1.12, -0.32, -0.06);
+    } else {
+      arm.rotation.x = -0.28;
+      arm.position.set(0, 0.96, -0.08);
+    }
     frame.add(arm);
     camera.updateMatrix();
     const local = camera.matrix.clone();
@@ -52,13 +63,17 @@ export function mirrors(root: T.Group, paint: string, scale = 1) {
   });
   function layout(aspect: number) {
     for (const { side, frame } of items) {
-      // Mount the mirrors closer than the pillars and headliner.
-      const size = side ? Math.min(0.118, aspect * 0.106) : Math.min(0.095, aspect * 0.096);
-      frame.scale.setScalar(size * 0.73);
+      // Anchor center mirror cleanly to the upper windshield header and wing mirrors low at A-pillar corners.
+      const size = side ? Math.min(0.112, aspect * 0.102) : Math.min(0.092, aspect * 0.094);
+      frame.scale.setScalar(size * 0.72);
       frame.position
-        .set(side * (aspect * 0.478 - size * 1.04), side ? 0.019 : aspect < 1.32 ? 0.31 : 0.421, -0.922)
+        .set(
+          side ? side * (aspect * 0.485 - size * 0.92) : -0.08,
+          side ? -0.065 : aspect < 1.32 ? 0.305 : 0.405,
+          -0.915,
+        )
         .multiplyScalar(0.73);
-      frame.rotation.y = -side * 0.19;
+      frame.rotation.set(side ? 0.03 : 0.04, -side * 0.22, 0);
     }
   }
   const rate = (side: number) => (scale < 1 ? (side ? 8 : 14) : side ? 15 : 24);

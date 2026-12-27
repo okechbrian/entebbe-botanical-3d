@@ -21,6 +21,31 @@ export function rainFallVector(
   };
 }
 
+/**
+ * Pure check for whether a world-space point sits underneath the covered Service Pavilion roof
+ * (8.8 m × 10.8 m ceiling at y + 3.55 m), keeping rain & splashes strictly outside the indoor bay.
+ */
+export function isInsidePavilionShelter(
+  px: number,
+  py: number,
+  pz: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  yaw: number,
+): boolean {
+  const rot = Math.PI - yaw;
+  const cosR = Math.cos(rot);
+  const sinR = Math.sin(rot);
+  const dx = px - cx;
+  const dz = pz - cz;
+  // Inverse rotation into pavilion local frame
+  const lx = dx * cosR - dz * sinR + 0.2;
+  const lz = dx * sinR + dz * cosR - 0.05;
+  const ly = py - cy;
+  return Math.abs(lx) < 4.55 && Math.abs(lz) < 5.55 && ly < 3.65;
+}
+
 export function atmosphere(rainBudget = 1800, skies?: { noon: T.Texture; evening: T.Texture }) {
   const ambient = new T.HemisphereLight();
   const fallbackTex = new T.DataTexture(new Uint8Array([140, 175, 215, 255]), 1, 1);
@@ -146,6 +171,9 @@ export function atmosphere(rainBudget = 1800, skies?: { noon: T.Texture; evening
     uTime: { value: 0 },
     uOpacity: { value: 0 },
     uColor: { value: new T.Color('#d2e4f2') },
+    uShelterActive: { value: 0 },
+    uShelterPos: { value: new T.Vector3() },
+    uShelterYaw: { value: 0 },
   };
 
   const verts = rainBudget * 4;
@@ -202,10 +230,11 @@ export function atmosphere(rainBudget = 1800, skies?: { noon: T.Texture; evening
       side: T.DoubleSide,
       vertexShader: `attribute vec4 aSeed;
 attribute vec2 aCorner;
-uniform vec3 uCenter, uWind, uVel;
-uniform float uTime;
+uniform vec3 uCenter, uWind, uVel, uShelterPos;
+uniform float uTime, uShelterActive, uShelterYaw;
 varying vec2 vCorner;
 varying float vDist;
+varying float vSheltered;
 void main() {
   float fallSpeed = 15.0 + aSeed.w * 7.5;
   float wx = 44.0 * aSeed.x + uWind.x * uTime;
@@ -221,6 +250,17 @@ void main() {
   vec3 dir = fallVec / max(relSpeed, 0.001);
   float streakLen = (0.30 + 0.42 * aSeed.w) * clamp(relSpeed / 18.0, 0.85, 2.25);
   vec3 pos = head + dir * (streakLen * aCorner.y);
+  vSheltered = 0.0;
+  if (uShelterActive > 0.5) {
+    float rot = 3.14159265 - uShelterYaw;
+    float cr = cos(rot), sr = sin(rot);
+    vec3 rel = pos - uShelterPos;
+    float lx = rel.x * cr - rel.z * sr + 0.2;
+    float lz = rel.x * sr + rel.z * cr - 0.05;
+    if (abs(lx) < 4.55 && abs(lz) < 5.55 && rel.y < 3.65) {
+      vSheltered = 1.0;
+    }
+  }
   vec3 toCam = normalize(cameraPosition - pos);
   vec3 side = cross(toCam, dir);
   float sLen = length(side);
@@ -235,7 +275,9 @@ void main() {
 uniform vec3 uColor;
 varying vec2 vCorner;
 varying float vDist;
+varying float vSheltered;
 void main() {
+  if (vSheltered > 0.5) discard;
   float radial = 1.0 - abs(vCorner.x);
   float tip = sin(vCorner.y * 3.14159265);
   float nearFade = smoothstep(1.3, 4.4, vDist);
@@ -271,6 +313,7 @@ void main() {
     rate: 1.8 + nextRand() * 1.4,
   }));
   const splashObj = new T.Object3D();
+  const shadowFocus = new T.Vector3();
 
   const beams = [-1, 1].map((side) => {
     const beam = new T.SpotLight('#ffedc8', 0, 65, 0.36, 0.88, 1.28);
@@ -298,6 +341,7 @@ void main() {
     sun: T.DirectionalLight,
     road: T.MeshStandardMaterial,
     velocity?: { x: number; z: number },
+    options?: { forward?: T.Vector3; shelter?: { active: boolean; yaw: number } },
   ) {
     const a = w.sky;
     const d = a.daylight,
@@ -332,23 +376,27 @@ void main() {
       .lerp(stormFog, clouds * 0.88);
     sky.position.copy(center);
 
-    // Multi-kilometer aerial perspective fog in clear sun, tightening naturally in mist/rain
+    // Cohesive High Pass-style aerial perspective fog blending mid-ground canopy into distant ridges
     if (scene.fog instanceof T.Fog) {
       scene.fog.color.copy(horizon);
-      scene.fog.near = Math.max(4, 38 - a.mist * 22 - a.rain * 15);
-      const clearRange = road.userData.wet ? 430 : 1150;
-      scene.fog.far = T.MathUtils.lerp(clearRange, 128, Math.max(a.mist, a.rain * 0.82));
+      scene.fog.near = Math.max(6, 34 - a.mist * 20 - a.rain * 14);
+      const clearRange = road.userData.wet ? 420 : 880;
+      scene.fog.far = T.MathUtils.lerp(clearRange, 132, Math.max(a.mist, a.rain * 0.82));
     }
 
-    scene.environmentIntensity = 0.22 + 0.72 * d - 0.16 * clouds + flash * 0.18;
+    scene.environmentIntensity = 0.24 + 0.74 * d - 0.14 * clouds + flash * 0.18;
     sun.color
       .copy(moon)
       .lerp(white, d)
       .lerp(warm, Math.max(a.twilight, d * (1 - elev) * 0.42) * (1 - clouds * 0.75));
     const direct = T.MathUtils.smoothstep(Math.abs(elev), 0, 0.23);
-    sun.intensity = (0.38 + 3.56 * d) * (1 - 0.72 * clouds) * direct + flash * 0.55;
-    sun.position.copy(center).addScaledVector(direction, 48);
-    sun.target.position.copy(center);
+    sun.intensity = (0.42 + 3.65 * d) * (1 - 0.7 * clouds) * direct + flash * 0.55;
+
+    // Focus shadow frustum 16 m ahead of the car so near & mid-distance track receive crisp shadows
+    shadowFocus.copy(center);
+    if (options?.forward) shadowFocus.addScaledVector(options.forward, 16);
+    sun.position.copy(shadowFocus).addScaledVector(direction, 54);
+    sun.target.position.copy(shadowFocus);
     sun.target.updateMatrixWorld();
 
     ambient.color.copy(horizon);
@@ -368,6 +416,8 @@ void main() {
     const activeDrops = Math.floor(rainBudget * a.rain);
     streaks.visible = activeDrops > 0;
     if (activeDrops > 0) {
+      const shelterActive = Boolean(options?.shelter?.active);
+      const shelterYaw = options?.shelter?.yaw ?? 0;
       const wind = rainFallVector(0, 0, time);
       rainUniforms.uCenter.value.copy(center);
       rainUniforms.uWind.value.set(wind.x, wind.y, wind.z);
@@ -375,19 +425,32 @@ void main() {
       rainUniforms.uTime.value = time;
       rainUniforms.uOpacity.value = (0.28 + 0.24 * a.rain) * (0.55 + 0.45 * d);
       rainUniforms.uColor.value.set('#8ca6bf').lerp(new T.Color('#dceaf5'), d);
+      rainUniforms.uShelterActive.value = shelterActive ? 1 : 0;
+      rainUniforms.uShelterPos.value.copy(center);
+      rainUniforms.uShelterYaw.value = shelterYaw;
       rainGeo.setDrawRange(0, activeDrops * 6);
 
-      // Update expanding puddle/ground splash rings
+      // Update expanding puddle/ground splash rings (excluding sheltered indoor pavilion pad)
       const activeSplashes = Math.floor(splashCount * a.rain);
       splashes.visible = activeSplashes > 0;
       splashes.count = activeSplashes;
       splashMat.opacity = (0.16 + 0.22 * a.rain) * (0.45 + 0.55 * d);
       for (let i = 0; i < activeSplashes; i++) {
         const sp = splashSeeds[i];
-        const age = (time * sp.rate + sp.phase) % 1;
-        const scale = 0.35 + age * 2.1;
-        splashObj.position.set(center.x + sp.x, center.y + 0.04, center.z + sp.z);
-        splashObj.scale.set(scale, 1, scale);
+        const sx = center.x + sp.x;
+        const sy = center.y + 0.04;
+        const sz = center.z + sp.z;
+        if (
+          shelterActive &&
+          isInsidePavilionShelter(sx, sy, sz, center.x, center.y, center.z, shelterYaw)
+        ) {
+          splashObj.scale.setScalar(0);
+        } else {
+          const age = (time * sp.rate + sp.phase) % 1;
+          const scale = 0.35 + age * 2.1;
+          splashObj.position.set(sx, sy, sz);
+          splashObj.scale.set(scale, 1, scale);
+        }
         splashObj.updateMatrix();
         splashes.setMatrixAt(i, splashObj.matrix);
       }

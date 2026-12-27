@@ -132,17 +132,24 @@ export function foliage(fig?: T.Texture) {
     name: fig ? 'fig-crown' : 'palm',
     side: T.DoubleSide,
   });
-  // Bias two-sided leaf normals towards the sky to avoid black card backs.
+  // Bias two-sided leaf normals towards the sky to avoid black card backs,
+  // and dither/discard any close overhanging branch invading the Chase camera frustum.
   material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying float vCamDist;\n' +
+      shader.vertexShader.replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvCamDist = length(mvPosition.xyz);',
+      );
     if (fig)
       shader.vertexShader = shader.vertexShader.replace(
         '#include <color_vertex>',
         `#include <color_vertex>
       // Retain instance variation without tinting already green leaves twice.
       float species=fract(dot(instanceMatrix[3].xz,vec2(.0321,.0713)));
-      vec3 hue=mix(vec3(.76,.86,.96),vec3(1.03,.96,.68),species);
+      vec3 hue=mix(vec3(.78,.88,.94),vec3(1.01,.95,.72),species);
       float lower=smoothstep(-.96,.74,position.y);
-      vColor.rgb=hue*(vec3(.76)+vColor.rgb*.93)*(.59+.65*lower);
+      vColor.rgb=hue*(vec3(.74)+vColor.rgb*.88)*(.61+.62*lower);
       `,
       );
     shader.vertexShader = shader.vertexShader.replace(
@@ -151,12 +158,23 @@ export function foliage(fig?: T.Texture) {
       transformedNormal=normalize(transformedNormal)*.48+mat3(viewMatrix)*vec3(0.,1.,0.);
     `,
     );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      `#include <normal_fragment_begin>
+    shader.fragmentShader =
+      'varying float vCamDist;\n' +
+      shader.fragmentShader
+        .replace(
+          '#include <alphatest_fragment>',
+          `if (vCamDist < 3.6) {
+        float bayer = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        if (vCamDist < 1.85 + bayer * 1.75) discard;
+      }
+      #include <alphatest_fragment>`,
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          `#include <normal_fragment_begin>
       normal=normalize(vNormal);
     `,
-    );
+        );
   };
   return material;
 }

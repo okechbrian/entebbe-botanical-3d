@@ -64,7 +64,7 @@ export default function Scene({
   const assets = useLoader(
     GLTFLoader,
     (session.garage ? [player] : r.drivers).map(
-      (v) => carAssets[v.id] + (v.id === poloId ? '?v=9n3-6at' : ''),
+      (v) => carAssets[v.id] + (v.id === poloId ? '?v=9n3-hp2' : ''),
     ),
   );
   const [pilotModel, fronts] = useLoader(GLTFLoader, [
@@ -125,12 +125,12 @@ export default function Scene({
       root.add(m.group);
       if (i === r.drivers.length) return;
       const shadow = new T.Mesh(
-        new T.PlaneGeometry(3.45, 6),
+        new T.PlaneGeometry(2.95, 5.35),
         new T.MeshBasicMaterial({
           map: soft,
-          color: '#180e19',
+          color: '#0d0910',
           transparent: true,
-          opacity: 0.9,
+          opacity: 0.94,
           depthWrite: false,
         }),
       );
@@ -174,14 +174,22 @@ export default function Scene({
       if (player.id === poloId) beam.position.set(i ? 0.55 : -0.55, 0.667, -2.06);
       list[0].group.add(beam, beam.target);
     });
-    const sun = new T.DirectionalLight('#ffbc78', 3.1);
+    const sun = new T.DirectionalLight('#ffbc78', 3.3);
     sun.castShadow = true;
     const shadowSize = profile.shadows;
     sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.radius = 2;
-    sun.shadow.bias = -0.00016;
-    Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 110 });
-    sun.shadow.normalBias = 0.027;
+    sun.shadow.bias = -0.00025;
+    Object.assign(sun.shadow.camera, {
+      left: -38,
+      right: 38,
+      top: 38,
+      bottom: -38,
+      near: 2,
+      far: 140,
+    });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = 0.024;
     root.add(sun, sun.target);
     const dust = new T.InstancedMesh(
       new T.PlaneGeometry(2.6, 2.6),
@@ -287,14 +295,16 @@ export default function Scene({
     }
     const inside =
       session.view === 1 && !session.garage && !(player.reverse > 0.32 || player.forward < -0.65);
+    const bumper =
+      session.view === 3 && !session.garage && !(player.reverse > 0.32 || player.forward < -0.65);
     if (running && !player.finish)
       session.sound?.update(player, inside, r.weather.sky.rain, r.weather.wet);
     else session.sound?.silence();
     const interior = scene.interior;
     scene.cabinTime += dt;
     interior.root.visible = inside;
-    list[0].body.visible = !inside;
-    list[0].wheels.forEach((w) => (w.visible = !inside));
+    list[0].body.visible = !inside && !bumper;
+    list[0].wheels.forEach((w) => (w.visible = !inside && !bumper));
     const power = beamLevel(r.weather);
     const dark = player.electric.key === 'off';
     scene.glowMaterials.forEach(
@@ -321,8 +331,9 @@ export default function Scene({
       const height = track.city ? elevation(z) : track.at(d).y;
       group.position.set(x, height + (inBay ? .52 : .008), z);
       group.rotation.set(grade * Math.cos(relative), Math.PI - yaw, grade * Math.sin(relative), 'YXZ');
-      body.rotation.set(-(v?.pitch ?? 0), 0, v?.roll ?? 0);
-      body.position.y = v?.drive.heave ?? 0;
+      // Visibly articulate body pitch (brake dive / throttle squat) and cornering body roll
+      body.rotation.set(-(v?.pitch ?? 0) * 1.65, 0, (v?.roll ?? 0) * 1.78);
+      body.position.y = (v?.drive.heave ?? 0) * 1.25;
       if (v) list[i].mud.value = v.mud;
       const radius = chassis(v?.id ?? player.id).radius;
       for (const [k, w] of wheels.entries()) {
@@ -405,11 +416,26 @@ export default function Scene({
     if (worldScene.environment !== targetEnv) {
       worldScene.environment = targetEnv;
     }
+    const angle = -player.yaw;
+    const dir = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
+    const right = new T.Vector3(-dir.z, 0, dir.x);
     const road = scene.road;
-    scene.air.update(r.weather, r.time, worldScene, p, sun, road.material, {
-      x: player.vx,
-      z: player.vz,
-    });
+    scene.air.update(
+      r.weather,
+      r.time,
+      worldScene,
+      p,
+      sun,
+      road.material,
+      {
+        x: player.vx,
+        z: player.vz,
+      },
+      {
+        forward: dir,
+        shelter: { active: session.garage && !track.city, yaw: player.yaw },
+      },
+    );
     scene.flight.update(r.time, player.d, r.weather.sky.daylight, r.weather.sky.rain);
     animateGarden(
       p,
@@ -434,17 +460,21 @@ export default function Scene({
 
     const menu = session.garage,
       hood = session.view === 2 && !menu;
-    const angle = -player.yaw;
-    const dir = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
-    const right = new T.Vector3(-dir.z, 0, dir.x);
-    const look = p.clone().addScaledVector(dir, menu ? 0 : hood ? 12 : 5);
+    const lookDist = menu ? 0 : bumper ? 20 : hood ? 15 : 13.5;
+    const look = p.clone().addScaledVector(dir, lookDist);
+    const aheadElevation =
+      !menu && (hood || bumper)
+        ? ((track.city ? elevation(look.z) : track.at(player.d + lookDist).y) - p.y) * 0.68
+        : 0;
     look.y += menu
       ? 0.8
-      : hood
-        ? 1.05 + ((track.city ? elevation(look.z) : track.at(player.d + 12).y) - p.y) * 0.65
-        : player.id === poloId
-          ? 0.14
-          : 0.37;
+      : bumper
+        ? 0.74 + aheadElevation
+        : hood
+          ? 1.04 + aheadElevation
+          : player.id === poloId
+            ? 0.88
+            : 0.96;
     const portrait = camera instanceof T.PerspectiveCamera && camera.aspect < 1;
     const pos = p
       .clone()
@@ -454,9 +484,11 @@ export default function Scene({
           ? portrait
             ? 7
             : 5
-          : hood
-            ? 0.64
-            : (player.id === poloId ? -6.1 : -6.85) - Math.min(player.speed, 32) * 0.023,
+          : bumper
+            ? 2.15
+            : hood
+              ? 0.48
+              : (player.id === poloId ? -5.35 : -5.85) - Math.min(player.speed, 36) * 0.032,
       );
     if (menu) {
       pos.addScaledVector(right, portrait ? 5.3 : 4.3);
@@ -473,67 +505,70 @@ export default function Scene({
         : portrait
           ? 2.15
           : 1.65
-      : hood
-        ? 1.38 - player.pitch * 0.42
-        : player.id === poloId
-          ? 2.47
-          : 2.78;
+      : bumper
+        ? 0.54 - player.pitch * 0.35
+        : hood
+          ? 1.28 - player.pitch * 0.42
+          : player.id === poloId
+            ? 1.72
+            : 1.84;
     if (r.paused) return;
     const lookingBack = player.reverse > 0.32 || player.forward < -0.65;
     // Lift the chase view above close barriers when the car is broadside.
-    if (!menu && !hood && !inside) {
-      pos.y += Math.min(2.5,Math.max(0, Math.abs(player.lane) - 4) * 0.52);
+    if (!menu && !hood && !bumper && !inside) {
+      pos.y += Math.min(2.1, Math.max(0, Math.abs(player.lane) - 4.4) * 0.45);
       if (lookingBack) {
-        pos.copy(p).addScaledVector(dir, 6);
-        pos.y += 3;
-        look.copy(p).addScaledVector(dir, -4);
-        look.y += 1;
+        pos.copy(p).addScaledVector(dir, 5.6);
+        pos.y += 2.3;
+        look.copy(p).addScaledVector(dir, -6);
+        look.y += 0.9;
       }
     }
-    const chase = !inside && !hood && !menu;
+    const chase = !inside && !hood && !bumper && !menu;
     if (chase) {
-      const speed=T.MathUtils.smoothstep(player.speed,1,32);
-      const direction=lookingBack?-1:1;
-      const grade=list[0].group.rotation.x*direction;
-      // Lag the boom relative to the chassis, not the whole world. Otherwise
-      // the apparent camera distance grows by several metres at high speed.
+      const speed = T.MathUtils.smoothstep(player.speed, 1, 32);
+      const direction = lookingBack ? -1 : 1;
+      const grade = list[0].group.rotation.x * direction;
+      // High Pass-style planted, spring-damped chase boom with cornering apex look-ahead
       pos.sub(p);
       look.sub(p);
-      pos.y += .21 - grade*4.2;
-      look.y += .49 + grade*5;
-      const lead = T.MathUtils.clamp(player.spin*.92+player.side*.11,-1.35,1.35)*speed;
-      look.addScaledVector(right,lead*direction);
-      pos.addScaledVector(right,-lead*.56);
-      if(scene.follow && scene.lookingBack===lookingBack && dt){
-        scene.chaseArm.lerp(pos,1-Math.exp(-dt*7.2));
-        scene.chaseTarget.lerp(look,1-Math.exp(-dt*10.5));
-      }else{
+      pos.y += 0.08 - grade * 3.8;
+      look.y += 0.18 + grade * 4.6;
+      const lead = T.MathUtils.clamp(player.spin * 1.28 + player.side * 0.15, -2.05, 2.05) * speed;
+      look.addScaledVector(right, lead * direction);
+      pos.addScaledVector(right, -lead * 0.48);
+      if (scene.follow && scene.lookingBack === lookingBack && dt) {
+        scene.chaseArm.lerp(pos, 1 - Math.exp(-dt * 8.2));
+        scene.chaseTarget.lerp(look, 1 - Math.exp(-dt * 11.8));
+      } else {
         scene.chaseArm.copy(pos);
         scene.chaseTarget.copy(look);
       }
       pos.copy(p).add(scene.chaseArm);
       look.copy(p).add(scene.chaseTarget);
-      if(track.city) pos.y=Math.max(pos.y,elevation(pos.z)+1.15);
+      const groundFloor = track.city ? elevation(pos.z) : track.at(player.d - 5.5).y;
+      pos.y = Math.max(pos.y, groundFloor + 0.95);
     }
-    if(camera instanceof T.PerspectiveCamera){
-      const desired=chase ? 55+6*T.MathUtils.smoothstep(player.speed,6,36):56;
-      const fov=chase && scene.follow ? T.MathUtils.damp(camera.fov,desired,4,dt):desired;
-      if(Math.abs(camera.fov-fov)>.001){
-        camera.fov=fov;
+    if (camera instanceof T.PerspectiveCamera) {
+      const desired =
+        chase || bumper ? 55 + 9.5 * T.MathUtils.smoothstep(player.speed, 5, 38) : 56;
+      const fov = (chase || bumper) && (scene.follow || bumper) ? T.MathUtils.damp(camera.fov, desired, 4.5, dt) : desired;
+      if (Math.abs(camera.fov - fov) > 0.001) {
+        camera.fov = fov;
         camera.updateProjectionMatrix();
       }
     }
     camera.position.copy(pos);
     scene.lookingBack = lookingBack;
-    showBoards(camera.position, p, !menu && !inside && !hood);
-    scene.follow = !inside && !hood && !menu && running;
+    showBoards(camera.position, p, !menu && !inside && !hood && !bumper);
+    scene.follow = !inside && !hood && !bumper && !menu && running;
     if (inside) {
       camera.position.copy(p).addScaledVector(right, 0.36).addScaledVector(dir, 0.08);
       camera.position.y += 1.235 + list[0].body.position.y * 0.3;
       camera.rotation.set(
         list[0].group.rotation.x - 0.128 - player.pitch * 0.46,
         angle + Math.PI,
-        list[0].group.rotation.z * .64 + player.roll * 0.42,
+        list[0].group.rotation.z * 0.64 + player.roll * 0.42,
         'YXZ',
       );
       interior.root.position.copy(camera.position);
@@ -547,7 +582,7 @@ export default function Scene({
       interior.views.render(gl, worldScene, list[0].group, r.time);
     } else {
       camera.lookAt(look);
-      if (!hood) scene.reflections?.update(gl, worldScene, list[0].group, r.time);
+      if (!hood && !bumper) scene.reflections?.update(gl, worldScene, list[0].group, r.time);
     }
     if (running) {
       scene.ui += dt;

@@ -759,6 +759,12 @@
   font-size: 11px;
   background: #102022e8;
 }
+.red-rally .rr-chip-row button[aria-pressed='true'] {
+  background: #ffba40;
+  color: #131e20;
+  border-color: #ffcb6b;
+  font-weight: 800;
+}
 .rr-plate-input {
   display: flex;
   align-items: center;
@@ -786,6 +792,78 @@
   box-shadow: 0 10px 28px #0000007a;
   pointer-events: none;
   z-index: 12;
+}
+
+/* High Pass-style speed-driven peripheral radial vignette & edge rush */
+.rr-speed-fx {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  opacity: calc(var(--rr-rush, 0) * 0.72);
+  background:
+    radial-gradient(circle at 50% 54%, transparent 54%, rgba(6, 14, 18, 0.52) 100%),
+    repeating-conic-gradient(
+      from 0deg at 50% 52%,
+      rgba(255, 250, 235, 0.045) 0deg 1.2deg,
+      transparent 1.2deg 5.5deg
+    );
+  mask-image: radial-gradient(circle at 50% 54%, transparent 58%, black 96%);
+  -webkit-mask-image: radial-gradient(circle at 50% 54%, transparent 58%, black 96%);
+  transition: opacity 160ms linear;
+}
+
+/* High Pass-clean Desktop HUD: hide mobile touch pedals on fine-pointer desktops & group minimap + speedo bottom-right */
+@media (hover: hover) and (pointer: fine) and (min-width: 821px) {
+  .red-rally .rr-touch-only {
+    display: none;
+  }
+  .red-rally header {
+    transition: opacity 260ms ease;
+  }
+  .red-rally[data-driving='true'] header:not(:hover) {
+    opacity: 0.72;
+  }
+  .red-rally .rr-minimap {
+    right: 28px;
+    bottom: 84px;
+    width: 132px;
+    height: 132px;
+  }
+  .red-rally footer {
+    pointer-events: none;
+  }
+  .red-rally footer strong.rr-speedo {
+    left: auto;
+    right: 74px;
+    bottom: 0;
+    transform: none;
+    background: transparent;
+    padding: 0;
+    font-size: 46px;
+    font-weight: 900;
+    line-height: 0.92;
+    letter-spacing: -0.04em;
+    text-align: right;
+    text-shadow: 0 3px 16px rgba(0, 0, 0, 0.78);
+  }
+  .red-rally footer strong.rr-speedo span {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    opacity: 0.78;
+  }
+  .red-rally .rr-gears {
+    right: 28px;
+    bottom: 22px;
+  }
+  .red-rally .rr-gears button {
+    min-height: 36px;
+    min-width: 40px;
+    padding: 4px 9px;
+    font-size: 16px;
+    background: rgba(10, 22, 24, 0.72);
+    backdrop-filter: blur(4px);
+  }
 }
 @media (max-width: 650px) {
   .rr-minimap {

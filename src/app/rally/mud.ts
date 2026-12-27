@@ -13,6 +13,12 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
   const wet = { value: 0 },
     clock = { value: 0 };
   mat.userData.soil = { wet, clock };
+  mat.envMapIntensity = 1.65;
+  mat.transparent = true;
+  mat.depthWrite = true;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -1;
+  mat.polygonOffsetUnits = -1;
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { soilWet: wet, soilTime: clock });
     s.fragmentShader =
@@ -27,45 +33,52 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
     // Long-wavelength laterite clay variation
     float clay=texture2D(map,vec2(.27+.38*vMapUv.x,vMapUv.y*.219)).r;
     float sweep=.5+.5*sin(vMapUv.y*1.73+vMapUv.x*5.2);
-    diffuseColor.rgb*=clamp(.84+.36*clay+.08*(sweep-.5),.80,1.16);
+    diffuseColor.rgb*=clamp(.86+.34*clay+.08*(sweep-.5),.82,1.16);
 
     // Compacted twin wheel-track grooves (left track at 0.34, right track at 0.66)
     float trackL=exp(-pow((vMapUv.x-0.34)/0.078,2.0));
     float trackR=exp(-pow((vMapUv.x-0.66)/0.078,2.0));
     float wheelRut=clamp(trackL+trackR,0.0,1.0);
-    diffuseColor.rgb*=1.0-0.19*wheelRut;
+    diffuseColor.rgb*=1.0-0.15*wheelRut;
 
     // Fine aggregate gravel & subtle longitudinal washboard ruts
     vec3 grit=texture2D(bumpMap,vBumpMapUv).rgb;
-    float gravelMix=(1.-smoothstep(.35,.47,edgeDist))*(.52+.24*sweep);
-    diffuseColor.rgb*=mix(vec3(1.),clamp(grit*vec3(2.2,5.6,14.5),.38,1.88),gravelMix);
+    float gravelMix=(1.-smoothstep(.34,.46,edgeDist))*(.46+.22*sweep);
+    diffuseColor.rgb*=mix(vec3(1.),clamp(grit*vec3(2.1,5.2,13.5),.52,1.72),gravelMix);
 
-    // Soft feathered shoulder blend into sandy-ochre & grassy verge (eliminates harsh road edges)
-    float shoulderBlend=smoothstep(0.39,0.50,edgeDist);
-    vec3 vergeTone=vec3(0.32,0.38,0.20)*(0.75+0.45*clay);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vergeTone,shoulderBlend*0.88);
+    // Seamless organic alpha-feathered shoulder transition directly into the grass verge beneath
+    float edgeNoise=0.032*(clay-0.5)+0.018*sin(vMapUv.y*19.0+vMapUv.x*9.0);
+    float shoulderBlend=smoothstep(0.37+edgeNoise,0.495+edgeNoise,edgeDist);
+    vec3 vergeTone=vec3(0.42,0.47,0.26)*(0.82+0.36*clay);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vergeTone,shoulderBlend*0.82);
+    diffuseColor.a*=1.0-smoothstep(0.415+edgeNoise,0.498,edgeDist);
 
-    // Dynamic standing rain basins & wet silt darkening
+    // Dynamic standing rain basins & rich wet-terracotta silt (never crushing near-road to pitch black)
     float cell=mod(floor(u),7.);
     float x=(vMapUv.x-.5)*12.6-(mod(cell*5.+4.,7.)-3.);
     float y=(fract(u)-.5)*19.;
     vec2 q=vec2(x,y)/vec2(1.4+mod(cell,3.)*.45,3.+mod(cell,4.)*.6);
     float basin=1.-dot(q,q)+.14*sin(4.*x+y)+.09*cos(3.*y-2.*x);
     float fill=basin+soilWet-1.25 + .18*(texture2D(map,vMapUv).r-.5);
-    float pool=smoothstep(-.035,.035,fill)*smoothstep(.25,.48,soilWet);
+    float pool=smoothstep(-.035,.035,fill)*smoothstep(.25,.48,soilWet)*(1.0-shoulderBlend);
     float silt=soilWet*smoothstep(-.55,.04,fill);
-    diffuseColor.rgb*=1.-.58*silt;
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.094,.053,.028),pool);
+    diffuseColor.rgb*=1.-.31*silt;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.145,.088),pool*0.85);
     `,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-    // Compacted wheel tracks polish slightly smoother than loose gravel crown & shoulder
-    roughnessFactor=mix(roughnessFactor,0.56,wheelRut*0.55);
-    roughnessFactor=mix(roughnessFactor,.54+.36*grit.r,gravelMix*soilWet);
+    // Compacted wheel tracks polish smoother than loose gravel crown & shoulder; wet road & puddles reflect sky IBL
+    roughnessFactor=mix(roughnessFactor,0.54,wheelRut*0.55);
+    roughnessFactor=mix(roughnessFactor,0.34+0.24*grit.r,soilWet*0.72);
     roughnessFactor=mix(roughnessFactor,0.94,shoulderBlend);
-    roughnessFactor=mix(roughnessFactor,.085,pool);`,
+    roughnessFactor=mix(roughnessFactor,.09,pool);`,
+        )
+        .replace(
+          '#include <metalnessmap_fragment>',
+          `#include <metalnessmap_fragment>
+    metalnessFactor=mix(metalnessFactor,0.16,pool+soilWet*0.22);`,
         )
         .replace(
           '#include <normal_fragment_maps>',

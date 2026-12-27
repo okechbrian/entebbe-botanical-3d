@@ -475,10 +475,23 @@ describe('race weather', () => {
     }
   });
   it('slants rain streaks against vehicle velocity relative to stationary rain', async () => {
-    const { rainFallVector } = await import('@/app/rally/atmosphere');
+    const { rainFallVector, isInsidePavilionShelter } = await import('@/app/rally/atmosphere');
     const parked = rainFallVector(0, 0, 10);
     const fast = rainFallVector(0, 35, 10);
     expect(parked.y).toBeLessThan(-10);
     expect(Math.abs(fast.z)).toBeGreaterThan(Math.abs(parked.z) + 10);
+
+    // Indoor Service Pavilion roof shelters the car bay while allowing rain outside the archway
+    expect(isInsidePavilionShelter(10, 1.5, 20, 10, 0, 20, 0)).toBe(true);
+    expect(isInsidePavilionShelter(10, 5.2, 20, 10, 0, 20, 0)).toBe(false);
+    expect(isInsidePavilionShelter(22, 1.5, 20, 10, 0, 20, 0)).toBe(false);
+  });
+  it('starts the Polo ready to launch on the race grid while supporting optional cold-parked starts', () => {
+    const t = course('Circuit');
+    const gridReady = race(t, poloId, 3, false);
+    expect(gridReady.player.electric.key).toBe('running');
+    expect(gridReady.player.gear).toBe(1);
+    const coldParked = race(t, poloId, 3, true);
+    expect(coldParked.player.electric.key).toBe('off');
   });
 });

@@ -77,7 +77,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
       for (const s of [-1, 1]) {
         pts.push(
           p.x - s * width * Math.cos(yaw),
-          p.y + (map === dirt ? 0 : -0.035),
+          p.y + (map === dirt ? 0 : -0.007),
           p.z + s * width * Math.sin(yaw),
         );
         uv.push(
@@ -112,7 +112,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     world.add(mesh);
   }
   ribbon(6.3, dirt, '#ffffff');
-  ribbon(17, verge, '#f2f7d7');
+  ribbon(17, verge, '#bcc985');
   const shore = Math.max(...track.road.map((p) => p.x)) + 11;
   // Limit tessellation to the course and the visible horizon.
   const bounds = new T.Box3().setFromPoints(track.road).expandByScalar(175);
@@ -274,6 +274,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     });
     batches.set(geo, batch);
   }
+  const signDistances = track.loop ? [20, 176, 348] : [28, 619, 901, 1160, 1294];
   for (let d = track.loop ? 0 : -24; d < track.length + (track.loop ? 0 : 24); d += 2) {
     const yaw = track.heading(Math.max(0, Math.min(d, track.length)));
     const p =
@@ -284,19 +285,20 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
           : track.at(d);
     const right = new T.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
     for (const s of [-1, 1]) {
+      const nearSign = s === 1 && signDistances.some((sd) => Math.abs(d - sd) < 12);
       const pos = (offset: number, h: number) =>
         p
           .clone()
           .addScaledVector(right, s * offset)
           .add(new T.Vector3(0, h, 0));
-      if (d % 12 === 0) {
+      if (d % 12 === 0 && !nearSign) {
         instance(cube, pos(8.25, 0.5), 0.14, 1.3, 0.14, '#fff6dc', yaw);
         instance(cube, pos(8.25, 0.93), 0.16, 0.24, 0.16, '#dd3818', yaw);
       }
       // Break up the transition between compacted soil and the grass verge.
       for (let k = 0; k < 7; k++) {
         const near = k < 3;
-        const h = near ? 0.07 + rand() * 0.14 : 0.15 + rand() * 0.42;
+        const h = near ? 0.07 + rand() * 0.14 : 0.15 + rand() * 0.36;
         const clump = pos(near ? 5.96 + rand() * 0.94 : 7.4 + rand() * 3.8, h * 0.67 - 0.025);
         clump.addScaledVector(new T.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), rand() * 2 - 1);
         instance(
@@ -309,9 +311,9 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
           rand() * Math.PI,
         );
       }
-      if (d % 4 === 0) {
-        const base = pos(8.6 + rand() * 2.4, -0.06);
-        const size = 0.68 + rand() * 0.91;
+      if (d % 4 === 0 && !nearSign) {
+        const base = pos(9.2 + rand() * 2.6, -0.06);
+        const size = 0.62 + rand() * 0.78;
         for (let k = 0; k < 9; k++)
           instance(
             fern,
@@ -324,13 +326,14 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
             0.4 + k * 0.096,
           );
       }
-      if (d % 6) continue;
-      const tree = pos(11 + rand() * 13, 0);
+      if (d % 6 || nearSign) continue;
+      // Set trunks back >= 14.2 m so overhanging branches frame the vista without invading the Chase camera
+      const tree = pos(14.2 + rand() * 13, 0);
       if (occupied.has(key(tree.x, tree.z)) || tree.x > shore - 4) continue;
-      const h = 4.6 + rand() * 8.4;
+      const h = 5.8 + rand() * 8.4;
       const palm = rand() < (d > 1110 ? 0.58 : 0.22);
       const radius = palm ? 0.23 + rand() * 0.15 : 0.35 + rand() * 0.36;
-      const lean = (rand() - 0.5) * 0.22;
+      const lean = (rand() - 0.5) * 0.18;
       const spin = rand() * Math.PI * 2;
       instance(
         trunk,
@@ -351,7 +354,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
             Math.sin(spin) * lean * (h / 2 + 1.3),
           ),
         );
-      const spread = 2.1 + rand() * 2.4;
+      const spread = 1.95 + rand() * 2.1;
       for (let j = 0; j < (palm ? 16 : 9); j++) {
         const angle = j * 2.4 + spin;
         if (palm) {
@@ -371,19 +374,19 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
             .add(
               new T.Vector3(
                 spread * Math.cos(angle),
-                1.3 + rand() * 1.7 - j * 0.28,
+                1.65 + rand() * 1.6 - j * 0.21,
                 -spread * Math.sin(angle),
               ),
             );
           instance(
             leaf,
             crown,
-            spread * (0.95 + rand() * 0.65),
-            1.56 + rand() * 1.83,
-            spread * 1.2,
+            spread * (0.9 + rand() * 0.55),
+            1.5 + rand() * 1.65,
+            spread * 1.1,
             ['#81a452', '#abbb58', '#668e42', '#477345'][j % 4],
             angle,
-            (rand() - 0.5) * 0.5,
+            (rand() - 0.5) * 0.42,
           );
           if (j % 2 === 0)
             instance(
@@ -398,13 +401,13 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
             );
         }
       }
-      for (let j = 0; j < 3; j++)
+      for (let j = 0; j < 2; j++)
         instance(
           leaf,
-          pos(9.8 + rand() * 4, 0.58),
-          1 + rand() * 1.8,
-          0.8 + rand() * 1.3,
-          1.42 + rand(),
+          pos(11.8 + rand() * 4.2, 0.42),
+          0.85 + rand() * 1.1,
+          0.62 + rand() * 0.75,
+          1.05 + rand() * 0.7,
           j ? '#709341' : '#91a640',
           rand() * 6,
         );

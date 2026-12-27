@@ -51,11 +51,11 @@ function bakeVehicleAO(geo: T.BufferGeometry, isWheel: boolean, wheelZ = 1.227) 
       const dz = Math.abs(z < 0 ? -z : z) - wheelZ;
       const dy = y - 0.3;
       const dist = Math.sqrt(dz * dz + dy * dy);
-      let at = (dist - 0.31) / 0.17;
+      let at = (dist - 0.3) / 0.18;
       at = at < 0 ? 0 : at > 1 ? 1 : at;
-      const archAO = 0.78 + 0.22 * at * at * (3 - 2 * at);
+      const archAO = 0.62 + 0.38 * at * at * (3 - 2 * at);
       ao = groundAO * skyAO * archAO;
-      if (ao < 0.45) ao = 0.45;
+      if (ao < 0.36) ao = 0.36;
       else if (ao > 1) ao = 1;
     }
     colors[i3] = ao;

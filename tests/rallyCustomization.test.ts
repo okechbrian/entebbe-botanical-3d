@@ -76,7 +76,7 @@ describe('High Pass graphics: customization, baked AO, 3D pavilion, and minimap'
       expect(onyx.material.roughness).toBeCloseTo(0.62);
       const colorAttr = onyx.geometry.getAttribute('color');
       expect(colorAttr).toBeDefined();
-      expect(colorAttr.array.every((v) => Number.isFinite(v) && v >= 0.44 && v <= 1.01)).toBe(true);
+      expect(colorAttr.array.every((v) => Number.isFinite(v) && v >= 0.35 && v <= 1.01)).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

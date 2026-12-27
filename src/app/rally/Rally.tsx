@@ -129,10 +129,10 @@ function RallyGame({ exit }: { exit?: () => void }) {
   const { session, previous } = useMemo(() => {
     const previous = track.city ? null : best(key);
     const session: Session = {
-      r: race(track, id, startIndex, !!attempt),
+      r: race(track, id, startIndex, false),
       garage: !attempt,
       keys: new Set(),
-      view: 1,
+      view: 0,
       ghost: previous?.trace ?? [],
       custom,
     };
@@ -166,7 +166,7 @@ function RallyGame({ exit }: { exit?: () => void }) {
     void audio.current?.resume().catch(() => mute(true));
   }
   const changeView = useCallback(() => {
-    session.view = (session.view + 1) % 3;
+    session.view = (session.view + 1) % 4;
     refresh();
   }, [session]);
   const gear = useCallback(
@@ -352,7 +352,11 @@ function RallyGame({ exit }: { exit?: () => void }) {
         </div>
       }
     >
-    <main className="red-rally" data-cockpit={!garage && session.view === 1}>
+    <main
+      className="red-rally"
+      data-cockpit={!garage && session.view === 1}
+      data-driving={!garage && !r.paused && !finished && player.speed > 5}
+    >
       <Canvas
         frameloop={garage || r.paused || finished ? 'demand' : 'always'}
         shadows
@@ -575,7 +579,11 @@ function RallyGame({ exit }: { exit?: () => void }) {
               >
                 {muted ? <VolumeX /> : <Volume2 />}
               </button>
-              <button aria-label="Change camera" title="Chase / Cockpit / Hood (C)" onClick={changeView}>
+              <button
+                aria-label="Change camera"
+                title="Chase / Cockpit / Hood / Bumper (C)"
+                onClick={changeView}
+              >
                 <Camera />
               </button>
               <button aria-label={track.city ? 'Pause drive' : 'Pause race'} onClick={pause}>
@@ -710,8 +718,19 @@ function RallyGame({ exit }: { exit?: () => void }) {
               'Straight'
             )}
           </div>
+          {!garage && !r.paused && !finished && player.speed > 10 && (
+            <div
+              className="rr-speed-fx"
+              aria-hidden="true"
+              style={
+                {
+                  '--rr-rush': Math.min(1, Math.max(0, (player.speed - 10) / 26)).toFixed(3),
+                } as React.CSSProperties
+              }
+            />
+          )}
           <div className="rr-gears">
-            <button aria-label="Shift down" onClick={() => gear(-1)}>
+            <button className="rr-touch-only" aria-label="Shift down" onClick={() => gear(-1)}>
               −
             </button>
             <button
@@ -731,23 +750,23 @@ function RallyGame({ exit }: { exit?: () => void }) {
                 : (player.manual ? 'M ' : 'A ') +
                   (player.reverse > 0.32 || player.forward < -0.65 ? 'R' : player.gear)}
             </button>
-            <button aria-label="Shift up" onClick={() => gear(1)}>
+            <button className="rr-touch-only" aria-label="Shift up" onClick={() => gear(1)}>
               +
             </button>
           </div>
           {!track.city && !r.paused && !finished && <RallyMinimap race={r} />}
           <footer>
-            <div>
+            <div className="rr-touch-only">
               {pedal('ArrowLeft', 'Left', <ArrowLeft />)}
               {pedal('ArrowRight', 'Right', <ArrowRight />)}
             </div>
             {session.view !== 1 && (
-              <strong>
+              <strong className="rr-speedo">
                 {Math.round(player.speed * 3.6)}
                 <span>KM/H</span>
               </strong>
             )}
-            <div>
+            <div className="rr-touch-only">
               {pedal('Space', 'Handbrake', 'Slide')}
               {pedal(
                 'ArrowDown',

@@ -113,7 +113,13 @@ for s in [-1, 1]:
         if s < 0:
             # Crisp hood V-crease shutline & character line
             tube('Rubber', [deck(side * (0.45 + 0.33 * t), t) for t in seq(22)], 0.0036)
-    tube('Trim', [end(s, u, 0.42) for u in us], 0.020, 12)
+    if s < 0:
+        # 2006 9N3 corner rub-strips frame the outer bumper cheeks without cutting a seam through the V-mask nose
+        for side in [-1, 1]:
+            cheek_us = [side * (0.42 + 0.56 * q) for q in seq(14)]
+            tube('Trim', [end(s, u, 0.42) for u in cheek_us], 0.017, 10)
+    else:
+        tube('Trim', [end(s, u, 0.42) for u in us], 0.019, 12)
     tube('Rubber', [end(s, u, 0.035) for u in us], 0.031, 10)
 
 
@@ -221,35 +227,35 @@ for s in [-1, 1]:
     oval('Rubber', (s * 0.618, 0.612, -1.916), (0.098, 0.088, 0.036), slope=0.33 * s, power=0.92)
     oval('Chrome', (s * 0.618, 0.612, -1.926), (0.090, 0.080, 0.034), slope=0.33 * s, power=0.92)
 
-    # Outer main H7 low-beam bowl (sits low in the teardrop) + inner high-beam/sidelight bowl
-    for x, y_c, r in [(0.618, 0.634, 0.082), (0.445, 0.666, 0.064)]:
-        z = -1.972 + (x - 0.54) * 0.33
-        for scale, depth, mat in [(1.0, 0.0, 'Trim'), (0.91, 0.006, 'Chrome'), (0.76, 0.011, 'Lens'), (0.58, 0.016, beam), (0.31, 0.021, 'Chrome')]:
-            oval(mat, (s * x, y_c, z - depth), (r * scale, r * scale, 0.013), slope=0.33 * s)
+    # Outer main H7 low-beam bowl (recessed behind clear polycarbonate lens, never protruding!) + inner high-beam bowl
+    for x, y_c, r in [(0.618, 0.634, 0.078), (0.445, 0.666, 0.061)]:
+        z_lens = -1.946 + (x - 0.54) * 0.33
+        for scale, recess, mat in [(0.98, 0.028, 'Trim'), (0.90, 0.022, 'Chrome'), (0.74, 0.016, 'Lens'), (0.56, 0.011, beam), (0.29, 0.007, 'Chrome')]:
+            oval(mat, (s * x, y_c, z_lens + recess), (r * scale, r * scale, 0.011), slope=0.33 * s)
 
-    # Integrated upper-outer headlamp indicator reflector
-    oval(signal, (s * 0.724, 0.706, -1.906), (0.032, 0.042, 0.013), slope=0.33 * s, power=0.45)
-    # Clear angular outer polycarbonate headlamp cover + teardrop glass lobe
-    oval('Lens', (s * 0.555, 0.665, -1.956), (0.224, 0.095, 0.056), slope=0.33 * s, power=0.38)
-    oval('Lens', (s * 0.618, 0.614, -1.948), (0.096, 0.086, 0.042), slope=0.33 * s, power=0.90)
+    # Integrated upper-outer headlamp indicator reflector (recessed behind cover)
+    oval(signal, (s * 0.724, 0.706, -1.894), (0.030, 0.040, 0.011), slope=0.33 * s, power=0.45)
+    # Flush clear angular outer polycarbonate headlamp cover + teardrop glass lobe
+    oval('Lens', (s * 0.555, 0.665, -1.948), (0.222, 0.094, 0.046), slope=0.33 * s, power=0.38)
+    oval('Lens', (s * 0.618, 0.614, -1.941), (0.094, 0.084, 0.036), slope=0.33 * s, power=0.90)
 
     # Lower bumper outer fog-lamp bezel (crisp 3-slat dark surround + round fog lamp)
     oval('Rubber', (s * 0.562, 0.308, -1.936), (0.168, 0.066, 0.028), slope=0.20 * s, power=0.32)
-    oval('Chrome', (s * 0.570, 0.308, -1.966), (0.048, 0.048, 0.010), slope=0.20 * s)
-    oval('Lens', (s * 0.570, 0.308, -1.976), (0.041, 0.041, 0.012), slope=0.20 * s)
+    oval('Chrome', (s * 0.570, 0.308, -1.958), (0.046, 0.046, 0.010), slope=0.20 * s)
+    oval('Lens', (s * 0.570, 0.308, -1.968), (0.041, 0.041, 0.012), slope=0.20 * s)
 
-    # OEM 2006 9N3 Rear Tail-Lamp Cluster: crisp rectangular-wrap red housing
-    # dominated by ONE large upper circular tail/brake ring + round concentric indicator/reverse center
-    oval('Rear', (s * 0.636, 0.796, 1.912), (0.142, 0.194, 0.062), slope=-s * 0.336, power=0.34)
-    # Large signature 9N3 circular outer brake/tail ring (y = 0.838, r = 0.104)
-    for r, depth, mat in [
-        (0.106, 0.000, 'Rear'),
-        (0.098, 0.006, 'Stop'),
-        (0.068, 0.011, 'Rear'),
-        (0.054, 0.015, signal),
-        (0.032, 0.019, 'Lens'),
+    # OEM 2006 9N3 Rear Tail-Lamp Cluster: recessed inner reflector bowls behind a flush sculpted outer red/clear lens
+    oval('Rear', (s * 0.636, 0.796, 1.912), (0.142, 0.194, 0.056), slope=-s * 0.336, power=0.34)
+    for r, recess, mat in [
+        (0.104, 0.022, 'Trim'),
+        (0.096, 0.017, 'Stop'),
+        (0.066, 0.013, 'Chrome'),
+        (0.052, 0.009, signal),
+        (0.030, 0.005, 'Lens'),
     ]:
-        oval(mat, (s * 0.634, 0.838, 1.968 + depth), (r, r, 0.012), slope=-s * 0.336)
+        oval(mat, (s * 0.634, 0.838, 1.962 - recess), (r, r, 0.011), slope=-s * 0.336)
+    # Flush outer translucent red/clear polycarbonate tail-lamp cover
+    oval('Lens', (s * 0.636, 0.796, 1.964), (0.138, 0.188, 0.022), slope=-s * 0.336, power=0.36)
     # Lower horizontal red brake/reflector segment beneath the big circle
     oval('Stop', (s * 0.635, 0.678, 1.975), (0.106, 0.042, 0.011), slope=-s * 0.336, power=0.35)
     for j in range(5):
@@ -282,17 +288,11 @@ def grille_pt(u, v):
 
 
 grid('Rubber', [u for u in seq(20) for u in [u * 2 - 1]], seq(8), grille_pt, True)
-# Bold 2006 9N3 Highline Chrome V-Mask surround (clearly legible against dark Onyx paint)
+# Bold 2006 9N3 Highline Chrome V-Mask surround (clean trapezoidal surround without lower bumper seam)
 for s in [-1, 1]:
-    tube('Chrome', [grille_pt(s * 0.99, v) for v in seq(10)], 0.0125, 10)
-    # Sweeping lower V-mask framing the bumper down to the lower air dam
-    tube('Chrome', [
-        (s * 0.305, 0.525, -1.978),
-        (s * 0.295, 0.445, -1.996),
-        (s * 0.358, 0.365, -1.986),
-    ], 0.0085, 8)
-tube('Chrome', [grille_pt(u * 2 - 1, 1.0) for u in seq(16)], 0.012, 10)
-tube('Chrome', [grille_pt(u * 2 - 1, 0.0) for u in seq(16)], 0.011, 10)
+    tube('Chrome', [grille_pt(s * 0.99, v) for v in seq(10)], 0.011, 10)
+tube('Chrome', [grille_pt(u * 2 - 1, 1.0) for u in seq(16)], 0.011, 10)
+tube('Chrome', [grille_pt(u * 2 - 1, 0.0) for u in seq(16)], 0.010, 10)
 # Four horizontal 9N3 radiator grille slats with bright chrome leading-edge bars
 for row in [0.18, 0.40, 0.62, 0.82]:
     tube('Chrome', [grille_pt((u * 2 - 1) * 0.95, row) for u in seq(18)], 0.007, 8)
