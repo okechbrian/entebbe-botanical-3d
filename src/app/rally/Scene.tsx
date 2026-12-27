@@ -53,7 +53,9 @@ export default function Scene({
     { track, player } = r;
   const assets = useLoader(
     GLTFLoader,
-    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id]),
+    (session.garage ? [player] : r.drivers).map(
+      (v) => carAssets[v.id] + (v.id === poloId ? '?v=9n3-6at' : ''),
+    ),
   );
   const pilotModel = useLoader(GLTFLoader, '/rally/driver.glb');
   const surfaces = useLoader(T.TextureLoader, [

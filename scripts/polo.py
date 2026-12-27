@@ -282,20 +282,20 @@ def grille_pt(u, v):
 
 
 grid('Rubber', [u for u in seq(20) for u in [u * 2 - 1]], seq(8), grille_pt, True)
-# Crisp V-mask surround (left/right diagonal V-arms + top brow + bottom sill)
+# Bold 2006 9N3 Highline Chrome V-Mask surround (clearly legible against dark Onyx paint)
 for s in [-1, 1]:
-    tube('Chrome', [grille_pt(s * 0.99, v) for v in seq(10)], 0.0085, 8)
-    # Dark V-mask continuation sweeping down to the lower bumper intake
-    tube('Trim', [
-        (s * 0.305, 0.525, -1.976),
-        (s * 0.292, 0.445, -1.994),
-        (s * 0.355, 0.365, -1.984),
-    ], 0.011, 8)
-tube('Chrome', [grille_pt(u * 2 - 1, 1.0) for u in seq(16)], 0.008, 8)
-tube('Trim', [grille_pt(u * 2 - 1, 0.0) for u in seq(16)], 0.009, 8)
-# Four horizontal 9N3 radiator grille slats
+    tube('Chrome', [grille_pt(s * 0.99, v) for v in seq(10)], 0.0125, 10)
+    # Sweeping lower V-mask framing the bumper down to the lower air dam
+    tube('Chrome', [
+        (s * 0.305, 0.525, -1.978),
+        (s * 0.295, 0.445, -1.996),
+        (s * 0.358, 0.365, -1.986),
+    ], 0.0085, 8)
+tube('Chrome', [grille_pt(u * 2 - 1, 1.0) for u in seq(16)], 0.012, 10)
+tube('Chrome', [grille_pt(u * 2 - 1, 0.0) for u in seq(16)], 0.011, 10)
+# Four horizontal 9N3 radiator grille slats with bright chrome leading-edge bars
 for row in [0.18, 0.40, 0.62, 0.82]:
-    tube('Trim', [grille_pt((u * 2 - 1) * 0.95, row) for u in seq(18)], 0.0065, 8)
+    tube('Chrome', [grille_pt((u * 2 - 1) * 0.95, row) for u in seq(18)], 0.007, 8)
 # Lower center slatted bumper intake & front plate plinth
 oval('Rubber', (0, 0.305, -1.968), (0.378, 0.072, 0.024), power=0.28)
 for i in [-2, -1, 0, 1, 2]:
