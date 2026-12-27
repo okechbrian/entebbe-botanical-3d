@@ -1,0 +1,513 @@
+'use client';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { graphicsProfile } from './quality';
+import { Canvas } from '@react-three/fiber';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  Pause,
+  Volume2,
+  VolumeX,
+  Flag,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
+import { operate, flashes, keyAction, type Switch } from './poloElectrics';
+import { KeyRound, TriangleAlert, Megaphone } from 'lucide-react';
+import { starts, wipers, lamps } from './weather';
+import { faults } from './damage';
+import { engineAudio } from './engine';
+import Scene, { Session } from './Scene';
+import { mode as togglePolo, gearLabel } from './poloDrive';
+import { poloId, cars, race, shift, recover, clock, course, place, Mode } from './race';
+import './rally.css';
+
+function best(key: string) {
+  try {
+    const run = JSON.parse(localStorage.getItem(key) || 'null');
+    if (
+      Number.isFinite(run?.time) &&
+      Array.isArray(run.trace) &&
+      run.trace.every((p: unknown) => Array.isArray(p) && p.length === 5 && p.every(Number.isFinite))
+    )
+      return run as { time: number; trace: number[][] };
+  } catch {}
+  return null;
+}
+export default function Rally({ exit }: { exit?: () => void }) {
+  const [profile] = useState(() =>
+    graphicsProfile(
+      window.innerWidth,
+      window.innerHeight,
+      window.matchMedia('(pointer: coarse)').matches,
+      window.devicePixelRatio,
+    ),
+  );
+  const [resolution, setResolution] = useState(profile.maxDpr);
+  const [mode, setMode] = useState<Mode>('Circuit'),
+    [id, select] = useState(0),
+    [attempt, restart] = useState(0);
+  const [startIndex, setStartIndex] = useState(0);
+  const track = useMemo(() => course(mode), [mode]);
+  const polo = id === poloId;
+  const key = (polo ? 'entebbe.rally.v8.' : 'entebbe.rally.v7.') + startIndex + '.' + mode + '.' + id;
+  const [, draw] = useState(0);
+  const audio = useRef<Session['sound']>(undefined);
+  const [muted, mute] = useState(false);
+  const [storageError, fail] = useState(false);
+  const { session, previous } = useMemo(() => {
+    const previous = best(key);
+    const session: Session = {
+      r: race(track, id, startIndex, !!attempt),
+      garage: !attempt,
+      keys: new Set(),
+      view: 1,
+      ghost: previous?.trace ?? [],
+    };
+    return { session, previous };
+  }, [track, id, attempt, key, startIndex]);
+  const { r, garage, keys } = session;
+  const { player } = r;
+  const eState = player.electric;
+  const control = useCallback(
+    (action: Switch) => {
+      if (r.paused || player.finish || player.id !== poloId) return;
+      operate(player, action, keys.has('ShiftLeft') || keys.has('ShiftRight'));
+      refresh();
+    },
+    [player, keys, r],
+  );
+  const cycleWiper = useCallback(() => {
+    r.weather.wiper = (r.weather.wiper + 1) % wipers.length;
+    refresh();
+  }, [r]);
+  const cycleLamp = useCallback(() => {
+    r.weather.lamp = (r.weather.lamp + 1) % lamps.length;
+    refresh();
+  }, [r]);
+  const finished = !!player.finish;
+  function refresh() {
+    draw((n) => n + 1);
+  }
+  function sound() {
+    if (!audio.current && window.AudioContext) audio.current = engineAudio();
+    void audio.current?.resume().catch(() => mute(true));
+  }
+  const changeView = useCallback(() => {
+    session.view = (session.view + 1) % 3;
+    refresh();
+  }, [session]);
+  const gear = useCallback(
+    (direction: 1 | -1) => {
+      if (r.paused || finished) return;
+      if (shift(player, direction, keys.has('ShiftLeft') || keys.has('ShiftRight')))
+        player.manual = true;
+      refresh();
+    },
+    [player, keys, r, finished],
+  );
+  function start() {
+    if (!muted) sound();
+    restart((n) => n + 1);
+  }
+  function pause() {
+    keys.clear();
+    r.paused = !r.paused;
+    refresh();
+  }
+  useEffect(
+    () => () => {
+      const active = audio.current;
+      audio.current = undefined;
+      void active?.close();
+    },
+    [],
+  );
+  useEffect(() => {
+    session.sound = muted || garage ? undefined : audio.current;
+    return () => {
+      audio.current?.silence();
+    };
+  }, [session, garage, muted]);
+  useEffect(() => {
+    if (!finished || (previous && previous.time <= player.finish)) return;
+    try {
+      localStorage.setItem(key, JSON.stringify({ time: player.finish, trace: r.trace }));
+    } catch {
+      fail(true);
+    }
+  }, [finished, previous, key, player, r]);
+  useEffect(() => {
+    if (garage || finished) return;
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (!e.repeat) {
+          keys.clear();
+          r.paused = !r.paused;
+          refresh();
+        }
+        return;
+      }
+      if (r.paused) return;
+      if (e.code === 'KeyR' && !e.repeat) recover(r);
+      if (!e.repeat) {
+        if (e.code === 'KeyI') control('ignition');
+        if (e.code === 'KeyZ') control('left');
+        if (e.code === 'KeyX') control('right');
+        if (e.code === 'KeyB') control('hazard');
+        if (e.code === 'KeyV') cycleWiper();
+        if (e.code === 'KeyL') cycleLamp();
+        if (e.code === 'KeyC') changeView();
+        if (e.code === 'KeyQ') gear(-1);
+        if (e.code === 'KeyE') gear(1);
+        if (e.code === 'KeyM') {
+          if (player.id === poloId) togglePolo(player);
+          else player.manual = !player.manual;
+          refresh();
+        }
+      }
+      if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+      keys.add(e.code);
+    };
+    const up = (e: KeyboardEvent) => keys.delete(e.code);
+    const blur = () => {
+      keys.clear();
+      r.paused = true;
+      refresh();
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, [session, garage, finished, r, keys, player, control, gear, changeView, cycleLamp, cycleWiper]);
+  const bend = track.turn(player.d + Math.max(4, player.speed * 0.55), 17);
+  const left = track.total - player.d;
+  const rank = place(r);
+  const lap = Math.max(1, Math.min(3, 1 + Math.floor(player.d / track.length)));
+  function pedal(code: string, label: string, content: React.ReactNode) {
+    return (
+      <button
+        aria-label={label}
+        title={code === 'KeyH' ? 'Hold horn (H)' : label}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          keys.add(code);
+        }}
+        onLostPointerCapture={() => keys.delete(code)}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        {content}
+      </button>
+    );
+  }
+  return (
+    <main className="red-rally" data-cockpit={!garage && session.view === 1}>
+      <Canvas
+        frameloop={garage || r.paused || finished ? 'demand' : 'always'}
+        shadows
+        dpr={resolution}
+        camera={{ fov: 57, near: 0.08, far: 230 }}
+        gl={{ antialias: true }}
+      >
+        <Scene session={session} refresh={refresh} profile={profile} setResolution={setResolution} />
+      </Canvas>
+      {garage ? (
+        <div className="rr-garage">
+          <section>
+            {exit ? <button onClick={exit}>← Gardens</button> : <a href="/expedition/3d">← Gardens</a>}
+            <small>ENTEBBE / UGANDA</small>
+            <h1>
+              RED EARTH
+              <br />
+              <em>RALLY</em>
+            </h1>
+            <div className="rr-controls">
+              {(['Circuit', 'Stage'] as const).map((m) => (
+                <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
+                  {m === 'Stage' ? 'Time trial' : 'Circuit race'}
+                </button>
+              ))}
+            </div>
+            <p>
+              {track.loop
+                ? '3 laps · 2 rivals · ' + Math.round(track.length) + ' m per lap'
+                : 'Solo · 5 zones · 1.98 km' + (previous ? ' · Ghost on' : '')}
+            </p>
+            <div className="rr-weather-start">
+              {starts.map((option, n) => (
+                <button
+                  key={option.name}
+                  aria-pressed={startIndex === n}
+                  onClick={() => setStartIndex(n)}
+                >
+                  {option.name}
+                </button>
+              ))}
+            </div>
+            <div className="rr-select">
+              <button
+                aria-label="Previous car"
+                onClick={() => select((id + cars.length - 1) % cars.length)}
+              >
+                <ChevronLeft />
+              </button>
+              <strong>
+                {cars[id].name}
+                <span>{cars[id].type}</span>
+              </strong>
+              <button aria-label="Next car" onClick={() => select((id + 1) % cars.length)}>
+                <ChevronRight />
+              </button>
+            </div>
+            <button className="rr-primary" onClick={start}>
+              <Flag size={19} /> Start {track.loop ? 'race' : 'stage'}
+            </button>
+            <p>
+              {previous ? 'Best ' + clock(previous.time) + ' · ' : ''}Reimagined on mapped garden roads
+            </p>
+            <span>
+              WASD / arrows · {polo ? 'Shift clutch · Auto brake to reverse' : 'Hold brake to reverse'} ·
+              Space handbrake · R recover
+            </span>
+            <span>C camera · Q / E shift · M auto / manual · V wipers · L lights</span>
+            {polo && <span>I ignition · Z / X indicators · B hazards · H horn</span>}
+          </section>
+        </div>
+      ) : (
+        <>
+          <header>
+            <div>
+              <small>
+                {track.loop
+                  ? 'LAP ' + lap + ' / 3   ·   P' + rank + ' / 3'
+                  : 'SECTOR ' + (r.splits.length + 1) + ' / 3'}
+              </small>
+              {clock(Math.max(0, r.time) + r.penalty)}
+            </div>
+            <div className="rr-controls">
+              <button
+                aria-label={muted ? 'Enable engine' : 'Mute engine'}
+                onClick={() => {
+                  if (muted) sound();
+                  mute(!muted);
+                }}
+              >
+                {muted ? <VolumeX /> : <Volume2 />}
+              </button>
+              <button
+                aria-label="Recover car with five second penalty"
+                title="Recover car (+5 s)"
+                onClick={() => recover(r)}
+              >
+                ↺
+              </button>
+              <button aria-label="Change camera" title="Chase / Cockpit / Hood (C)" onClick={changeView}>
+                <Camera />
+              </button>
+              <button aria-label="Pause race" onClick={pause}>
+                <Pause />
+              </button>
+            </div>
+          </header>
+          <div className="rr-weather">
+            <span>
+              {r.weather.sky.time} · {r.weather.sky.weather}
+            </span>
+            <button title="Wipers (V)" onClick={cycleWiper}>
+              Wipers · {wipers[r.weather.wiper]}
+            </button>
+            <button title="Headlights (L)" onClick={cycleLamp}>
+              Lights · {lamps[r.weather.lamp]}
+            </button>
+          </div>
+          {polo && (
+            <div className="rr-electric" role="group" aria-label="Polo controls">
+              <button
+                className="rr-key"
+                onClick={() => control('ignition')}
+                title="Ignition / start / stop (I)"
+              >
+                <KeyRound size={16} />
+                {keyAction(player)}
+              </button>
+              <button
+                aria-label="Left indicator"
+                title="Left indicator (Z)"
+                aria-pressed={eState.side === -1 && !eState.hazard}
+                data-flash={flashes(player, -1)}
+                onClick={() => control('left')}
+              >
+                <ArrowLeft />
+              </button>
+              <button
+                aria-label="Hazards"
+                title="Hazards (B)"
+                aria-pressed={eState.hazard}
+                data-flash={eState.hazard && flashes(player, 1)}
+                onClick={() => control('hazard')}
+              >
+                <TriangleAlert size={21} />
+              </button>
+              <button
+                aria-label="Right indicator"
+                title="Right indicator (X)"
+                aria-pressed={eState.side === 1 && !eState.hazard}
+                data-flash={flashes(player, 1)}
+                onClick={() => control('right')}
+              >
+                <ArrowRight />
+              </button>
+              {pedal('KeyH', 'Horn', <Megaphone size={20} />)}
+            </div>
+          )}
+          <div className="rr-progress">
+            <div style={{ width: Math.max(0, player.d / track.total) * 100 + '%' }} />
+          </div>
+          <div className="rr-note">
+            {polo && player.drive.timer > 0 ? (
+              player.drive.notice
+            ) : polo && eState.key !== 'running' ? (
+              eState.key === 'off' ? (
+                'Ignition off · I'
+              ) : eState.key === 'on' ? (
+                'Start engine · I'
+              ) : (
+                'Starting…'
+              )
+            ) : r.time < 0.7 ? (
+              <b>{r.time < 0 ? Math.ceil(-r.time) : 'GO!'}</b>
+            ) : polo && player.drive.stalled ? (
+              'Stalled · clutch + I'
+            ) : polo && player.manual && player.gear === 0 ? (
+              'Clutch + ↑ gear'
+            ) : r.reset ? (
+              'Recovered +5 s'
+            ) : r.hit ? (
+              faults(player.damage)[0] || 'Impact'
+            ) : player.reverse > 0.32 || player.forward < -0.65 ? (
+              'Reverse'
+            ) : Math.cos(player.yaw + track.heading(player.d)) < -0.25 ? (
+              'Wrong way'
+            ) : Math.abs(player.lane) > 6 ? (
+              'Loose shoulder'
+            ) : left < 40 ? (
+              'Finish · ' + Math.ceil(left) + ' m'
+            ) : Math.abs(bend) > 0.22 ? (
+              (bend > 0 ? 'Right ↗' : '↖ Left') + (Math.abs(bend) > 0.8 ? ' · Brake' : '')
+            ) : (
+              'Straight'
+            )}
+          </div>
+          {polo && (
+            <div
+              className="rr-clutch"
+              style={{ '--bite': player.drive.pedal * 100 + '%' } as React.CSSProperties}
+            >
+              {pedal('ShiftLeft', 'Clutch', 'Clutch')}
+            </div>
+          )}
+          <div className="rr-gears">
+            <button aria-label="Shift down" onClick={() => gear(-1)}>
+              −
+            </button>
+            <button
+              aria-label="Toggle transmission"
+              onClick={() => {
+                if (player.id === poloId) togglePolo(player);
+                else player.manual = !player.manual;
+                refresh();
+              }}
+            >
+              {player.manual ? 'M' : 'A'}{' '}
+              {polo
+                ? gearLabel(player)
+                : player.reverse > 0.32 || player.forward < -0.65
+                  ? 'R'
+                  : player.gear}
+            </button>
+            <button aria-label="Shift up" onClick={() => gear(1)}>
+              +
+            </button>
+          </div>
+          <footer>
+            <div>
+              {pedal('ArrowLeft', 'Left', <ArrowLeft />)}
+              {pedal('ArrowRight', 'Right', <ArrowRight />)}
+            </div>
+            {session.view !== 1 && (
+              <strong>
+                {Math.round(player.speed * 3.6)}
+                <span>KM/H</span>
+              </strong>
+            )}
+            <div>
+              {pedal('Space', 'Handbrake', 'Slide')}
+              {pedal(
+                'ArrowDown',
+                'Brake',
+                polo && player.manual
+                  ? 'Brake'
+                  : player.reverse > 0.32 || player.forward < -0.65
+                    ? 'Rev'
+                    : 'Brake',
+              )}
+              {pedal('ArrowUp', 'Throttle', 'Gas')}
+            </div>
+          </footer>
+          {(r.paused || finished) && (
+            <div className="rr-modal">
+              <section>
+                <small>RED EARTH / {mode.toUpperCase()}</small>
+                <h2>
+                  {finished ? (track.loop ? 'Placed ' + rank + ' of 3' : 'Stage complete') : 'Paused'}
+                </h2>
+                {finished ? (
+                  <>
+                    <strong>
+                      {clock(player.finish)}{' '}
+                      {(!previous || previous.time > player.finish) && !storageError
+                        ? '· Personal best'
+                        : ''}
+                    </strong>
+                    <p>
+                      {[...r.splits, player.finish]
+                        .map((t, i) => clock(t - (r.splits[i - 1] || 0)))
+                        .join('  /  ')}
+                    </p>
+                    <p>
+                      {r.penalty}s penalties included {storageError ? '· Save unavailable' : ''}
+                    </p>
+                  </>
+                ) : (
+                  <button className="rr-primary" onClick={pause}>
+                    Resume
+                  </button>
+                )}
+                {player.damage.revision > 0 && (
+                  <p>
+                    {faults(player.damage).join(' · ')}
+                    <br />
+                    Restart for a fresh car.
+                  </p>
+                )}
+                {polo && !finished && (
+                  <p>
+                    Tap A/M for manual. Hold Clutch (Shift) and shift with −/+ or Q/E. Release with gas.
+                    Down from first selects N, then R.
+                  </p>
+                )}
+                <button onClick={start}>Restart</button>{' '}
+                <button onClick={() => restart(0)}>Garage</button>
+              </section>
+            </div>
+          )}
+        </>
+      )}
+    </main>
+  );
+}

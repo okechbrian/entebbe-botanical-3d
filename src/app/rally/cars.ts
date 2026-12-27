@@ -1,0 +1,109 @@
+import { coat } from './mud';
+import { crumple } from './dents';
+import * as T from 'three';
+import { fitBody, raceNumbers } from './vehicleBody';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { poloTrim } from './polo';
+import { cars, chassis, poloId } from './race';
+
+export const carAssets = [
+  '/rally/cobalt.glb',
+  '/rally/ember.glb',
+  '/rally/ivory.glb',
+  '/rally/polo-9n3.glb',
+];
+export function model(id: number, ghost: boolean, asset: T.Group) {
+  const { paint, stripe } = cars[id],
+    group = new T.Group(),
+    body = new T.Group(),
+    wheels: T.Group[] = [];
+  group.add(body);
+  const cache = new Map<string, T.MeshStandardMaterial>();
+  function material(color: string) {
+    const previous = cache.get(color);
+    if (previous) return previous;
+    const glossy = color === paint;
+    const mat = new T.MeshPhysicalMaterial({
+      clearcoat: glossy ? 1 : 0,
+      clearcoatRoughness: 0.13,
+      color,
+      metalness: glossy ? 0.48 : 0.08,
+      roughness: glossy ? 0.18 : 0.52,
+      envMapIntensity: glossy ? 2.45 : 0.6,
+      transparent: ghost,
+      opacity: ghost ? 0.26 : 1,
+      depthWrite: !ghost,
+    });
+    cache.set(color, mat);
+    return mat;
+  }
+  function part(geo: T.BufferGeometry, color: string, x: number, y: number, z: number, parent = body) {
+    const mesh = new T.Mesh(geo, material(color));
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    mesh.castShadow = !ghost;
+    return mesh;
+  }
+  const lights: T.MeshStandardMaterial[] = [];
+  const spec = chassis(id);
+  const kit = { part, paint, lights, ghost };
+  const mount = fitBody(asset, kit, id, stripe);
+  if (id === poloId) poloTrim(kit);
+  else raceNumbers(id, part);
+  for (const side of [-1, 1])
+    for (const z of [-spec.front, spec.rear]) {
+      const wheel = new T.Group();
+      wheel.position.set(side * spec.halfTrack, spec.radius, z);
+      mount(wheel, side);
+      group.add(wheel);
+      wheels.push(wheel);
+    }
+  const left = [material('#fff9de')],
+    right = [material('#fff9df')];
+  for (const bulb of [left[0], right[0]]) bulb.emissive.set('#fff1b9').multiplyScalar(3);
+  material('#ff4134').emissive.set('#ff2005');
+  lights.push(material('#ff4134'));
+  const signals = id === poloId ? [material('#a54c09'), material('#a54c0a')] : [];
+  for (const lamp of signals) {
+    lamp.emissive.setHex(0xff7300);
+    lamp.emissiveIntensity = 0;
+  }
+  // Batch rigid parts by finish while keeping the suspension and wheels independent.
+  for (const node of [body, ...wheels]) {
+    const sets = new Map<T.Material, T.BufferGeometry[]>();
+    for (const child of [...node.children]) {
+      if (!(child instanceof T.Mesh)) continue;
+      child.updateMatrix();
+      const g = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry;
+      if (g !== child.geometry) child.geometry.dispose();
+      g.applyMatrix4(child.matrix);
+      g.clearGroups();
+      if (!g.hasAttribute('uv'))
+        g.setAttribute(
+          'uv',
+          new T.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2),
+        );
+      const batch = sets.get(child.material) ?? [];
+      batch.push(g);
+      sets.set(child.material, batch);
+      node.remove(child);
+    }
+    for (const [mat, parts] of sets) {
+      const mesh = new T.Mesh(mergeGeometries(parts), mat);
+      mesh.castShadow = !ghost && !mat.transparent;
+      mesh.receiveShadow = true;
+      node.add(mesh);
+      parts.forEach((g) => g.dispose());
+    }
+  }
+  return {
+    group,
+    body,
+    wheels,
+    lights,
+    mud: ghost ? { value: 0 } : coat(cache.values()),
+    signals,
+    headlamps: [left, right],
+    dent: crumple(body),
+  };
+}

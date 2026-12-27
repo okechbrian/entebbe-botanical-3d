@@ -1,0 +1,202 @@
+import * as T from 'three';
+import type { Track } from './race';
+
+type Place = (
+  g: T.BufferGeometry,
+  p: T.Vector3,
+  w: number,
+  h: number,
+  l: number,
+  color: string,
+  yaw?: number,
+  tilt?: number,
+) => void;
+
+// A folded midrib, split blade tips and a hanging outer edge on each leaf.
+export function bananaLeaf() {
+  const g = new T.PlaneGeometry(1, 1, 18, 4);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getX(i) + 0.5,
+      v = p.getY(i) * 2;
+    const tear = (i % 19 === 11 || i % 19 === 15 || i % 19 === 7) && Math.abs(v) > 0.9 ? 0.2 : 1;
+    const width = Math.pow(Math.max(0, Math.sin(t * Math.PI)), 0.59);
+    p.setXYZ(
+      i,
+      t,
+      0.36 * Math.sin(t * 2.84) - 0.16 * t - 0.087 * Math.abs(v) * width + 0.022 * v * Math.sin(21 * t),
+      v * width * tear,
+    );
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+export function roadside(
+  t: Track,
+  place: Place,
+  cube: T.BufferGeometry,
+  blade: T.BufferGeometry,
+  clear: (p: T.Vector3) => boolean,
+  lantern?: T.BufferGeometry,
+) {
+  let seed = 4203;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  // Irregular clusters of dry leaves stay close to the edges of the dirt.
+  const litter = new T.OctahedronGeometry(1);
+  litter.userData.fine = true;
+  const stone = new T.DodecahedronGeometry(1, 0);
+  const pole = new T.CylinderGeometry(0.72, 1, 1, 7);
+  const canopy = new T.ConeGeometry(1, 1, 8);
+  const flower = new T.IcosahedronGeometry(1, 0);
+  for (const g of [stone, pole, flower]) g.userData.fine = true;
+  const colors = ['#e06827', '#fdb733', '#cf4247', '#f8db8f'];
+  const boulders = ['#795848', '#b7966c', '#735e4c', '#ab8058'];
+  for (let d = 0; d < t.length; d += 5) {
+    const yaw = t.heading(d);
+    const side = Math.sin(d * 87.11) > 0 ? 1 : -1;
+    for (let j = 1; j <= 7; j++) {
+      const along = Math.sin(j * 4.32 + d) * 1.74;
+      const across = side * (5.58 + 0.61 * Math.cos(j * 1.81 + d));
+      const point = t.at(d + along);
+      point.x -= Math.cos(yaw) * across;
+      point.z += Math.sin(yaw) * across;
+      point.y += 0.014;
+      place(
+        litter,
+        point,
+        0.055,
+        0.012,
+        0.123,
+        ['#dd9844', '#8e5325', '#aaa133', '#bb7337'][j % 4],
+        j * d + across,
+      );
+    }
+  }
+  let lastTurn = -32;
+  for (let d = 0; d < t.length; d += 3) {
+    const p = t.at(d),
+      yaw = t.heading(d);
+    const pos = (x: number, y: number, z = 0) =>
+      new T.Vector3(
+        p.x - Math.cos(yaw) * x + Math.sin(yaw) * z,
+        p.y + y,
+        p.z + Math.sin(yaw) * x + Math.cos(yaw) * z,
+      );
+    const turn = t.turn(d, 14);
+    if (Math.abs(turn) > 0.36 && d - lastTurn > 25) {
+      // Face oncoming traffic from the outside of each bend.
+      const sign = Math.sign(turn);
+      for (const shift of [6, 10, 14]) {
+        const distance = d + shift;
+        if (!t.loop && distance > t.length) continue;
+        const tangent = t.heading(distance);
+        const offset = (y: number, recess = 0) =>
+          t
+            .at(distance)
+            .add(
+              new T.Vector3(
+                sign * 7.57 * Math.cos(tangent) - recess * Math.sin(tangent),
+                y,
+                -sign * 7.57 * Math.sin(tangent) - recess * Math.cos(tangent),
+              ),
+            );
+        // Hairpins and nearby parallel sections can put the outside verge on
+        // another stretch of road. Include the board width and sample spacing.
+        const board = offset(1.52);
+        if (t.road.some((q) => (q.x - board.x) ** 2 + (q.z - board.z) ** 2 < 7.1 ** 2)) continue;
+        const facing = tangent + sign * 0.22;
+        place(cube, offset(0.83), 0.085, 1.99, 0.09, '#958470', facing);
+        place(cube, board, 0.77, 0.8, 0.073, '#ffc01b', facing);
+        for (const h of [-1, 1])
+          place(
+            cube,
+            offset(1.52 + h * 0.14, 0.062),
+            0.45,
+            0.138,
+            0.03,
+            '#162022',
+            facing,
+            h * sign * 0.72,
+          );
+      }
+      lastTurn = d;
+    }
+    for (const s of [-1, 1]) {
+      if (random() < 0.68) {
+        for (let k = 0; k < 3; k++) {
+          const r = 0.046 + random() ** 2 * 0.19;
+          place(
+            stone,
+            pos(s * (6.24 + random() * 1.29), r * 0.21 - 0.036, random() * 2),
+            r,
+            r * 0.54,
+            r * 0.81,
+            boulders[k],
+            random() * 6,
+            random() * 0.26,
+          );
+        }
+      }
+      if (random() < 0.3) {
+        const offset = 8.54 + random() * 1.25;
+        const bloom = colors[Math.floor(random() * 4)];
+        for (let k = 0; k < 9; k++) {
+          const x = s * (offset + random() * 0.68),
+            z = random() * 2.2;
+          const h = 0.43 + random() * 0.48;
+          place(pole, pos(x, h * 0.5 - 0.04, z), 0.015, h, 0.015, '#617137');
+          place(flower, pos(x, h - 0.05, z), 0.092, 0.116, 0.09, bloom, k * 0.7, k * 0.42);
+        }
+      }
+      if (random() < 0.36) {
+        const base = pos(s * (9.8 + random() * 6), -0.27);
+        if (clear(base)) {
+          const h = 1.12 + random() * 2.16;
+          place(pole, base.clone().add(new T.Vector3(0, h * 0.5, 0)), 0.155, h, 0.155, '#7e8a44');
+          for (let j = 0; j < 11; j++) {
+            const length = 1.3 + random() * 1.43;
+            place(
+              blade,
+              base.clone().add(new T.Vector3(0, h - 0.2 + j * 0.019, 0)),
+              length,
+              length,
+              0.26 + random() * 0.24,
+              ['#487434', '#729735', '#96af48', '#305e30'][j % 4],
+              j * 2.4 + d,
+              j * 0.159 - 0.36,
+            );
+          }
+        }
+      }
+    }
+    // Small open-sided shelters sit beyond the barriers in clearings.
+    if (d % 111 === 24) {
+      for (const x of [17, -17]) {
+        if (!clear(pos(x, 0))) continue;
+        place(cube, pos(x, -0.62), 5.1, 1.9, 5.1, '#89664b', yaw);
+        for (const i of [-2, 2])
+          for (const j of [-2, 2]) place(cube, pos(x + i, 1.77, j), 0.19, 3, 0.19, '#53362a', yaw);
+        if (lantern) {
+          place(lantern, pos(x, 2.68), 1.64, 1.57, 1.64, '#ffde95', yaw);
+          place(cube, pos(x, 3.005), 0.52, 0.17, 0.52, '#37261f', yaw);
+        }
+        // Cross rails, slatted seats and a low step below the shelter eaves.
+        for (const side of [-1, 1]) {
+          place(cube, pos(x, 1.33, side * 2), 4.1, 0.1, 0.12, '#885d40', yaw);
+          for (let i = -3; i <= 3; i++)
+            place(cube, pos(x + i * 0.48, 0.86, side * 2), 0.068, 0.91, 0.065, '#bb8456', yaw);
+          for (const z of [-1.2, 1.2])
+            place(cube, pos(x + side * 1.5, 0.54, z), 0.14, 0.56, 0.29, '#583726', yaw);
+          place(cube, pos(x + side * 1.82, 1.17), 0.13, 0.36, 3.56, '#b78047', yaw);
+        }
+        place(cube, pos(x - Math.sign(x) * 2.72, 0.128), 0.59, 0.24, 2.25, '#967053', yaw);
+        place(cube, pos(x, 3.19), 5.36, 0.22, 5.36, '#58382c', yaw);
+        place(canopy, pos(x, 4.12), 4.03, 1.78, 4.03, '#ae5936', yaw + Math.PI / 8);
+        place(canopy, pos(x, 4.91), 1.08, 0.65, 1.08, '#763922', yaw + Math.PI / 8);
+        for (const i of [-1, 1]) place(cube, pos(x + i * 1.5, 0.78), 0.59, 0.18, 3.56, '#c5995a', yaw);
+        break;
+      }
+    }
+  }
+}

@@ -1,0 +1,539 @@
+.red-rally {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: #182522;
+  color: ivory;
+  font: 600 15px system-ui;
+  touch-action: none;
+  isolation: isolate;
+}
+.red-rally button,
+.red-rally a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #101c1ee8;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  border: 1px solid #fffeee44;
+  border-radius: 7px;
+  cursor: pointer;
+  touch-action: none;
+}
+.red-rally button:active,
+.red-rally button[aria-pressed='true'],
+.red-rally .rr-primary,
+.red-rally footer button:last-child[aria-label='Throttle'] {
+  background: #ffba40;
+  color: #131e20;
+  border-color: #ffcb6b;
+}
+.red-rally button:hover {
+  border-color: white;
+}
+.rr-garage,
+.rr-modal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 4vw;
+  background: linear-gradient(90deg, #091b19fa, #081917b3 31%, transparent 66%);
+  overflow: auto;
+  touch-action: pan-y;
+}
+.red-rally section {
+  width: min(364px, 100%);
+  margin-block: auto;
+}
+.red-rally h1,
+.red-rally h2 {
+  font: italic 1000 clamp(42px, 5.3vw, 81px)/0.9 system-ui;
+  letter-spacing: -0.065em;
+  margin: 14px 0 26px;
+}
+.red-rally h2 {
+  font-size: 39px;
+}
+.red-rally em,
+.red-rally small {
+  color: #ffba40;
+}
+.red-rally small {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 0.15em;
+}
+.rr-garage small {
+  margin-top: 30px;
+}
+.rr-controls,
+.rr-select,
+.red-rally footer div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.rr-garage .rr-controls button {
+  flex: 1;
+}
+.rr-select {
+  justify-content: space-between;
+  border-block: 1px solid #ffffff45;
+  padding: 14px 0;
+  text-align: center;
+}
+.red-rally p {
+  margin: 12px 0;
+  font-size: 14px;
+}
+.red-rally strong {
+  font-size: 22px;
+}
+.red-rally span {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.88;
+}
+.red-rally .rr-primary {
+  width: 100%;
+  margin: 15px 0 6px;
+  font-size: 18px;
+  font-weight: 800;
+}
+.red-rally header,
+.red-rally footer {
+  position: absolute;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  left: 3%;
+  right: 3%;
+  top: max(16px, env(safe-area-inset-top));
+  font-variant-numeric: tabular-nums;
+}
+.red-rally header > div:first-child,
+.rr-note,
+.red-rally footer strong {
+  background: #071918db;
+  border-radius: 6px;
+  padding: 9px 14px;
+  font-size: 21px;
+}
+.rr-progress {
+  position: absolute;
+  top: 0;
+  height: 5px;
+  width: 100%;
+  background: #11201a66;
+}
+.rr-progress div {
+  background: #ffba40;
+  height: 100%;
+}
+.rr-note {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12%;
+  font-size: 17px;
+  white-space: nowrap;
+}
+.rr-note b {
+  font-size: 44px;
+}
+.red-rally footer {
+  top: auto;
+  bottom: max(20px, env(safe-area-inset-bottom));
+}
+.red-rally footer button {
+  width: clamp(52px, 8vw, 88px);
+  height: clamp(62px, 9vw, 86px);
+  background: #132121c9;
+}
+.red-rally footer strong {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  font-size: 32px;
+}
+.rr-modal {
+  background: #081613bb;
+  justify-content: center;
+  text-align: center;
+  backdrop-filter: blur(6px);
+}
+.rr-modal section {
+  background: #132624;
+  padding: 24px;
+  border-radius: 12px;
+}
+@media (max-aspect-ratio: 1/1) {
+  .rr-garage {
+    background: linear-gradient(#08191680, transparent 32%, #071917ed 61%);
+    justify-content: center;
+    align-items: end;
+  }
+  .rr-garage section {
+    margin: auto 0 0;
+  }
+  .rr-garage section > :first-child {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+  }
+  .rr-garage h1 {
+    position: absolute;
+    top: 65px;
+    left: 16px;
+    text-shadow: 0 2px 12px #132622;
+  }
+  .rr-garage small {
+    display: none;
+  }
+  .red-rally footer strong {
+    bottom: 78px;
+  }
+  .rr-note {
+    top: 16%;
+  }
+}
+@media (max-height: 570px) {
+  .rr-garage section {
+    width: 300px;
+  }
+  .rr-garage {
+    padding: 10px 20px;
+  }
+  .rr-garage small,
+  .rr-garage section > span,
+  .rr-garage br {
+    display: none;
+  }
+  .rr-garage h1 {
+    font-size: 28px;
+    margin: 8px 0;
+  }
+  .rr-garage em {
+    margin-left: 7px;
+  }
+  .rr-garage p,
+  .rr-garage .rr-primary {
+    margin: 7px 0;
+  }
+  .rr-select {
+    padding: 5px 0;
+  }
+  .rr-note {
+    top: 5%;
+  }
+}
+@media (max-width: 650px) {
+  .rr-note {
+    top: 86px;
+    font-size: 14px;
+    padding: 6px 10px;
+  }
+  .red-rally footer strong {
+    left: 0;
+    bottom: 74px;
+    transform: none;
+    font-size: 21px;
+    padding: 4px 10px;
+  }
+  .red-rally footer div {
+    gap: 4px;
+  }
+  .red-rally footer button {
+    width: clamp(44px, 12vw, 62px);
+    padding: 0;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 440px) {
+  .red-rally header button {
+    padding: 6px;
+    min-width: 39px;
+  }
+  .red-rally header .rr-controls {
+    gap: 3px;
+  }
+  .red-rally header > div:first-child {
+    padding: 8px;
+  }
+  .red-rally header small {
+    letter-spacing: 0.04em;
+  }
+}
+
+.rr-gears {
+  position: absolute;
+  right: 3%;
+  bottom: calc(34px + clamp(62px, 9vw, 86px));
+  display: flex;
+  gap: 4px;
+}
+.rr-gears button {
+  font-size: 18px;
+  min-width: 44px;
+  padding: 6px;
+  background: #122126d9;
+}
+.rr-gears button:nth-child(2) {
+  color: #ffbf4f;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 650px) {
+  .rr-gears {
+    bottom: auto;
+    top: 79px;
+  }
+  .rr-gears button {
+    min-width: 36px;
+    min-height: 40px;
+    font-size: 15px;
+  }
+  .rr-note {
+    left: 3%;
+    transform: none;
+  }
+}
+
+.red-rally[data-cockpit='true'] .rr-note {
+  top: 14%;
+}
+@media (max-aspect-ratio: 1.32) {
+  .red-rally[data-cockpit='true'] .rr-note {
+    top: max(83px, 26%);
+    left: 3%;
+    transform: none;
+  }
+  .red-rally[data-cockpit='true'] .rr-gears {
+    top: max(83px, 26%);
+    bottom: auto;
+  }
+}
+@media (max-width: 650px) {
+  .red-rally[data-cockpit='true'] footer {
+    bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .red-rally[data-cockpit='true'] footer button {
+    height: 50px;
+    background: #0b16199e;
+  }
+  .red-rally[data-cockpit='true'] footer button:active {
+    background: #ffba40;
+  }
+}
+
+.rr-weather-start,
+.rr-weather {
+  display: flex;
+  gap: 4px;
+}
+.rr-weather-start {
+  margin-bottom: 8px;
+}
+.rr-weather-start button,
+.rr-weather button {
+  font-size: 12px;
+  min-height: 36px;
+  flex: 1;
+  padding: 5px 6px;
+}
+.rr-weather {
+  position: absolute;
+  left: 3%;
+  top: 91px;
+  align-items: center;
+  background: #071918b5;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+.rr-weather span {
+  padding: 0 6px;
+}
+@media (max-aspect-ratio: 1.32), (max-width: 800px) {
+  .rr-weather {
+    top: auto;
+    bottom: calc(105px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .red-rally[data-cockpit='true'] .rr-weather {
+    bottom: auto;
+    top: 34%;
+  }
+}
+@media (max-height: 570px) {
+  .rr-weather {
+    top: 78px;
+    bottom: auto;
+    left: 3%;
+    transform: none;
+  }
+  .red-rally[data-cockpit='true'] .rr-weather {
+    top: 80px;
+  }
+  .rr-weather span {
+    display: none;
+  }
+  .red-rally[data-cockpit='true'] .rr-note {
+    top: 14%;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .red-rally[data-cockpit='true'] .rr-gears {
+    top: 80px;
+  }
+}
+
+@media (max-width: 650px) and (min-height: 571px) {
+  .rr-garage section > span {
+    display: none;
+  }
+  .rr-garage .rr-select {
+    padding-block: 7px;
+  }
+  .rr-garage p {
+    margin: 7px 0;
+  }
+}
+@media (max-height: 570px) and (max-width: 650px) {
+  .rr-note {
+    top: 122px;
+  }
+  .red-rally[data-cockpit='true'] .rr-weather {
+    top: 82px;
+    left: 2%;
+    flex-direction: column;
+  }
+  .red-rally[data-cockpit='true'] .rr-note {
+    top: 28%;
+  }
+}
+@media (max-aspect-ratio: 1.32) and (min-height: 571px) {
+  .red-rally[data-cockpit='true'] .rr-weather {
+    top: 24%;
+  }
+  .red-rally[data-cockpit='true'] .rr-note,
+  .red-rally[data-cockpit='true'] .rr-gears {
+    top: calc(24% + 40px);
+  }
+}
+
+.rr-clutch {
+  position: absolute;
+  left: 3%;
+  bottom: calc(34px + clamp(62px, 9vw, 86px));
+}
+.rr-clutch button {
+  background: linear-gradient(to top, #ba7824 var(--bite), #122126d9 var(--bite));
+  font-size: 14px;
+}
+.red-rally .rr-clutch ~ footer strong {
+  left: 0;
+  transform: none;
+  bottom: calc(66px + clamp(62px, 9vw, 86px));
+}
+@media (max-width: 650px) {
+  .rr-clutch {
+    bottom: calc(87px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 420px) {
+  .rr-clutch {
+    bottom: 89px;
+  }
+}
+
+.rr-electric {
+  position: absolute;
+  right: 3%;
+  top: 90px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.red-rally .rr-electric button {
+  padding: 5px;
+  min-width: 40px;
+  min-height: 40px;
+  background: #0b181ee8;
+  color: #ecf3ee;
+}
+.red-rally .rr-electric .rr-key {
+  font-size: 13px;
+  padding-inline: 9px;
+  color: #ffd16b;
+}
+.red-rally .rr-electric button[aria-label='Hazards'] {
+  color: #ff695f;
+}
+.red-rally .rr-electric button[aria-pressed='true'] {
+  border-color: currentColor;
+}
+.red-rally .rr-electric button[data-flash='true'] {
+  color: #18251e;
+  background: #7eed9c;
+}
+.red-rally .rr-electric button[aria-label='Hazards'][data-flash='true'] {
+  background: #ec4a3e;
+  color: white;
+}
+.red-rally .rr-electric button:active {
+  background: #ffaa32;
+  color: black;
+}
+@media (max-width: 950px), (max-aspect-ratio: 1.32) {
+  .rr-electric {
+    top: 74px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .red-rally .rr-electric button {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .red-rally .rr-electric .rr-key {
+    font-size: 12px;
+  }
+}
+@media (max-height: 570px), (min-aspect-ratio: 1.32) and (max-width: 950px) {
+  .rr-electric {
+    top: auto;
+    bottom: 14px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 690px) and (max-height: 570px) {
+  .rr-electric {
+    top: auto;
+    bottom: 90px;
+    left: auto;
+    right: 2%;
+    transform: none;
+  }
+}
+
+@media (max-width: 650px) and (min-height: 571px) {
+  .red-rally[data-cockpit='false']:has(.rr-electric) .rr-gears,
+  .red-rally[data-cockpit='false']:has(.rr-electric) .rr-note {
+    top: 119px;
+  }
+  .red-rally[data-cockpit='false']:has(.rr-electric) .rr-weather {
+    bottom: auto;
+    top: 165px;
+  }
+}

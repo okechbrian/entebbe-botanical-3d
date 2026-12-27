@@ -17,11 +17,13 @@ import { begin, destination, playNote, relicNames, rewardKey, unlocked } from '@
 import { leaveWatch, localSite, newSecrets, nextWindow, openWindow, secretKey, watchHint, wings } from '@/lib/adventure/secrets';
 import { FieldAudio } from '@/lib/adventure/fieldAudio';
 
+const Rally=dynamic(()=>import('../../rally/Rally'),{ssr:false});
 const Circuit=dynamic(()=>import('./Circuit'),{ssr:false,loading:()=> <p>Opening the gardens…</p>});
 const goals=['Jump over the striped root','Crouch under the branch','Reach the golden marker','Climb ahead or follow leaves left','Walk across the fallen log','Photograph the colobus','The White Flash · Recorded'];
 const journalKey='entebbe.white-flash.3d.v1';
 
 export default function Adventure({active}:{active:boolean}) {
+  const [racing,setRacing]=useState(false);
   const zone=useGardenStore(s=>s.currentZoneId);
   const [p]=useState(spawn),[i]=useState(controls);
   const [book]=useState(newBook);
@@ -124,7 +126,7 @@ export default function Adventure({active}:{active:boolean}) {
     if(sound)audio.chime(3);
     setTask(guide(book,p));
   },[paths,p,air,brief,i,sound,audio,book]);
-  const useSeed=useCallback(()=>{
+  const activateSeed=useCallback(()=>{
     if(f.phase==='won'&&paths.blossomed&&paths.wings&&!paths.celebrate&&(air.id||summit(paths,p))){
       if(air.id){
         if(air.failed||air.recorded){
@@ -249,7 +251,7 @@ export default function Adventure({active}:{active:boolean}) {
         else camera();
       }
       if(e.code==='KeyT')skyMission();
-      if(e.code==='KeyB'){if(brief)setBrief(false);else useSeed();}
+      if(e.code==='KeyB'){if(brief)setBrief(false);else activateSeed();}
       if(e.code==='KeyV'){
         if(secrets.id)secrets.request=true;
         else if(secrets.toast<=0)listen();
@@ -266,6 +268,7 @@ export default function Adventure({active}:{active:boolean}) {
       if(stick.current===null && /^(Arrow|Key[WASD])/.test(e.code))i.forward=i.right=0;
     }
     function blur(){stop(true);}
+    if(racing)return;
     window.addEventListener('keydown',down);
     window.addEventListener('keyup',up);
     window.addEventListener('blur',blur);
@@ -274,7 +277,7 @@ export default function Adventure({active}:{active:boolean}) {
       window.removeEventListener('keyup',up);
       window.removeEventListener('blur',blur);
     };
-  },[active,book,i,p,stop,center,camera,secrets,listen,note,useSeed,brief,skyMission]);
+  },[active,book,i,p,stop,center,camera,secrets,listen,note,activateSeed,brief,skyMission,racing]);
 
   function move(e:PointerEvent<HTMLDivElement>){
     if(stick.current!==e.pointerId)return;
@@ -291,6 +294,7 @@ export default function Adventure({active}:{active:boolean}) {
     }
     if(e.pointerId===drag.current?.id)drag.current=null;
   }
+  if(active&&racing)return <Rally exit={()=>{setRacing(false);stop(false);}}/>;
   return <div className={active?"training":"h-full w-full"} data-left={left}>
     <Circuit secrets={secrets} book={book} active={active} player={p} input={i} report={report} capture={capture} audio={sound?audio:null}/>
     {active&&!paused && <>
@@ -348,14 +352,14 @@ export default function Adventure({active}:{active:boolean}) {
         <div><small>{air.failed?'Flight ended':air.finale?skyStage(paths):air.recorded&&canFly?'Secret flight unlocked':air.recorded?'Discovery recorded':air.landed?'Hidden treetop':crowns[trail].task}</small>
           <p>{pad?(canFly?'Secret flight unlocked':'Auto glide · steer with stick or A/D'):flightHint(paths,p)}{!wingsSaved?' · This visit only':''}</p></div>
         {pad&&canFly&&<button onClick={skyMission}>Finale · T</button>}
-        {(pad||air.failed||air.recorded||atFind(paths,p))&&<button onClick={useSeed}>{pad?'Launch':air.failed?'Retry':air.recorded?'Return':air.finale?'Hatch':'Inspect'} · B</button>}
+        {(pad||air.failed||air.recorded||atFind(paths,p))&&<button onClick={activateSeed}>{pad?'Launch':air.failed?'Retry':air.recorded?'Return':air.finale?'Hatch':'Inspect'} · B</button>}
         {air.id&&<button aria-label="Leave flight" onClick={()=>{resetFlight(air);setTask(guide(book,p));}}>×</button>}
       </div>}
       {!trail&&f.phase==='won'&&f.show&&!aim&&(local||paths.active)&&(f.time>=9||paths.active)&&
         <div className="watch" data-ready={!!cue.action}>
           <div><small>{paths.celebrate>0?'First Bloom · Canopy Wings earned':paths.bloom!=='idle'?'Winged Seed':bloomReady(paths)&&!paths.active?'The First Bloom':paths.active?(paths.opened.has(paths.active)?'Living bridge':'Winged Seed'):'Winged Seed · '+paths.visited.size+'/5'}</small>
             <p>{cue.hint}{!wingsSaved?' · This visit only':''}</p></div>
-          {cue.action&&<button onClick={useSeed}>{cue.action} · B</button>}
+          {cue.action&&<button onClick={activateSeed}>{cue.action} · B</button>}
           {paths.active&&cue.action!=='Finish'&&<button aria-label="Dismiss seed trail" onClick={()=>{endPath(paths);setTask(guide(book,p));}}>×</button>}
         </div>}
       {f.phase==='won'&&!paths.active&&f.time<9&&!aim&&<div className="watch" role="status">
@@ -458,6 +462,7 @@ export default function Adventure({active}:{active:boolean}) {
         <button onClick={()=>{openJournal(false);stop(false);}}>Keep exploring</button>
       </>:<>
       <small>THE LOST FIELDBOOK · {pages.size} / 5</small><h1>Paused</h1>
+      <button className="gold" onClick={()=>setRacing(true)}>Red Earth Rally</button>
       <button onClick={()=>openJournal(true)}>Field journal</button>
       <p>Garden time · {sky.time} · {sky.phase} · {sky.weather}</p>
       <button onClick={()=>wait(90)}>Wait 3 hours</button>
