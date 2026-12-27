@@ -1,3 +1,4 @@
+import { slope } from './relief';
 import { cityCourse, locate, type City, type Street } from './city';
 import { electrics, park, electricalStep, engineRuns } from './poloElectrics';
 import { btsDrive, btsRatios, runningGear, selectGear, suspension } from './poloDrive';
@@ -401,6 +402,7 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     ay = 0,
     moment = 0,
     slip = 0;
+  let loose = 0;
   // Bicycle model with combined longitudinal and lateral grip at each axle.
   for (const front of [true, false]) {
     const z = front ? spec.front : -spec.rear;
@@ -428,6 +430,8 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
       (surface(lane - spec.halfTrack * Math.cos(relative)) +
         surface(lane + spec.halfTrack * Math.cos(relative))) *
       0.5;
+    // Rolling resistance follows the same four contact patches as grip.
+    loose += (1 - grip) * .5;
     const frontLoad = polo ? clamp(0.61 + v.pitch * 3.65, 0.39, 0.83) : 0.51 + v.pitch * 1.55;
     const load = front ? frontLoad : 1 - frontLoad;
     const suspension = 1 - (front ? 0.19 * damage.front : 0.26 * damage.rear);
@@ -456,10 +460,17 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     slip = Math.max(slip, locked ? 1 : Math.abs(angle) * 2.6);
   }
   const drag = polo
-    ? ((gravel ? 0.245 : 0.128) + 0.00035 * forward ** 2 + 2 * (1 - surface(v.lane))) *
+    ? ((gravel ? 0.245 : 0.128) + 0.00035 * forward ** 2 + 2 * loose) *
       clamp(forward * 4, -1, 1)
-    : (0.58 + forward ** 2 * 0.0019 + 3 * (1 - surface(v.lane))) * clamp(forward * 3, -1, 1);
+    : (0.58 + forward ** 2 * 0.0019 + 3 * loose) * clamp(forward * 3, -1, 1);
   ax -= drag;
+  // Resolve gravity along the actual heading, including reverse travel.
+  // Tyres hold the cross slope at rest. Gravity does not pitch the springs.
+  const grade=t.city?slope(v.z)*c:
+    (t.at(v.d+1.25).y-t.at(v.d-1.25).y)*Math.cos(relative)/2.5;
+  const sprungAx=ax;
+  const moving=clamp(Math.abs(forward)*3,0,1);
+  ax -= moving*9.81*grade/Math.sqrt(1+grade*grade);
   v.vx += (-s * ax - c * ay) * step;
   v.vz += (c * ax - s * ay) * step;
   v.spin = clamp(v.spin + step * (moment / 1.68 - v.spin * 0.46), -3.9, 3.9);
@@ -476,11 +487,7 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
       g.temp += (90 + v.damage.engine * 17 - g.temp) * step * (0.017 + 0.022 * v.load);
     }
   }
-  if (polo) suspension(v, ax, ay, step, gravel);
-  else {
-    v.pitch += (-ax * 0.005 - v.pitch) * step * 7;
-    v.roll += (ay * 0.008 - v.roll) * step * 6;
-  }
+  suspension(v, sprungAx, ay, step, gravel, spec.front, spec.rear, spec.halfTrack);
   v.slip = clamp(slip, 0, 1);
   v.impact = Math.max(0, v.impact - step);
 }

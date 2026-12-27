@@ -1,10 +1,7 @@
 import * as T from 'three';
 import { beamLevel, type Climate } from './weather';
 
-export function atmosphere(
-  rainBudget = 1800,
-  skies?: { noon: T.Texture; evening: T.Texture },
-) {
+export function atmosphere(rainBudget = 1800, skies?: { noon: T.Texture; evening: T.Texture }) {
   const ambient = new T.HemisphereLight();
   const fallbackTex = new T.DataTexture(new Uint8Array([140, 175, 215, 255]), 1, 1);
   fallbackTex.needsUpdate = true;
@@ -35,7 +32,11 @@ export function atmosphere(
  uniform vec3 sun,haze;
  uniform float day,gold,overcast,time,hasPhoto;
  uniform sampler2D noonMap,eveningMap;
- float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+ float hash(vec2 p){
+   vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
+   q+=dot(q,q.yzx+19.19);
+   return fract((q.x+q.y)*q.z);
+ }
  float noise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
@@ -59,20 +60,21 @@ export function atmosphere(
  vec3 col=mix(procCol,photoSky,hasPhoto*smoothstep(-0.02,0.09,d.y));
 
  float star=step(.997,hash(floor(d.xz/(h+.36)*385.)));
- col+=star*(1.-day)*smoothstep(.03,.35,h)*.82;
+ col+=star*(1.-smoothstep(.0,.28,day))*(1.-overcast)*smoothstep(.03,.35,h)*.6;
  float facing=dot(d,sun);
  col+=vec3(1.,.72,.38)*(pow(max(facing,0.),18.)*.45+smoothstep(.9992,.9996,facing)*2.4)*day*(1.-overcast*0.8);
  col+=vec3(.69,.78,1.)*(.18*pow(max(-facing,0.),64.)+smoothstep(.999,.9996,-facing))*(1.-day);
 
  // Distant Lake Victoria peninsula & island ridgelines beyond the fogged horizon
  float land=1.-smoothstep(.23,.94,d.x);
- float ridgeA=.016+.018*noise(d.xz*11.)+land*(.036+.082*noise(d.xz*4.2));
- float ridgeB=.008+.012*noise(d.xz*16.)+land*(.018+.052*noise(d.xz*6.8+6.));
+ float canopy=.003*noise(d.xz*130.)+.006*noise(d.xz*56.);
+ float ridgeA=.012+.012*noise(d.xz*11.)+land*(.021+.044*noise(d.xz*4.2))+canopy;
+ float ridgeB=.005+.009*noise(d.xz*16.)+land*(.012+.032*noise(d.xz*6.8+6.))+canopy;
  vec3 forest=mix(vec3(.008,.017,.031),vec3(.065,.14,.11),day);
  float air=1.-.55*overcast;
- col=mix(col,mix(haze,forest,.32),air*(1.-smoothstep(ridgeA,ridgeA+.004,d.y)));
- col=mix(col,mix(haze,forest,.52),air*(1.-smoothstep(ridgeB,ridgeB+.002,d.y)));
- col=mix(haze,col,smoothstep(-.018,.045,d.y));
+ col=mix(col,mix(haze,forest,.32),air*(1.-smoothstep(ridgeA,ridgeA+.03,d.y)));
+ col=mix(col,mix(haze,forest,.52),air*(1.-smoothstep(ridgeB,ridgeB+.014,d.y)));
+ col=mix(haze,col,smoothstep(-.022,.106,d.y));
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -81,13 +83,25 @@ export function atmosphere(
   );
   sky.renderOrder = -10;
 
+  // Fixed world seeds keep the shower stationary as the car moves through it.
+  const seeds = new Float32Array(rainBudget * 4);
+  let state = 7351;
+  for (let i = 0; i < seeds.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    seeds[i] = state / 4294967296;
+  }
   const points = new Float32Array(rainBudget * 6);
   const geo = new T.BufferGeometry();
   const position = new T.BufferAttribute(points, 3).setUsage(T.DynamicDrawUsage);
   geo.setAttribute('position', position);
   const streaks = new T.LineSegments(
     geo,
-    new T.LineBasicMaterial({ transparent: true, color: '#d3eaff', depthWrite: false }),
+    new T.LineBasicMaterial({
+      transparent: true,
+      opacity: 0.24,
+      color: '#d3eaff',
+      depthWrite: false,
+    }),
   );
   streaks.frustumCulled = false;
 
@@ -105,6 +119,8 @@ export function atmosphere(
     warm = new T.Color('#ffb266'),
     white = new T.Color('#fff9ec');
 
+  const bounced = new T.Color('#926845'),
+    nightGround = new T.Color('#1e2228');
   function update(
     w: Climate,
     time: number,
@@ -135,24 +151,26 @@ export function atmosphere(
     // Multi-kilometer aerial perspective fog in clear sun, tightening naturally in mist/rain
     if (scene.fog instanceof T.Fog) {
       scene.fog.color.copy(horizon);
-      scene.fog.near = 95 - a.mist * 58 - a.rain * 42;
-      scene.fog.far = 1150 - a.mist * 760 - a.rain * 820;
+      scene.fog.near = Math.max(4, 38 - a.mist * 24 - a.rain * 16);
+      const clearRange = road.userData.wet ? 430 : 1150;
+      scene.fog.far = T.MathUtils.lerp(clearRange, 106, Math.max(a.mist, a.rain * 0.86));
     }
 
-    scene.environmentIntensity = 0.22 + 0.88 * d - 0.14 * clouds;
+    scene.environmentIntensity = 0.19 + 0.77 * d - 0.1 * clouds;
     sun.color
       .copy(moon)
       .lerp(white, d)
       .lerp(warm, Math.max(a.twilight, d * (1 - elev) * 0.42) * (1 - clouds * 0.7));
     const direct = T.MathUtils.smoothstep(Math.abs(elev), 0, 0.23);
-    sun.intensity = (0.42 + 3.05 * d) * (1 - 0.76 * clouds) * direct;
+    sun.intensity = (0.38 + 3.56 * d) * (1 - 0.76 * clouds) * direct;
     sun.position.copy(center).addScaledVector(direction, 48);
     sun.target.position.copy(center);
     sun.target.updateMatrixWorld();
 
     ambient.color.copy(horizon);
-    ambient.groundColor.set('#2c3024').lerp(new T.Color('#13191a'), 1 - d);
-    ambient.intensity = 0.26 + 0.74 * d;
+    // Warm light reflected by soil under the eaves, cooler diffuse sky above.
+    ambient.groundColor.copy(nightGround).lerp(bounced, d * (0.78 - 0.26 * clouds));
+    ambient.intensity = 0.27 + 0.78 * d + 0.34 * clouds * d;
 
     const lampPower = beamLevel(w);
     beams.forEach((b, i) => {
@@ -167,15 +185,18 @@ export function atmosphere(
     if (drops > 0) {
       for (let i = 0; i < drops; i++) {
         const s = i * 6;
-        const rx = ((i * 73.13) % 44) - 22;
-        const rz = ((i * 41.79) % 44) - 22;
-        const ry = 18 - ((time * 24 + i * 3.17) % 20);
-        points[s] = center.x + rx;
-        points[s + 1] = center.y + ry;
-        points[s + 2] = center.z + rz;
-        points[s + 3] = center.x + rx - 0.18;
-        points[s + 4] = center.y + ry - 0.92;
-        points[s + 5] = center.z + rz - 0.12;
+        const k = i * 4;
+        const fall = time * (12 + seeds[k + 3] * 6);
+        const x = 44 * seeds[k] - time * 1.7;
+        const z = 44 * seeds[k + 1] - time * 0.8;
+        const y = 20 * seeds[k + 2] - fall;
+        const length = 0.18 + 0.32 * seeds[k + 3];
+        points[s] = x - 44 * Math.floor((x - center.x + 22) / 44);
+        points[s + 1] = y - 20 * Math.floor((y - center.y + 2) / 20);
+        points[s + 2] = z - 44 * Math.floor((z - center.z + 22) / 44);
+        points[s + 3] = points[s] - length * 0.11;
+        points[s + 4] = points[s + 1] - length;
+        points[s + 5] = points[s + 2] - length * 0.054;
       }
       position.needsUpdate = true;
       geo.setDrawRange(0, drops * 2);

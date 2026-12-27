@@ -1,0 +1,70 @@
+.rr-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  background: #293e39 url('/rally/lakeside.svg') center / cover no-repeat;
+  color: ivory;
+  font: 600 15px/1.4 system-ui, sans-serif;
+}
+.rr-load-card {
+  width: min(88vw, 410px);
+  padding: clamp(18px, 4vw, 32px);
+  border-radius: 12px;
+  background: #081c1bf5;
+  box-shadow: 0 16px 60px #08191866;
+  border: 1px solid #faf5d943;
+}
+.rr-load-place {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .19em;
+  color: #ffba40;
+}
+.rr-load-title {
+  font: italic 1000 clamp(25px, 4vw, 36px)/1.05 system-ui;
+  letter-spacing: -.055em;
+  margin: 10px 0 16px;
+}
+.rr-load-track {
+  margin-top: 16px;
+  height: 5px;
+  background: #faf5d936;
+  overflow: hidden;
+  border-radius: 6px;
+}
+.rr-load-track::after {
+  display: block;
+  content: '';
+  width: 40%;
+  height: 100%;
+  background: #ffba40;
+  animation: rr-travel 1.1s ease-in-out infinite alternate;
+}
+@keyframes rr-travel {
+  to { transform: translateX(150%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rr-load-track::after { animation: none; }
+}
+.rr-load-card button {
+  background: #ffba40;
+  color: #081c1b;
+  padding: 12px 20px;
+  margin-top: 16px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+/* Keep the garage controls interactive above the illustration during a swap. */
+.rr-loading[data-preview='true'] {
+  position: absolute;
+  z-index: auto;
+  pointer-events: none;
+  padding-left: 410px;
+}
+.rr-loading[data-preview='true'] .rr-load-card { width: min(34vw, 340px); }
+@media (max-width: 800px), (max-aspect-ratio: 1/1) {
+  .rr-loading[data-preview='true'] .rr-load-card { display: none; }
+}
+.red-rally .rr-primary:disabled { cursor: progress; }

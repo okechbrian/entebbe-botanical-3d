@@ -1,8 +1,9 @@
+import { elevation, slope } from './relief';
 import { flock } from './wildlife';
 import { resolutionControl, type GraphicsProfile } from './quality';
 import { vehicleReflections } from './reflections';
 import { flashes } from './poloElectrics';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import * as T from 'three';
@@ -14,6 +15,7 @@ import { broken } from './damage';
 import { beamLevel } from './weather';
 import { cockpit } from './cockpit';
 import type { engineAudio } from './engine';
+import {districtMaps} from './streetMaterials';
 import { town } from './town';
 import { boardVisibility, garden, gardenFrame } from './garden';
 import { model, carAssets } from './cars';
@@ -46,12 +48,15 @@ export default function Scene({
   refresh,
   profile,
   setResolution,
+  onFrame,
 }: {
   session: Session;
   refresh: () => void;
   profile: GraphicsProfile;
+  onFrame: () => void;
   setResolution: (dpr: number) => void;
 }) {
+  const announced = useRef<(() => void) | undefined>(undefined);
   const renderer = useThree((s) => s.gl);
   const adapt = useMemo(() => resolutionControl(profile), [profile]);
   const { r } = session,
@@ -62,7 +67,10 @@ export default function Scene({
       (v) => carAssets[v.id] + (v.id === poloId ? '?v=9n3-6at' : ''),
     ),
   );
-  const pilotModel = useLoader(GLTFLoader, '/rally/driver.glb');
+  const [pilotModel, fronts] = useLoader(GLTFLoader, [
+    '/rally/driver.glb',
+    ...(track.city ? ['/rally/entebbe-fronts.glb'] : []),
+  ]);
   const loadedTextures = useLoader(T.TextureLoader, [
     '/rally/laterite.webp',
     '/rally/verge.webp',
@@ -72,15 +80,16 @@ export default function Scene({
     '/rally/sky/noon.webp',
     '/rally/sky/evening.webp',
     '/textures/entebbe-satellite.jpg',
+    ...(track.city ? districtMaps : []),
   ]);
-  const surfaces = useMemo(() => loadedTextures.slice(0, 5), [loadedTextures]);
+  const surfaces = useMemo(() => [...loadedTextures.slice(0, 5), ...loadedTextures.slice(8)], [loadedTextures]);
   const noonSky = loadedTextures[5];
   const eveningSky = loadedTextures[6];
   const satelliteTex = loadedTextures[7];
   const world = useMemo(
     () =>
-      track.city ? town(track, surfaces) : garden(track, surfaces, profile.blades, satelliteTex),
-    [track, surfaces, profile, satelliteTex],
+      track.city ? town(track, surfaces, fronts.scene) : garden(track, surfaces, profile.blades, satelliteTex),
+    [track, surfaces, profile, satelliteTex, fronts],
   );
   const animateGarden = useMemo(() => gardenFrame(world), [world]);
   const showBoards = useMemo(() => boardVisibility(world), [world]);
@@ -211,6 +220,8 @@ export default function Scene({
       billboard: new T.Object3D(),
       next: 0,
       follow: false,
+      chaseArm: new T.Vector3(),
+      chaseTarget: new T.Vector3(),
       lookingBack: false,
       carry: 0,
       cabinTime: 0,
@@ -225,6 +236,7 @@ export default function Scene({
       world.traverse((m) => {
         if (m instanceof T.Mesh || m instanceof T.LineSegments) {
           m.customDepthMaterial?.dispose();
+          m.material.normalMap?.dispose();
           if (m.material instanceof T.MeshStandardMaterial && m.material.bumpMap !== m.material.map)
             m.material.bumpMap?.dispose();
           m.geometry.dispose();
@@ -253,6 +265,12 @@ export default function Scene({
     [scene],
   );
   useFrame(({ camera, gl, scene: worldScene, viewport }, delta) => {
+    // Fiber draws synchronously after frame subscribers. Announce readiness
+    // after that draw, including in the demand-rendered garage.
+    if (announced.current !== onFrame) {
+      announced.current = onFrame;
+      queueMicrotask(onFrame);
+    }
     const { list, sun, particles, dust } = scene;
     const input = read(session.keys);
     const running = !session.garage && !r.paused && !player.finish;
@@ -296,13 +314,15 @@ export default function Scene({
         x = v ? v.x : replay[1],
         z = v ? v.z : replay[2],
         yaw = v ? v.yaw : replay[3];
-      const grade = Math.atan2(track.at(d + 1).y - track.at(d - 1).y, 2);
-      const relative = yaw + track.heading(d);
-      group.position.set(x, track.at(d).y + 0.008, z);
+      const inBay = session.garage && !track.city;
+      const grade = inBay ? 0 : track.city ? Math.atan(slope(z)) :
+        Math.atan2(track.at(d + 1).y - track.at(d - 1).y, 2);
+      const relative = track.city ? -yaw : yaw + track.heading(d);
+      const height = track.city ? elevation(z) : track.at(d).y;
+      group.position.set(x, height + (inBay ? .52 : .008), z);
       group.rotation.set(grade * Math.cos(relative), Math.PI - yaw, grade * Math.sin(relative), 'YXZ');
-      const bump = Math.min(1, (v?.speed ?? 0) / 12) * 0.014;
       body.rotation.set(-(v?.pitch ?? 0), 0, v?.roll ?? 0);
-      body.position.y = v?.id === poloId ? v.drive.heave : bump * Math.sin(d * 1.83);
+      body.position.y = v?.drive.heave ?? 0;
       if (v) list[i].mud.value = v.mud;
       const radius = chassis(v?.id ?? player.id).radius;
       for (const [k, w] of wheels.entries()) {
@@ -310,7 +330,7 @@ export default function Scene({
         w.position.y =
           radius +
           0.001 +
-          (v?.id === poloId ? v.drive.road[k] : bump * Math.sin((d - w.position.z) * 2.1 + k * 0.27));
+          (v?.drive.road[k] ?? 0);
         w.rotation.x = -(v ? v.travel : replay[4]) / radius;
         w.rotation.y = k % 2 === 0 ? -(v?.lock ?? 0) : 0;
         if (v && dt) scene.ground.wheel(i, k, group, w, dt);
@@ -389,7 +409,10 @@ export default function Scene({
     scene.air.beams.forEach((beam, side) => {
       if (dark || broken(player.damage, side)) beam.intensity = 0;
     });
-    if (!track.city) {
+    if (track.city) {
+      road.material.userData.wet.value = r.weather.wet;
+      road.material.userData.drops.value.set(r.time, r.weather.sky.rain);
+    } else {
       road.material.userData.soil.wet.value = r.weather.wet;
       road.material.userData.soil.clock.value = r.time;
     }
@@ -406,7 +429,7 @@ export default function Scene({
     look.y += menu
       ? 0.8
       : hood
-        ? 1.05 + (track.at(player.d + 12).y - p.y) * 0.65
+        ? 1.05 + ((track.city ? elevation(look.z) : track.at(player.d + 12).y) - p.y) * 0.65
         : player.id === poloId
           ? 0.14
           : 0.37;
@@ -447,7 +470,7 @@ export default function Scene({
     const lookingBack = player.reverse > 0.32 || player.forward < -0.65;
     // Lift the chase view above close barriers when the car is broadside.
     if (!menu && !hood && !inside) {
-      pos.y += Math.max(0, Math.abs(player.lane) - 4) * 0.52;
+      pos.y += Math.min(2.5,Math.max(0, Math.abs(player.lane) - 4) * 0.52);
       if (lookingBack) {
         pos.copy(p).addScaledVector(dir, 6);
         pos.y += 3;
@@ -455,9 +478,40 @@ export default function Scene({
         look.y += 1;
       }
     }
-    if (dt && !inside && !hood && !menu && scene.follow && scene.lookingBack === lookingBack)
-      camera.position.lerp(pos, 1 - Math.exp(-dt * 12));
-    else camera.position.copy(pos);
+    const chase = !inside && !hood && !menu;
+    if (chase) {
+      const speed=T.MathUtils.smoothstep(player.speed,1,32);
+      const direction=lookingBack?-1:1;
+      const grade=list[0].group.rotation.x*direction;
+      // Lag the boom relative to the chassis, not the whole world. Otherwise
+      // the apparent camera distance grows by several metres at high speed.
+      pos.sub(p);
+      look.sub(p);
+      pos.y += .21 - grade*4.2;
+      look.y += .49 + grade*5;
+      const lead = T.MathUtils.clamp(player.spin*.92+player.side*.11,-1.35,1.35)*speed;
+      look.addScaledVector(right,lead*direction);
+      pos.addScaledVector(right,-lead*.56);
+      if(scene.follow && scene.lookingBack===lookingBack && dt){
+        scene.chaseArm.lerp(pos,1-Math.exp(-dt*7.2));
+        scene.chaseTarget.lerp(look,1-Math.exp(-dt*10.5));
+      }else{
+        scene.chaseArm.copy(pos);
+        scene.chaseTarget.copy(look);
+      }
+      pos.copy(p).add(scene.chaseArm);
+      look.copy(p).add(scene.chaseTarget);
+      if(track.city) pos.y=Math.max(pos.y,elevation(pos.z)+1.15);
+    }
+    if(camera instanceof T.PerspectiveCamera){
+      const desired=chase ? 55+6*T.MathUtils.smoothstep(player.speed,6,36):56;
+      const fov=chase && scene.follow ? T.MathUtils.damp(camera.fov,desired,4,dt):desired;
+      if(Math.abs(camera.fov-fov)>.001){
+        camera.fov=fov;
+        camera.updateProjectionMatrix();
+      }
+    }
+    camera.position.copy(pos);
     scene.lookingBack = lookingBack;
     showBoards(camera.position, p, !menu && !inside && !hood);
     scene.follow = !inside && !hood && !menu && running;
@@ -467,7 +521,7 @@ export default function Scene({
       camera.rotation.set(
         list[0].group.rotation.x - 0.128 - player.pitch * 0.46,
         angle + Math.PI,
-        player.roll * 0.42,
+        list[0].group.rotation.z * .64 + player.roll * 0.42,
         'YXZ',
       );
       interior.root.position.copy(camera.position);

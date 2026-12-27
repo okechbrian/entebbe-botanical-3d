@@ -1,3 +1,9 @@
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { directionSigns } from '@/app/rally/streetArt';
+import { elevation, slope } from '@/app/rally/relief';
+import { readFileSync } from 'node:fs';
+import { districtMaps } from '@/app/rally/streetMaterials';
+import { gardenFrame } from '@/app/rally/garden';
 import { town } from '@/app/rally/town';
 import * as T from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,9 +14,18 @@ const track = course('Free Drive');
 const input = { gas: true, brake: false, slide: false, steer: 0 };
 
 describe('Entebbe Free Drive', () => {
+  it('keeps each direction sign clear of traffic along its full width', () => {
+    for (const [x, z, yaw] of directionSigns) {
+      for (const offset of [-1.4, 0, 1.4]) {
+        const hit = locate(x + Math.cos(yaw) * offset, z - Math.sin(yaw) * offset);
+        expect(Math.abs(hit.lane)).toBeGreaterThan(hit.road.width / 2 + 0.5);
+      }
+    }
+  });
+
   it('leaves road junctions clear of dense street furniture', () => {
     const { fixtures } = track.city!.district;
-    for (const kind of ['shop', 'taxi', 'boda', 'pole', 'wall', 'drain', 'stall']) {
+    for (const kind of ['shop', 'pole', 'wall', 'drain', 'stall']) {
       const instances = fixtures.filter((s) => s.kind === kind);
 
       expect(instances.length).toBeGreaterThan(0);
@@ -21,11 +36,18 @@ describe('Entebbe Free Drive', () => {
     }
   });
 
-  it('builds a signed market, taxi queue and finite instanced street furniture', () => {
-    const queue = track.city!.district.fixtures.filter(
-      (f) => f.kind === 'taxi' && f.x > -60 && f.x < 10 && f.z < -130 && f.z > -205,
-    );
-    expect(queue.length).toBeGreaterThanOrEqual(3);
+  it('builds a signed market and Blender facades without parked traffic', async () => {
+    const kinds = track.city!.district.fixtures.map((f) => f.kind);
+    expect(kinds).not.toContain('taxi');
+    expect(kinds).not.toContain('boda');
+    const file = readFileSync('public/rally/entebbe-fronts.glb');
+    const kit = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '');
+    for (const name of ['Casement', 'Inlet', 'Glazier', 'Shutter', 'Kiosk']) {
+      const mesh = kit.scene.getObjectByName(name) as T.Mesh;
+      expect(mesh.geometry.getAttribute('color').count).toBe(
+        mesh.geometry.getAttribute('position').count,
+      );
+    }
     const labels: string[] = [];
     const ctx = {
       fillRect() {},
@@ -37,8 +59,53 @@ describe('Entebbe Free Drive', () => {
     try {
       const world = town(
         track,
-        Array.from({ length: 5 }, () => new T.Texture()),
+        Array.from({ length: 5 + districtMaps.length }, () => new T.Texture()),
+        kit.scene,
       );
+      const road = world.getObjectByName('rally-dirt') as T.Mesh<
+        T.BufferGeometry,
+        T.MeshStandardMaterial
+      >;
+      expect(road.material.normalMap?.colorSpace).toBe(T.NoColorSpace);
+      expect(road.material.map?.colorSpace).toBe(T.SRGBColorSpace);
+      expect(road.material.userData.wet.value).toBe(0);
+      const cross = road.geometry.getAttribute('acrossRoad');
+      expect(cross.count).toBe(road.geometry.getAttribute('position').count);
+      expect(cross.getX(0)).toBe(-1);
+      const positions = road.geometry.getAttribute('position');
+      let maxError = 0,
+        crest = 0,
+        right = -1;
+      for (let i = 0; i < positions.count; i++) {
+        maxError = Math.max(maxError, Math.abs(positions.getY(i) - elevation(positions.getZ(i))));
+        right = Math.max(right, cross.getX(i));
+        crest = Math.max(crest, positions.getY(i));
+      }
+      expect(right).toBe(1);
+      expect(maxError).toBeLessThan(0.001);
+      expect(crest).toBeGreaterThan(5);
+      const finishes = new Set(
+        world.children.flatMap((child) => (child instanceof T.Mesh ? [child.material.name] : [])),
+      );
+      for (const name of [
+        'verge-tuft',
+        'tree-bark',
+        'palm-spray',
+        'banana',
+        'fired-brick',
+        'weathered-render',
+        'galvanised-sheet',
+      ])
+        expect(finishes.has(name), name).toBe(true);
+      const frame = gardenFrame(world);
+      const origin = new T.Vector3();
+      frame(origin, 0, 0, 1, 350);
+      expect(world.userData.spill.opacity).toBe(0);
+      const dry = world.userData.roofMaterials[0].roughness;
+      frame(origin, 10, 0.5, 0, 125);
+      expect(world.userData.roofMaterials[0].roughness).toBeLessThan(dry);
+      expect(world.userData.spill.opacity).toBeGreaterThan(0.5);
+      expect(world.children.some((m) => m.name === 'lamp-pool' && m.visible)).toBe(true);
       expect(labels).toContain('KITOORO MARKET');
       expect(labels).toContain('JK SUPERMARKET');
       for (const m of world.children)
@@ -50,6 +117,14 @@ describe('Entebbe Free Drive', () => {
       vi.unstubAllGlobals();
     }
   });
+  it('ships each district texture locally as a JPEG', () => {
+    for (const file of districtMaps) {
+      const bytes = readFileSync('public' + file);
+      expect(bytes.readUInt16BE(0)).toBe(0xffd8);
+      expect(bytes.readUInt16BE(bytes.length - 2)).toBe(0xffd9);
+    }
+  });
+
   it('joins Kiwafu Road to Nakiwogo Road at the shared OSM node', () => {
     expect(spine[0]).toEqual([0, 0]);
     expect(track.length).toBeCloseTo(3289.53, 1);
@@ -63,6 +138,31 @@ describe('Entebbe Free Drive', () => {
         streets.some((s) => s.main && s.x === x && s.z === z && s.endX === endX && s.endZ === endZ),
       ).toBe(true);
     }
+  });
+
+  it('keeps the crest smooth across the junction and eases back onto level roads', () => {
+    for (const z of [-270, -100, 20]) expect(Math.abs(slope(z))).toBeLessThan(0.001);
+    expect(elevation(-280)).toBe(0);
+    expect(elevation(-100)).toBeCloseTo(5.2);
+    for (let d = 0; d < 320; d += 3) {
+      const p = track.at(d);
+      expect(p.y).toBeCloseTo(elevation(p.z));
+      expect(Math.abs(slope(p.z))).toBeLessThan(0.066);
+    }
+  });
+
+  it('coasts faster downhill than uphill on the same Kitooro stretch', () => {
+    const speeds = [0, Math.PI].map((turn) => {
+      const r = race(track, 0);
+      const p = r.player;
+      Object.assign(p, vehicle(track, 0, 0, 40));
+      p.yaw += turn;
+      p.vx = -Math.sin(p.yaw) * 10;
+      p.vz = Math.cos(p.yaw) * 10;
+      for (let i = 0; i < 60; i++) tick(r, { ...input, gas: false });
+      return p.speed;
+    });
+    expect(speeds[1] - speeds[0]).toBeGreaterThan(0.35);
   });
 
   it('starts immediately, pauses and recovers on a side street facing the return direction', () => {

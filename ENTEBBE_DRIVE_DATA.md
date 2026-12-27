@@ -37,4 +37,20 @@ The district uses the same OSM extract as the road network. The following points
 
 M, T and JK on the rotating map indicate the market, taxi park and JK Supermarket. From the start, take the first right onto Nyondo Road, then turn left towards Gabunga Road and the market. The gold route continues to Nakiwogo.
 
-The market arcade, taxi stands and road-facing signs are original approximations. The trade signs along Kiwafu Road describe typical services. Their positions, vehicle parking, compound walls, cable spans and drainage are generated in available space and require field review. The commuter taxis and motorcycles are parked props, not moving traffic.
+The market arcade, taxi stands and road-facing signs are original approximations. The trade signs along Kiwafu Road describe typical services. Their positions, compound walls, cable spans and drainage are generated in available space and require field review. Free Drive omits parked vehicles and motorcycles, including their collision barriers. The taxi park remains a landmark.
+
+Run `python scripts/entebbe_facades.py` with Blender 5.3 bpy to regenerate `public/rally/entebbe-fronts.glb`. Its five original mesh modules include vertex colours. Three.js instances these at approximate locations on mapped buildings and along the street.
+
+## Kitooro elevation study
+
+The first stretch uses an illustrative 5.2 m ridge with a crest 100 m north of the origin. Its profile follows local Z across intersecting streets and fades back to the flat base at 270 m north and 20 m south. It is not surveyed elevation. Horizontal road positions and route distances still use the source map.
+
+## Free Drive surface sources
+
+The street renderer loads the original 1K JPEGs below only in Free Drive. The materials are available under [Poly Haven’s CC0 asset license](https://polyhaven.com/license).
+
+- [Asphalt 02](https://polyhaven.com/a/asphalt_02) supplies diffuse and OpenGL normal maps. Weather, dust at the shoulders and lane wear are computed in the road shader.
+- [Corrugated Iron 04](https://polyhaven.com/a/corrugated_iron_04) supplies the roof surface.
+- [Plastered Wall](https://polyhaven.com/a/plastered_wall) supplies plaster variation on compound walls, shops and masonry.
+
+The texture choices, roof pitches, upper storeys and landscaping are artistic approximations. Road centrelines, building footprints and the underlying OSM extract are unchanged.

@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { Component, Suspense, useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
 import * as T from 'three';
 import { graphicsProfile } from './quality';
@@ -42,6 +42,17 @@ import { mode as togglePolo, gearLabel } from './poloDrive';
 import { poloId, cars, race, shift, recover, clock, course, place, Mode } from './race';
 import { DriveMap, streetHint } from './DriveMap';
 import './rally.css';
+import RallyLoading from './RallyLoading';
+
+class SceneBoundary extends Component<{ children: React.ReactNode }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? <RallyLoading failed /> : this.props.children;
+  }
+}
 
 function best(key: string) {
   try {
@@ -55,7 +66,11 @@ function best(key: string) {
   } catch {}
   return null;
 }
-export default function Rally({ exit }: { exit?: () => void }) {
+export default function Rally(props: { exit?: () => void }) {
+  return <SceneBoundary><RallyGame {...props} /></SceneBoundary>;
+}
+
+function RallyGame({ exit }: { exit?: () => void }) {
   const [profile] = useState(() =>
     graphicsProfile(
       window.innerWidth,
@@ -69,6 +84,12 @@ export default function Rally({ exit }: { exit?: () => void }) {
     [id, select] = useState(0),
     [attempt, restart] = useState(0);
   const [startIndex, setStartIndex] = useState(0);
+  // New identity even for a rapid A → B → A. Paint edits reuse loaded assets.
+  const request = useMemo(() => ({ mode, id, attempt }), [mode, id, attempt]);
+  const [rendered, setRendered] = useState<typeof request>();
+  const onFrame = useCallback(() => setRendered(request), [request]);
+  const pending = rendered !== request;
+  const swapping = pending && !!rendered && !attempt;
   const track = useMemo(() => course(mode), [mode]);
   const polo = id === poloId;
   const key = (polo ? 'entebbe.rally.v8.' : 'entebbe.rally.v7.') + startIndex + '.' + mode + '.' + id;
@@ -218,7 +239,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
     }
   }, [finished, previous, key, player, r]);
   useEffect(() => {
-    if (garage || finished) return;
+    if (pending || garage || finished) return;
     const down = (e: KeyboardEvent) => {
       if (e.code === 'Escape' || e.code === 'KeyP') {
         if (!e.repeat) {
@@ -263,7 +284,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
     };
-  }, [session, garage, finished, r, keys, player, control, gear, changeView, cycleLamp, cycleWiper]);
+  }, [pending, session, garage, finished, r, keys, player, control, gear, changeView, cycleLamp, cycleWiper]);
   const bend = track.turn(player.d + Math.max(4, player.speed * 0.55), 17);
   const left = track.total - player.d;
   const rank = place(r);
@@ -343,9 +364,19 @@ export default function Rally({ exit }: { exit?: () => void }) {
           toneMappingExposure: 1.05,
         }}
       >
-        <Scene session={session} refresh={refresh} profile={profile} setResolution={setResolution} />
+        <Suspense fallback={null}>
+          <Scene session={session} refresh={refresh} profile={profile}
+            setResolution={setResolution} onFrame={onFrame} />
+        </Suspense>
       </Canvas>
-      {garage ? (
+      {pending && (
+        <RallyLoading
+          preview={swapping}
+          car={rendered ? cars[id].name : undefined}
+          course={!garage || (rendered && rendered.mode !== mode) ? mode : undefined}
+        />
+      )}
+      {pending && !swapping ? null : garage ? (
         <div className="rr-garage">
           <section>
             <div className="rr-garage-nav">
@@ -398,7 +429,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
               </button>
               <strong>
                 {cars[id].name}
-                <span>{cars[id].type}</span>
+                <span role="status">{swapping ? 'Loading preview…' : cars[id].type}</span>
               </strong>
               <button aria-label="Next car" onClick={() => select((id + 1) % cars.length)}>
                 <ChevronRight />
@@ -478,7 +509,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
                 </label>
               </div>
             )}
-            <button className="rr-primary" onClick={start}>
+            <button className="rr-primary" disabled={pending} onClick={start}>
               <Flag size={19} /> Start {track.city ? 'drive' : track.loop ? 'race' : 'stage'}
             </button>
             <p>
@@ -704,7 +735,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
               +
             </button>
           </div>
-          {!r.paused && !finished && <RallyMinimap race={r} />}
+          {!track.city && !r.paused && !finished && <RallyMinimap race={r} />}
           <footer>
             <div>
               {pedal('ArrowLeft', 'Left', <ArrowLeft />)}

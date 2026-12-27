@@ -182,19 +182,19 @@ export function btsDrive(v: Driver, input: Input, speed: number, dt: number) {
 
 // Damped body modes. Front and rear contact patches sample the same road
 // profile a wheelbase apart. Damaged dampers settle more slowly.
-export function suspension(v: Driver, ax: number, ay: number, dt: number, gravel: boolean) {
+export function suspension(v: Driver, ax: number, ay: number, dt: number, gravel: boolean, front=1.227, rear=1.227, halfTrack=.72) {
   const p = v.drive;
   for (let i = 0; i < 4; i++) {
-    const z = v.travel + (i % 2 ? -1.227 : 1.227),
+    const z = v.travel + (i % 2 ? -rear : front),
       s = i < 2 ? -1 : 1;
     p.road[i] = gravel
       ? 0.009 * Math.sin(1.82 * z + s * 0.6) + 0.005 * Math.sin(4.3 * z + s) + 0.003 * Math.sin(9.2 * z)
-      : 0;
+      : .0025*Math.sin(1.26*z+s*.4) + .0016*Math.sin(3.8*z+s);
   }
   const [fl, rl, fr, rr] = p.road;
   const damping = 1 - 0.31 * (v.damage.front + v.damage.rear);
-  const pitch = -ax * 0.005 + (rl + rr - fl - fr) / 4.908;
-  const roll = ay * 0.009 + (fr + rr - fl - rl) / 2.88;
+  const pitch = -ax * 0.005 + (rl + rr - fl - fr) / (2*(front+rear));
+  const roll = ay * 0.009 + (fr + rr - fl - rl) / (4*halfTrack);
   p.pitchRate += ((pitch - v.pitch) * 94 - 13 * damping * p.pitchRate) * dt;
   p.rollRate += ((roll - v.roll) * 81 - 11 * damping * p.rollRate) * dt;
   p.heaveRate += (((fl + fr + rl + rr) * 0.25 - p.heave) * 72 - 10 * damping * p.heaveRate) * dt;

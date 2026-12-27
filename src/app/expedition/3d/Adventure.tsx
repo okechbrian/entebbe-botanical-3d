@@ -19,7 +19,8 @@ import { FieldAudio } from '@/lib/adventure/fieldAudio';
 import { GameShell } from '@/components/shell/GameShell';
 import { useSettingsStore } from '@/lib/store/useSettingsStore';
 
-const Rally=dynamic(()=>import('../../rally/Rally'),{ssr:false});
+import RallyLoading from '../../rally/RallyLoading';
+const Rally=dynamic(()=>import('../../rally/Rally'),{ssr:false,loading:()=> <RallyLoading/>});
 const Circuit=dynamic(()=>import('./Circuit'),{ssr:false,loading:()=> <p>Opening the gardens…</p>});
 const goals=['Jump over the striped root','Crouch under the branch','Reach the golden marker','Climb ahead or follow leaves left','Walk across the fallen log','Photograph the colobus','The White Flash · Recorded'];
 const journalKey='entebbe.white-flash.3d.v1';

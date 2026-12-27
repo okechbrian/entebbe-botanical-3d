@@ -796,3 +796,21 @@
     top: 128px;
   }
 }
+
+/* Keep the street cue clear of the mirrors, map and gearbox. */
+.red-rally .rr-note.rr-street {
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(44%, 340px);
+  line-height: 1.25;
+}
+@media(max-width: 740px) {
+  .red-rally .rr-note.rr-street {
+    top: 18%;
+    font-size: 11px;
+    padding: 5px 8px;
+    max-width: 39%;
+  }
+  .red-rally[data-cockpit='true'] .rr-note.rr-street { top: 27%; }
+}

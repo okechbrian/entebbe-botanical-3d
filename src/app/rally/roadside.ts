@@ -24,7 +24,10 @@ export function bananaLeaf() {
     p.setXYZ(
       i,
       t,
-      0.36 * Math.sin(t * 2.84) - 0.16 * t - 0.087 * Math.abs(v) * width + 0.022 * v * Math.sin(21 * t),
+      0.36 * Math.sin(t * 2.84) -
+        0.16 * t -
+        0.087 * Math.abs(v) * width +
+        0.022 * v * Math.sin(21 * t),
       v * width * tear,
     );
   }
@@ -47,7 +50,15 @@ export function roadside(
   litter.userData.fine = true;
   const stone = new T.DodecahedronGeometry(1, 0);
   const pole = new T.CylinderGeometry(0.72, 1, 1, 7);
-  const canopy = new T.ConeGeometry(1, 1, 8);
+  const canopy = new T.ConeGeometry(1, 1, 12);
+  const hip = new T.ConeGeometry(1, 1, 4);
+  const timber = new T.BoxGeometry();
+  timber.userData.timber = true;
+  for (const roof of [canopy, hip]) {
+    roof.userData.thatch = true;
+    const uv = roof.getAttribute('uv');
+    for (let j = 0; j < uv.count; j++) uv.setX(j, uv.getX(j) * 5);
+  }
   const flower = new T.IcosahedronGeometry(1, 0);
   for (const g of [stone, pole, flower]) g.userData.fine = true;
   const colors = ['#e06827', '#fdb733', '#cf4247', '#f8db8f'];
@@ -223,14 +234,32 @@ export function roadside(
     if (d % 111 === 24) {
       for (const x of [17, -17]) {
         if (!clear(pos(x, 0))) continue;
+        const lookout = Math.floor(d / 111) % 2 === 1;
+        const roof = lookout ? hip : canopy;
+        const rotation = yaw + (lookout ? Math.PI / 4 : Math.PI / 12);
         place(cube, pos(x, -0.62), 5.1, 1.9, 5.1, '#89664b', yaw);
         for (const i of [-2, 2])
-          for (const j of [-2, 2]) place(cube, pos(x + i, 1.77, j), 0.19, 3, 0.19, '#53362a', yaw);
+          for (const j of [-2, 2]) {
+            place(timber, pos(x + i, 1.77, j), 0.23, 3, 0.23, '#d7af82', yaw);
+            place(
+              timber,
+              pos(x + i * 0.86, 2.78, j),
+              0.14,
+              0.96,
+              0.15,
+              '#caa175',
+              yaw,
+              Math.sign(i) * 0.78,
+            );
+          }
         if (lantern) {
           place(lantern, pos(x, 2.68), 1.64, 1.57, 1.64, '#ffde95', yaw);
           place(cube, pos(x, 3.005), 0.52, 0.17, 0.52, '#37261f', yaw);
         }
         for (const side of [-1, 1]) {
+          if (lookout)
+            for (let k = 0; k < 5; k++)
+              place(timber, pos(x, 2.15 + 0.15 * k, side * 2), 3.89, 0.095, 0.13, '#edcd9d', yaw);
           place(cube, pos(x, 1.33, side * 2), 4.1, 0.1, 0.12, '#885d40', yaw);
           for (let i = -3; i <= 3; i++)
             place(cube, pos(x + i * 0.48, 0.86, side * 2), 0.068, 0.91, 0.065, '#bb8456', yaw);
@@ -240,9 +269,24 @@ export function roadside(
         }
         place(cube, pos(x - Math.sign(x) * 2.72, 0.128), 0.59, 0.24, 2.25, '#967053', yaw);
         place(cube, pos(x, 3.19), 5.36, 0.22, 5.36, '#58382c', yaw);
-        place(canopy, pos(x, 4.12), 4.03, 1.78, 4.03, '#ae5936', yaw + Math.PI / 8);
-        place(canopy, pos(x, 4.91), 1.08, 0.65, 1.08, '#763922', yaw + Math.PI / 8);
-        for (const i of [-1, 1]) place(cube, pos(x + i * 1.5, 0.78), 0.59, 0.18, 3.56, '#c5995a', yaw);
+        const radius = lookout ? 4.4 : 4.04;
+        const rise = lookout ? 1.54 : 2.18;
+        for (let j = 0; j < 4; j++) {
+          const r = radius * (1 - j * 0.219);
+          const h = rise * (1 - j * 0.25);
+          place(
+            roof,
+            pos(x, 3.21 + j * 0.25 * rise + h * 0.5),
+            r,
+            h,
+            r,
+            ['#d8a765', '#e4b985', '#d09c5e', '#f0d294'][j],
+            rotation,
+          );
+        }
+        place(timber, pos(x, 3.26 + rise), 0.19, 0.55, 0.19, '#edd7aa', yaw);
+        for (const i of [-1, 1])
+          place(cube, pos(x + i * 1.5, 0.78), 0.59, 0.18, 3.56, '#c5995a', yaw);
         break;
       }
     }

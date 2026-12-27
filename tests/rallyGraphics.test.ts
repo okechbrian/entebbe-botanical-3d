@@ -75,8 +75,17 @@ it.each(['Circuit', 'Stage'] as const)(
       expect(road.material.bumpMap?.wrapT).toBe(T.MirroredRepeatWrapping);
       expect(source[4].repeat.x).toBe(1);
       expect(road.material.userData.soil.wet.value).toBe(0);
-      const batches = world.children.filter((m): m is T.InstancedMesh => m instanceof T.InstancedMesh);
-      const foliage = batches.find((m) => !Array.isArray(m.material) && m.material.name === 'fig-crown');
+      const batches = world.children.filter(
+        (m): m is T.InstancedMesh => m instanceof T.InstancedMesh,
+      );
+      for (const name of ['palm-spray', 'tree-bark', 'sawn-timber', 'reed-thatch']) {
+        const mesh = batches.find((m) => !Array.isArray(m.material) && m.material.name === name);
+        expect(mesh, name).toBeDefined();
+        expect(mesh!.geometry.getAttribute('position').array.every(Number.isFinite)).toBe(true);
+      }
+      const foliage = batches.find(
+        (m) => !Array.isArray(m.material) && m.material.name === 'fig-crown',
+      );
       expect((foliage?.material as T.MeshLambertMaterial).map?.source).toBe(source[3].source);
       const frame = gardenFrame(world);
       frame(new T.Vector3(), 3, 0, 1, 147);
@@ -108,7 +117,9 @@ it.each(['Circuit', 'Stage'] as const)(
       (_geo, p, _w, _h, _l, color) => {
         if (color !== '#ffc01b') return;
         signs++;
-        expect(Math.min(...t.road.map((q) => Math.hypot(q.x - p.x, q.z - p.z)))).toBeGreaterThan(7.09);
+        expect(Math.min(...t.road.map((q) => Math.hypot(q.x - p.x, q.z - p.z)))).toBeGreaterThan(
+          7.09,
+        );
       },
       new T.BoxGeometry(),
       leaf,

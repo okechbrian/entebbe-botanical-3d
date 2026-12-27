@@ -2,7 +2,7 @@ import type { Street } from './city';
 import type { Wall } from './race';
 
 export type Site = { x: number; z: number; yaw: number };
-type Kind = 'drain' | 'wall' | 'pole' | 'taxi' | 'boda' | 'shop' | 'stall';
+type Kind = 'drain' | 'wall' | 'pole' | 'shop' | 'stall';
 export type Fixture = Site & { kind: Kind; variant: number };
 export function local(s: Site, u: number, v: number) {
   const c = Math.cos(s.yaw),
@@ -96,12 +96,6 @@ export function layout(
     return true;
   }
 
-  // Taxi park courtyard. Use the same clearance checks as at roadside stops.
-  for (let x = -50; x <= 10; x += 3.1)
-    for (let z = -194; z <= -143; z += 6.4) {
-      if (z < -200 - 0.32 * x || z > -168 - 0.85 * x || x < -56 + (z + 175) * 0.45) continue;
-      place('taxi', { x, z, yaw: 0.18 }, 2, 5, Math.round(x + z));
-    }
   let index = 0;
   for (const s of streets) {
     if (!s.main || s.z < -1510) continue;
@@ -114,26 +108,11 @@ export function layout(
       for (let d = 2; d < length - 1.9; d += 4)
         place('drain', at(d, 1.45), 3.96, 0.72, Math.floor(d / 4));
       if (side === 1 && length > 12) place('pole', at(7, 2.1), 0.28, 0.28, index);
-      if (s.z > -210 && length > 25 && side === -1)
-        place('taxi', { ...at(19, 3.45), yaw: s.heading + Math.PI }, 2, 5, index);
       for (let d = 9; d < length - 4; d += 11) {
         const k = index++,
           trading = s.z > -245 || (s.z < -530 && s.z > -740);
         if (trading || k % 6 === 0) {
-          const shop = place(k % 4 === 2 ? 'stall' : 'shop', at(d, 6.7), 7.3, 4.2, k);
-          if (k % 4 === 0 && !shop)
-            place('taxi', { ...at(d, 3.35), yaw: s.heading + (side > 0 ? 0 : Math.PI) }, 2, 5, k);
-          else
-            for (let j = -1; j <= 1; j++)
-              place(
-                'boda',
-                { ...at(d + j * 1.55, 3.05), yaw: at(d, 3).yaw + 0.32 },
-                0.86,
-                1.95,
-                k + j + 1,
-              );
-        } else if (k % 5 === 1) {
-          place('taxi', { ...at(d, 3.4), yaw: s.heading + (side > 0 ? 0 : Math.PI) }, 2, 5, k);
+          place(k % 4 === 2 ? 'stall' : 'shop', at(d, 6.7), 7.3, 4.2, k);
         } else place('wall', at(d, 4.55), 10.8, 0.32, k);
       }
     }

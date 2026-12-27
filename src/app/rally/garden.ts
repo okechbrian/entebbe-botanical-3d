@@ -3,7 +3,16 @@ import { bananaLeaf, roadside } from './roadside';
 import * as T from 'three';
 import satelliteMeta from '@/data/satellite-meta.json';
 import { pools } from './mud';
-import { cards, foliage, frond, tuft } from './plants';
+import {
+  cards,
+  foliage,
+  frond,
+  tuft,
+  treeStem,
+  barkMaterial,
+  palmSpray,
+  palmMaterial,
+} from './plants';
 import type { Track } from './race';
 
 export function garden(track: Track, surfaces: T.Texture[], blades = 48, satellite?: T.Texture) {
@@ -52,12 +61,17 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     const pts: number[] = [],
       uv: number[] = [],
       tri: number[] = [];
-    const path = track.loop ? track.road : [extend(0, -26), ...track.road, extend(track.length, 25)];
+    const path = track.loop
+      ? track.road
+      : [extend(0, -26), ...track.road, extend(track.length, 25)];
     path.forEach((p, i) => {
       const yaw = track.heading(
         Math.max(
           0,
-          Math.min(track.length, ((track.loop ? i : i - 1) * track.length) / (track.road.length - 1)),
+          Math.min(
+            track.length,
+            ((track.loop ? i : i - 1) * track.length) / (track.road.length - 1),
+          ),
         ),
       );
       for (const s of [-1, 1]) {
@@ -221,7 +235,10 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
   spill.onBeforeCompile = (shader) => {
     shader.vertexShader =
       'varying vec2 poolUV;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n poolUV=uv;');
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n poolUV=uv;',
+      );
     shader.fragmentShader =
       'varying vec2 poolUV;\n' +
       shader.fragmentShader.replace(
@@ -237,8 +254,8 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     leaf = cards(),
     fern = frond(),
     grass = tuft(blades),
-    palmLeaf = frond(),
-    trunk = new T.CylinderGeometry(0.48, 1, 1, 9);
+    palmLeaf = palmSpray(),
+    trunk = treeStem();
   function instance(
     geo: T.BufferGeometry,
     p: T.Vector3,
@@ -260,7 +277,11 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
   for (let d = track.loop ? 0 : -24; d < track.length + (track.loop ? 0 : 24); d += 2) {
     const yaw = track.heading(Math.max(0, Math.min(d, track.length)));
     const p =
-      d < 0 ? extend(0, d) : d > track.length ? extend(track.length, d - track.length) : track.at(d);
+      d < 0
+        ? extend(0, d)
+        : d > track.length
+          ? extend(track.length, d - track.length)
+          : track.at(d);
     const right = new T.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
     for (const s of [-1, 1]) {
       const pos = (offset: number, h: number) =>
@@ -526,7 +547,9 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     map.colorSpace = T.SRGBColorSpace;
     const board = new T.Mesh(new T.BoxGeometry(4.8, 1.5, 0.12), new T.MeshBasicMaterial({ map }));
     board.name = 'rally-zone-board';
-    board.position.copy(track.at(d)).add(new T.Vector3(-9 * Math.cos(yaw), 2.45, 9 * Math.sin(yaw)));
+    board.position
+      .copy(track.at(d))
+      .add(new T.Vector3(-9 * Math.cos(yaw), 2.45, 9 * Math.sin(yaw)));
     board.rotation.y = yaw + Math.PI;
     world.add(board);
     instance(
@@ -573,22 +596,41 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     instance(lampPools, at, shelter ? 5 : 4.8, 1, shelter ? 5 : 4.8, '#ffdb9d');
   }
   for (const [geo, batch] of batches) {
-    const material =
-      geo === lampPools
-        ? spill
-        : geo === lantern
-          ? lampMaterial
-          : geo === flag
-            ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-            : geo === leaf
-              ? foliage(fig)
-              : geo === blade
-                ? new T.MeshLambertMaterial({ side: T.DoubleSide })
-                : geo === grass
-                  ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-                  : geo === palmLeaf || geo === fern
-                    ? foliage()
-                    : new T.MeshLambertMaterial({ map: geo === trunk ? bark : null });
+    const material = geo.userData.thatch
+      ? new T.MeshStandardMaterial({
+          name: 'reed-thatch',
+          map: bark,
+          bumpMap: bark,
+          bumpScale: 0.065,
+          roughness: 0.97,
+        })
+      : geo.userData.timber
+        ? new T.MeshStandardMaterial({
+            name: 'sawn-timber',
+            map: bark,
+            bumpMap: bark,
+            bumpScale: 0.023,
+            roughness: 0.84,
+          })
+        : geo === lampPools
+          ? spill
+          : geo === lantern
+            ? lampMaterial
+            : geo === flag
+              ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+              : geo === leaf
+                ? foliage(fig)
+                : geo === blade
+                  ? new T.MeshLambertMaterial({ side: T.DoubleSide })
+                  : geo === grass
+                    ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+                    : geo === palmLeaf
+                      ? palmMaterial()
+                      : geo === fern
+                        ? foliage()
+                        : geo === trunk
+                          ? barkMaterial(bark)
+                          : new T.MeshLambertMaterial();
     const movement =
       geo === leaf
         ? 'canopy'
@@ -666,6 +708,9 @@ export function gardenFrame(world: T.Group) {
   const wind: Wind = world.userData.wind;
   const lamps: T.MeshLambertMaterial = world.userData.lamps;
   return (center: T.Vector3, time: number, rain: number, daylight: number, far: number) => {
+    if (world.userData.roofMaterials) {
+      for (const roof of world.userData.roofMaterials) roof.roughness = 0.71 - rain * 0.39;
+    }
     wind.clock.value = time;
     wind.strength.value = 0.79 + rain * 0.82 + 0.18 * Math.sin(time * 0.72);
     world.userData.spill.opacity = 0.61 * (1 - daylight) + 0.09 * rain;

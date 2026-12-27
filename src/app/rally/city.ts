@@ -1,3 +1,4 @@
+import { elevation } from './relief';
 import { layout } from './streetscape';
 import { MathUtils, Vector3 } from 'three';
 import map from '../../../public/rally/entebbe-drive.json';
@@ -134,18 +135,20 @@ export function cityCourse() {
   const city = cityNetwork();
   // The highlighted line only supplies distances, start pose and camera samples.
   // Physical motion and tyre contact are independent of this itinerary.
-  const road = spine.map(([x, z]) => new Vector3(x, 0, z));
+  const road = spine.map(([x, z]) => new Vector3(x, elevation(z), z));
   const distances = [0];
   for (let i = 1; i < road.length; i++)
-    distances.push(distances[i - 1] + road[i].distanceTo(road[i - 1]));
+    distances.push(distances[i - 1] + Math.hypot(road[i].x-road[i-1].x,road[i].z-road[i-1].z));
   const length = distances.at(-1)!;
   function at(d: number) {
     const m = MathUtils.clamp(d, 0, length);
     let i = 1;
     while (distances[i] < m) i++;
-    return road[i - 1]
+    const point = road[i - 1]
       .clone()
       .lerp(road[i], (m - distances[i - 1]) / (distances[i] - distances[i - 1]));
+    point.y = elevation(point.z);
+    return point;
   }
   function heading(d: number) {
     const v = at(d + 1).sub(at(d - 1));

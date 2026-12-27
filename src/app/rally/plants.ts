@@ -6,7 +6,7 @@ export function cards() {
   const p: number[] = [],
     uv: number[] = [];
   for (let j = 0; j < 3; j++) {
-    const angle = (j * Math.PI) / 3;
+    const angle = (j * Math.PI) / 3 + Math.sin(j * 5) * 0.16;
     for (const i of geo.index!.array) {
       const pos = geo.attributes.position;
       const x = pos.getX(i),
@@ -14,7 +14,7 @@ export function cards() {
       const bow = (1 - x * x - y * y) * 0.19 + 0.13 * y;
       p.push(
         x * Math.cos(angle) - bow * Math.sin(angle),
-        y,
+        y * (0.92 + 0.08 * Math.cos(j * 4)) + 0.14 * x * Math.sin(j * 2) + 0.06 * Math.cos(j * 3),
         x * Math.sin(angle) + bow * Math.cos(angle),
       );
       uv.push(geo.attributes.uv.getX(i), geo.attributes.uv.getY(i));
@@ -27,6 +27,74 @@ export function cards() {
   g.computeVertexNormals();
   return g;
 }
+// Flared base, taper and shallow ridges. Keep the end centres fixed so
+// the same instanced mesh can form the forked branches of large trees.
+export function treeStem() {
+  const g = new T.CylinderGeometry(0.46, 0.82, 1, 9, 5, true);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getY(i) + 0.5,
+      a = Math.atan2(p.getZ(i), p.getX(i));
+    const root = Math.pow(1 - t, 6);
+    const radius = 1 + root * (0.43 + 0.25 * Math.sin(4 * a)) + 0.055 * Math.sin(a * 3 + 5 * t);
+    p.setXYZ(i, p.getX(i) * radius + 0.22 * Math.sin(t * 6.283185), p.getY(i), p.getZ(i) * radius);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+export function barkMaterial(map: T.Texture) {
+  return new T.MeshStandardMaterial({
+    name: 'tree-bark',
+    map,
+    bumpMap: map,
+    bumpScale: 0.085,
+    roughness: 0.96,
+  });
+}
+
+// Arch a central rib and fold individual pinnae down on either side.
+// Real gaps between leaves admit shafts of light and work in shadow maps.
+export function palmSpray() {
+  const p: number[] = [],
+    colors: number[] = [];
+  const y = (t: number) => 0.31 * Math.sin(t * 2.94) - 0.21 * t;
+  function vertex(x: number, h: number, z: number, v: number) {
+    p.push(x, h, z);
+    colors.push(v * 0.94, v, v * 0.72);
+  }
+  for (let j = 0; j < 18; j++) {
+    const a = j / 18,
+      b = (j + 1) / 18;
+    for (const side of [-1, 1]) {
+      const t = a + 0.012 * (side + 1);
+      const span =
+        side *
+        (0.35 + 0.18 * Math.sin(1.9 * j + side)) *
+        Math.pow(Math.sin(Math.PI * (t + 0.02)), 0.56);
+      const tip = Math.min(1, t + 0.14 - 0.08 * t);
+      const shade = 0.64 + 0.13 * Math.sin(5 * j + side);
+      vertex(a, y(a), 0, 0.6);
+      vertex(b, y(b), 0, 0.86);
+      vertex(b, y(b) - 0.005, side * 0.023, 0.68);
+      vertex(a, y(a), 0, 0.6);
+      vertex(a, y(a) - 0.005, side * 0.023, 0.68);
+      vertex(b, y(b) - 0.005, side * 0.023, 0.68);
+      vertex(t, y(t), 0, shade);
+      vertex(t + 0.047, y(t + 0.047), 0, shade + 0.26);
+      vertex(tip, y(tip) - 0.15 * Math.abs(span), span, shade + 0.45);
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
+  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
+  g.computeVertexNormals();
+  return g;
+}
+export function palmMaterial() {
+  return new T.MeshLambertMaterial({ name: 'palm-spray', vertexColors: true, side: T.DoubleSide });
+}
+
 function palmMap() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
@@ -71,7 +139,10 @@ export function foliage(fig?: T.Texture) {
         '#include <color_vertex>',
         `#include <color_vertex>
       // Retain instance variation without tinting already green leaves twice.
-      vColor.rgb=(vec3(.94)+vColor.rgb*.85)*(.94+.22*position.y);
+      float species=fract(dot(instanceMatrix[3].xz,vec2(.0321,.0713)));
+      vec3 hue=mix(vec3(.76,.86,.96),vec3(1.03,.96,.68),species);
+      float lower=smoothstep(-.96,.74,position.y);
+      vColor.rgb=hue*(vec3(.76)+vColor.rgb*.93)*(.59+.65*lower);
       `,
       );
     shader.vertexShader = shader.vertexShader.replace(
