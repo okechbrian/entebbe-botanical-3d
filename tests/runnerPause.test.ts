@@ -42,7 +42,12 @@ beforeEach(() => {
     magnetRemaining: 8, shieldRemaining: 10, surgeRemaining: 4,
   });
   vi.clearAllMocks();
-  renderToString(createElement(ExplorerCharacter, { collectedSeedIds: { current: new Set<string>() } }));
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    renderToString(createElement(ExplorerCharacter, { collectedSeedIds: { current: new Set<string>() } }));
+  } finally {
+    errorSpy.mockRestore();
+  }
 });
 
 describe('runner frame pause', () => {

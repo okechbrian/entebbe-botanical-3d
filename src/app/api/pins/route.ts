@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import {
   PIN_KIND_META,
   PIN_TTL_MS,
@@ -6,24 +7,81 @@ import {
   type CommunityFieldPin,
   type CommunityPinKind,
 } from '@/lib/world/communityPins';
+import { getSupabaseEnvConfig } from '@/lib/leaderboard/supabaseStorage';
 
 export const dynamic = 'force-dynamic';
 
-// Shared in-memory live room pin board (works identically on dev + Vercel with zero external DB setup)
+// In-memory fallback when Supabase credentials are not configured (local dev / offline)
 const globalPinStore = globalThis as typeof globalThis & {
   __ebgCommunityPins?: CommunityFieldPin[];
 };
 
-function getPins(): CommunityFieldPin[] {
-  const now = Date.now();
+interface CommunityPinRow {
+  id: string;
+  kind: CommunityPinKind;
+  label: string;
+  note: string;
+  author: string;
+  x: number;
+  z: number;
+  lat: number;
+  lon: number;
+  created_at: number;
+  expires_at: number;
+}
+
+function getMemoryPins(now = Date.now()): CommunityFieldPin[] {
   const pruned = pruneAndMergePins([], globalPinStore.__ebgCommunityPins ?? [], now);
   globalPinStore.__ebgCommunityPins = pruned;
   return pruned;
 }
 
+function getSupabaseClient() {
+  const config = getSupabaseEnvConfig();
+  if (!config) return null;
+  return createClient(config.url, config.key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+async function listPins(now = Date.now()): Promise<CommunityFieldPin[]> {
+  const supabase = getSupabaseClient();
+  if (!supabase) return getMemoryPins(now);
+  try {
+    const { data, error } = await supabase
+      .from('community_pins')
+      .select('id, kind, label, note, author, x, z, lat, lon, created_at, expires_at')
+      .gt('expires_at', now)
+      .order('created_at', { ascending: false })
+      .limit(30);
+    if (error) {
+      console.error('[pins] Supabase read failed, falling back to memory:', error.message);
+      return getMemoryPins(now);
+    }
+    const rows = (data ?? []) as CommunityPinRow[];
+    const mapped: CommunityFieldPin[] = rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      label: r.label,
+      note: r.note,
+      author: r.author,
+      x: Number(r.x),
+      z: Number(r.z),
+      lat: Number(r.lat),
+      lon: Number(r.lon),
+      createdAt: Number(r.created_at),
+      expiresAt: Number(r.expires_at),
+    }));
+    return pruneAndMergePins([], mapped, now);
+  } catch (err) {
+    console.error('[pins] Supabase read error, falling back to memory:', err);
+    return getMemoryPins(now);
+  }
+}
+
 export async function GET() {
   return NextResponse.json(
-    { pins: getPins() },
+    { pins: await listPins() },
     { status: 200, headers: { 'Cache-Control': 'no-store' } }
   );
 }
@@ -60,7 +118,32 @@ export async function POST(request: Request) {
       expiresAt: now + PIN_TTL_MS,
     };
 
-    const merged = pruneAndMergePins(getPins(), [pin], now);
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { error } = await supabase.from('community_pins').insert({
+        id: pin.id,
+        kind: pin.kind,
+        label: pin.label,
+        note: pin.note,
+        author: pin.author,
+        x: pin.x,
+        z: pin.z,
+        lat: pin.lat,
+        lon: pin.lon,
+        created_at: pin.createdAt,
+        expires_at: pin.expiresAt,
+      });
+      if (error) {
+        console.error('[pins] Supabase insert failed, falling back to memory:', error.message);
+      } else {
+        return NextResponse.json(
+          { pin, pins: await listPins(now) },
+          { status: 201, headers: { 'Cache-Control': 'no-store' } }
+        );
+      }
+    }
+
+    const merged = pruneAndMergePins(getMemoryPins(now), [pin], now);
     globalPinStore.__ebgCommunityPins = merged;
     return NextResponse.json(
       { pin, pins: merged },

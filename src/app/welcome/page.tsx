@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { ArrowUpRight, Compass, Sprout } from 'lucide-react';
 import { Landscape } from './Landscape';
 import styles from './welcome.module.css';
@@ -25,11 +26,11 @@ export default function Welcome() {
       <div className={styles.title}>
         <p>Entebbe · Uganda</p>
         <h1><em>Explore</em> Entebbe Botanical Gardens</h1>
-        <a className={styles.tour} href="/">
+        <Link className={styles.tour} href="/">
           <Compass size={19} aria-hidden="true"/>
           Explore the 3D Tour &amp; Runner
           <ArrowUpRight size={16} aria-hidden="true"/>
-        </a>
+        </Link>
       </div>
       {plates.map(([plate,title,copy],i)=><section key={plate}>
         <div className={styles.art}><Landscape plate={plate}/></div>

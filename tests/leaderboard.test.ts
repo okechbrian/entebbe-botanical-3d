@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET, POST } from '@/app/api/leaderboard/route';
-import { FileLeaderboardStore, resolveLeaderboardDirectory } from '@/lib/leaderboard/storage';
+import { FileLeaderboardStore, leaderboardStore, resolveLeaderboardDirectory } from '@/lib/leaderboard/storage';
+import { SupabaseLeaderboardStore } from '@/lib/leaderboard/supabaseStorage';
 import { rankEntries, type LeaderboardEntry } from '@/lib/leaderboard/types';
 
 let directory: string;
@@ -125,7 +126,32 @@ describe('persistent leaderboard API and storage', () => {
   it('returns 503 for both API methods when production storage is not configured', async () => {
     vi.stubEnv('LEADERBOARD_STORAGE', undefined);
     vi.stubEnv('LEADERBOARD_DATA_DIR', undefined);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', '');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', '');
     expect((await GET()).status).toBe(503);
     expect((await post(payload)).status).toBe(503);
+  });
+
+  it('selects SupabaseLeaderboardStore when LEADERBOARD_STORAGE=supabase and validates config', () => {
+    expect(() =>
+      leaderboardStore({ LEADERBOARD_STORAGE: 'supabase', NEXT_PUBLIC_SUPABASE_URL: '', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '' })
+    ).toThrow();
+    const store = leaderboardStore({
+      LEADERBOARD_STORAGE: 'supabase',
+      NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+    });
+    expect(store).toBeInstanceOf(SupabaseLeaderboardStore);
+  });
+
+  it('auto-selects SupabaseLeaderboardStore on Vercel when Supabase env vars are set', () => {
+    const store = leaderboardStore({
+      NODE_ENV: 'production',
+      VERCEL: '1',
+      NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+    });
+    expect(store).toBeInstanceOf(SupabaseLeaderboardStore);
   });
 });

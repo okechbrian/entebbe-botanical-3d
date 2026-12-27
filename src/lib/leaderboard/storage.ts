@@ -2,6 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, readdir, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { ENTRY_FILE_PATTERN, isStoredEntry, rankEntries, type LeaderboardEntry, type LeaderboardSubmission } from './types';
+import {
+  getSupabaseEnvConfig,
+  resolveSupabaseLeaderboardConfig,
+  SupabaseLeaderboardStore,
+} from './supabaseStorage';
+
+export interface LeaderboardStore {
+  list(): Promise<LeaderboardEntry[]>;
+  add(submission: LeaderboardSubmission): Promise<{ entry: LeaderboardEntry; entries: LeaderboardEntry[] }>;
+}
 
 export function resolveLeaderboardDirectory(env: Readonly<Record<string, string | undefined>> = process.env): string {
   if (env.VERCEL === '1' || env.AWS_LAMBDA_FUNCTION_NAME) {
@@ -20,7 +30,7 @@ export function resolveLeaderboardDirectory(env: Readonly<Record<string, string 
 }
 
 /** Immutable records avoid lost updates between processes. Publish by atomic rename after syncing data. */
-export class FileLeaderboardStore {
+export class FileLeaderboardStore implements LeaderboardStore {
   constructor(private readonly directory: string) {}
 
   async list(): Promise<LeaderboardEntry[]> {
@@ -65,6 +75,18 @@ export class FileLeaderboardStore {
   }
 }
 
-export function leaderboardStore(): FileLeaderboardStore {
-  return new FileLeaderboardStore(resolveLeaderboardDirectory());
+export function leaderboardStore(
+  env: Readonly<Record<string, string | undefined>> = process.env
+): LeaderboardStore {
+  if (env.LEADERBOARD_STORAGE === 'supabase') {
+    return new SupabaseLeaderboardStore(resolveSupabaseLeaderboardConfig(env));
+  }
+  if (
+    env.LEADERBOARD_STORAGE === undefined &&
+    (env.VERCEL === '1' || env.AWS_LAMBDA_FUNCTION_NAME) &&
+    getSupabaseEnvConfig(env)
+  ) {
+    return new SupabaseLeaderboardStore(resolveSupabaseLeaderboardConfig(env));
+  }
+  return new FileLeaderboardStore(resolveLeaderboardDirectory(env));
 }

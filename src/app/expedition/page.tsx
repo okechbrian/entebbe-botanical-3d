@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Camera, Volume2, VolumeX, Pause, Play, Leaf } from 'lucide-react';
 import { Colobus, Forest } from './Forest';
@@ -121,7 +122,7 @@ export default function Expedition() {
 
   return <main className="story" data-paused={paused}>
     <Forest running={running}/>
-    <header><a href="/">← Gardens</a><span>ENTEBBE  /  01</span>
+    <header><Link href="/">← Gardens</Link><span>ENTEBBE  /  01</span>
       <button aria-label="Sound" aria-pressed={sound} onClick={()=>{
         if (!sound) {
           if (!window.AudioContext) { setNote('Audio unavailable. Follow the visual cues.'); return; }
