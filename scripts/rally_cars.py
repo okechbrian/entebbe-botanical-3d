@@ -155,18 +155,18 @@ def make(idx, name, base, accent, rim, height, front_glass, roof_a, back_glass, 
     grid('Paint', us, heights, end_front, True)
     grid('Paint', us, heights, end_rear, False)
 
-    # Bonnet & Rear Deck / Bootlid (welded directly to end_front / end_rear)
+    # Bonnet & Rear Deck / Bootlid (welded 1:1 to end_front / end_rear at v=0 with zero height gap!)
     def bonnet(u, v):
         nx, ny, nz = end_front(u, 1.0)
         Z = z_end_f * (1.0 - v) + front_glass * v
         X, Y, _ = side(1, Z, 1.0)
-        # Sculpted center hood bulge (Cobalt/Ivory) or 930-style sunken center trunk trough between wide fenders (Ember)
+        arch_v = sin(pi * v)
         character = (
-            -0.018 * (1.0 - (min(1.0, abs(u) / 0.65)) ** 2) * sin(pi * v)
+            -0.018 * (1.0 - (min(1.0, abs(u) / 0.65)) ** 2) * arch_v
             if idx == 1 else
-            0.020 * max(0.0, 1.0 - (abs(u) / 0.52) ** 2) * sin(pi * v)
+            0.020 * max(0.0, 1.0 - (abs(u) / 0.52) ** 2) * arch_v
         )
-        crown = (1.0 - u * u) * 0.040 + character
+        crown = (1.0 - u * u) * (0.038 * arch_v + 0.032 * v) + character
         return (
             nx * (1.0 - v) + (u * X) * v,
             ny * (1.0 - v) + Y * v + crown,
@@ -177,7 +177,8 @@ def make(idx, name, base, accent, rim, height, front_glass, roof_a, back_glass, 
         rx, ry, rz = end_rear(u, 1.0)
         Z = z_end_r * (1.0 - v) + back_glass * v
         X, Y, _ = side(1, max(z_end_f, min(z_end_r, Z)), 1.0)
-        crown = (1.0 - u * u) * 0.032 + 0.016 * sin(pi * v) * (1.0 - u ** 4)
+        arch_v = sin(pi * v)
+        crown = (1.0 - u * u) * (0.028 * arch_v + 0.024 * v) + 0.014 * arch_v * (1.0 - u ** 4)
         return (
             rx * (1.0 - v) + (u * X) * v,
             ry * (1.0 - v) + Y * v + crown,

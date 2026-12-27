@@ -70,7 +70,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     const stations = isDirt ? [-1, -0.78, -0.56, -0.32, 0, 0.32, 0.56, 0.78, 1] : [-1, 1];
     const cols = stations.length;
     const crownProfile = (s: number) => {
-      if (!isDirt) return -0.028;
+      if (!isDirt) return -0.072;
       const a = Math.abs(s);
       const crown = 0.036 * (1 - a * a);
       const rut = -0.016 * Math.exp(-(((a - 0.32) / 0.14) ** 2));
@@ -130,7 +130,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     world.add(mesh);
   }
   ribbon(6.3, dirt, '#ffffff');
-  ribbon(17, verge, '#7f964a');
+  ribbon(17, verge, '#5b7433');
   const shore = Math.max(...track.road.map((p) => p.x)) + 11;
   // Limit tessellation to the course and the visible horizon.
   const bounds = new T.Box3().setFromPoints(track.road).expandByScalar(175);

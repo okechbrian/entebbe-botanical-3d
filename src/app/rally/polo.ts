@@ -31,20 +31,19 @@ export function poloTrim({ part, plate: customPlate }: Kit) {
       bar(point(0.38 * s, -0.86), point(0, -0.13), r * 0.08, chrome);
     }
   }
-  // Front V-grille VW roundel & smooth upper-tailgate VW emblem (calibrated to real 2006 9N3 photos)
-  badge(0.635, -1.976, -1, 0.075);
-  badge(0.848, 1.894, 1, 0.062);
+  // Front V-grille VW roundel & smooth upper-tailgate VW emblem (proud of tailgate skin at z = 1.916!)
+  badge(0.632, -1.992, -1, 0.072);
+  badge(0.842, 1.916, 1, 0.064);
 
   const plateText = customPlate || 'EBB 106';
   // Ugandan RHD licence plates:
-  // - White front plate on the painted V-nose plinth (y = 0.448)
-  // - Yellow rear plate seated low in the recessed REAR BUMPER pocket below the black rub-strip (y = 0.355),
-  //   leaving the tailgate clean with only the VW badge, oval handle, POLO (left), and 1.6 (right)!
+  // - White front plate on the painted V-nose plinth (y = 0.438, z = -2.019)
+  // - Yellow rear plate seated low in the recessed REAR BUMPER pocket below the black rub-strip (y = 0.355)
   for (const [label, x, y, z, w, h] of [
-    [plateText, 0, 0.448, -2.001, 0.505, 0.108],
-    [plateText, 0, 0.355, 1.960, 0.505, 0.108],
-    ['P O L O', -0.358, 0.675, 1.912, 0.168, 0.034],
-    ['1.6', 0.378, 0.675, 1.912, 0.102, 0.034],
+    [plateText, 0, 0.438, -2.019, 0.505, 0.108],
+    [plateText, 0, 0.355, 1.962, 0.505, 0.108],
+    ['P O L O', -0.355, 0.678, 1.922, 0.172, 0.036],
+    ['1.6', 0.375, 0.678, 1.922, 0.106, 0.036],
   ] as const) {
     const c = document.createElement('canvas');
     c.width = 384;
@@ -59,12 +58,14 @@ export function poloTrim({ part, plate: customPlate }: Kit) {
       ctx.textAlign = 'center';
       ctx.fillText(label, 192, 68, 372);
     } else {
-      // Transparent background + brushed chrome embossed letters (fixes dark paint-box mismatch)
+      // Transparent background + high-contrast dark-rimmed chrome embossed letters (legible on silver & dark paints)
       ctx.clearRect(0, 0, 384, 86);
       ctx.font = 'bold 66px Arial';
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      ctx.fillText(label, 194, 67, 370);
+      ctx.fillStyle = 'rgba(12,16,22,0.82)';
+      for (const [ox, oy] of [[-3, 0], [3, 0], [0, -2], [0, 3], [3, 3]]) {
+        ctx.fillText(label, 192 + ox, 65 + oy, 370);
+      }
       const grad = ctx.createLinearGradient(0, 12, 0, 72);
       grad.addColorStop(0, '#ffffff');
       grad.addColorStop(0.45, '#cfd6dc');

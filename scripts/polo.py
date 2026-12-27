@@ -168,18 +168,19 @@ grid('Onyx', us, levels, rear_end_surface, False)
 
 # Sculpted 9N3 V-Crease Bonnet (s = -1) & Rear Tailgate Upper Shoulder Deck (s = +1)
 def bonnet_surface(u, v):
-    # v = 0 at front nose top (nose_surface(u, 1)), v = 1 at windshield cowl base (z = -0.98)
+    # v = 0 welds 1:1 to nose_surface(u, 1.0) with ZERO height step; v = 1 joins windshield cowl base (z = -0.96)
     nx, ny, nz = nose_surface(u, 1.0)
-    Z = -1.76 * (1.0 - v) + (-0.98) * v
+    Z = -1.76 * (1.0 - v) + (-0.96) * v
     X, Y, _ = flank(1, Z, 1.0)
-    crown = (1.0 - u * u) * (0.044 + 0.028 * sin(v * pi))
-    # Signature 2006 9N3 twin V-creases sweeping from A-pillars (-0.98, |u|=0.82) to upper grille corners (|u|=0.46)
-    v_line = 0.47 + 0.34 * v
-    v_ridge = 0.019 * exp(-((abs(u) - v_line) / 0.075) ** 2) * sin(v * pi) ** 0.65
-    center_dome = 0.010 * max(0.0, 1.0 - (abs(u) / max(0.08, v_line)) ** 2) * sin(v * pi)
+    arch_v = sin(v * pi)
+    crown = (1.0 - u * u) * (0.042 * arch_v + 0.026 * v)
+    # Signature 2006 9N3 twin V-creases sweeping from A-pillars (-0.96, |u|=0.81) to upper grille corners (|u|=0.46)
+    v_line = 0.46 + 0.35 * v
+    v_ridge = 0.020 * exp(-((abs(u) - v_line) / 0.072) ** 2) * (arch_v ** 0.65)
+    center_dome = 0.009 * max(0.0, 1.0 - (abs(u) / max(0.08, v_line)) ** 2) * arch_v
     x = nx * (1.0 - v) + (u * X) * v
     y = ny * (1.0 - v) + Y * v + crown + v_ridge + center_dome
-    z = nz * (1.0 - v) + (Z - 0.036 * (1.0 - u * u)) * v
+    z = nz * (1.0 - v) + (Z - 0.038 * (1.0 - u * u)) * v
     return (x, y, z)
 
 
@@ -219,9 +220,10 @@ def cabin_side(s, z, t):
 
 
 def glass_ends(t):
-    # Front windshield slopes from z = -0.96 up to z = -0.30; Rear tailgate slopes from z = +1.76 up to z = +1.42
-    z_front = -0.96 + 0.66 * t - 0.024 * sin(pi * t)
-    z_rear = 1.76 - 0.34 * t + 0.024 * sin(pi * t)
+    # Compact sporty 5-door hatchback proportions (not an estate wagon!):
+    # Front windshield slopes from z = -0.96 up to z = -0.28; Rear C-pillar rakes forward from z = +1.76 to z = +1.28
+    z_front = -0.96 + 0.68 * t - 0.024 * sin(pi * t)
+    z_rear = 1.76 - 0.48 * t + 0.024 * sin(pi * t)
     return z_front, z_rear
 
 
@@ -273,12 +275,12 @@ for s in (-1, 1):
             f,
             f + 0.088,                  # Painted A-pillar
             f + 0.112,                  # Front window rubber
-            0.115 - 0.025 * t,          # Front door glass
-            0.205 - 0.025 * t,          # Gloss-black B-pillar
-            0.965 - 0.065 * t,          # Rear door glass
-            1.020 - 0.065 * t,          # Gloss-black quarter divider bar
-            1.315 - 0.125 * t,          # 3rd C-pillar quarter-light glass (polo_9n3_0.jpg!)
-            1.348 - 0.125 * t,          # Quarter glass rear rubber seal
+            0.095 - 0.025 * t,          # Front door glass
+            0.180 - 0.025 * t,          # Gloss-black B-pillar
+            0.855 - 0.085 * t,          # Rear door glass
+            0.908 - 0.085 * t,          # Gloss-black quarter divider bar
+            1.185 - 0.145 * t,          # 3rd C-pillar quarter-light glass (polo_9n3_0.jpg!)
+            1.215 - 0.145 * t,          # Quarter glass rear rubber seal
             r,                          # Body-colored C-pillar
         ]
 
@@ -340,17 +342,17 @@ def roof_surface(u, v):
 grid('Onyx', us, seq(26), roof_surface, True)
 
 # Roof bee-sting aerial (polo_9n3_0.jpg)
-oval('Rubber', (0.0, 1.438, 1.16), (0.026, 0.018, 0.045))
-tube('Rubber', [(0.0, 1.445, 1.165), (0.0, 1.625, 1.32)], 0.005, 6)
+oval('Rubber', (0.0, 1.438, 1.04), (0.026, 0.018, 0.045))
+tube('Rubber', [(0.0, 1.445, 1.045), (0.0, 1.625, 1.20)], 0.005, 6)
 
 # Integrated 9N3 tailgate roof spoiler + red high-level brake bar (polo_9n3_0.jpg)
-oval('Onyx', (0.0, 1.396, 1.465), (0.585, 0.026, 0.074), power=0.45)
-oval('BrakeBar', (0.0, 1.393, 1.538), (0.195, 0.011, 0.008), power=0.40)
+oval('Onyx', (0.0, 1.402, 1.335), (0.585, 0.026, 0.074), power=0.45)
+oval('BrakeBar', (0.0, 1.399, 1.408), (0.195, 0.011, 0.008), power=0.40)
 
 # 3D Rear Windshield Wiper resting right from center pivot (polo_9n3_0.jpg & polo_9n3_3.jpg)
-oval('Rubber', (0.0, 0.992, 1.772), (0.024, 0.020, 0.022))
+oval('Rubber', (0.0, 0.992, 1.742), (0.024, 0.020, 0.022))
 tube('Rubber', [
-    (0.0 + 0.36 * t, 0.994 + 0.012 * t, 1.776 - 0.028 * t * t)
+    (0.0 + 0.36 * t, 0.994 + 0.012 * t, 1.746 - 0.028 * t * t)
     for t in seq(10)
 ], 0.007, 6)
 
@@ -376,86 +378,88 @@ tube('Leather', [
 # FRONT FASCIA DETAILS (polo_9n3_1.jpg & polo_9n3_2.jpg)
 # ==============================================================================
 
-# 1. Upper Trapezoidal 3-Slat Black Radiator Grille
+# 1. Upper Trapezoidal 3-Slat Black Radiator Grille (projected cleanly outward in -Z ahead of nose_surface!)
 def grille_pt(u, v):
     # u in [-1, 1], v in [0 (bottom), 1 (top)]
-    w = 0.305 + 0.072 * v
-    y = 0.542 + 0.182 * v
-    _, _, nz = nose_surface(u * w / 0.78, 0.72 + 0.22 * v)
-    return (u * w, y, nz + 0.016)
+    w = 0.295 + 0.070 * v
+    y = 0.545 + 0.175 * v
+    _, _, nz = nose_surface(u * w / 0.78, 0.70 + 0.24 * v)
+    return (u * w, y, nz - 0.010)
 
 
 grid('Rubber', [q * 2.0 - 1.0 for q in seq(20)], seq(8), grille_pt, True)
-# Sleek dark grille surround + subtle upper chrome/silver accent bar
+# Sleek dark grille surround + bright lower chrome U-lip & 3 crisp horizontal slats
 for s in (-1, 1):
     tube('Trim', [grille_pt(s, v) for v in seq(10)], 0.009, 8)
 tube('Trim', [grille_pt(q * 2.0 - 1.0, 1.0) for q in seq(16)], 0.009, 8)
-tube('Chrome', [grille_pt(q * 2.0 - 1.0, 0.0) for q in seq(16)], 0.0075, 8)
-# Three horizontal black OEM 9N3 radiator grille slats (notched around central VW roundel)
-for row_v in (0.24, 0.50, 0.76):
+tube('Chrome', [grille_pt(q * 2.0 - 1.0, 0.0) for q in seq(16)], 0.008, 8)
+for row_v in (0.25, 0.50, 0.75):
     for s in (-1, 1):
-        tube('Trim', [grille_pt(s * (0.22 + 0.75 * q), row_v) for q in seq(10)], 0.0065, 8)
+        tube('Chrome' if row_v == 0.50 else 'Trim',
+             [(x_g, y_g, z_g - 0.007) for x_g, y_g, z_g in (grille_pt(s * (0.23 + 0.74 * q), row_v) for q in seq(10))],
+             0.0065, 8)
 
-# 2. Black Outer Front Bumper Protective Rub-Strips (stopping outside the center V-plinth!)
+# 2. Prominent Matte-Black Front Bumper Corner Protective Rub-Strips (polo_9n3_1.jpg & polo_9n3_2.jpg!)
 for s in (-1, 1):
-    f_strip = [s * (0.42 + 0.54 * q) for q in seq(16)]
+    f_strip = [s * (0.42 + 0.53 * q) for q in seq(18)]
     def front_rub(u, v):
         ang = (v - 0.5) * pi
-        nx, ny, nz = nose_surface(u, 0.50)
-        return (nx + s * 0.006 * abs(u) * cos(ang), ny + 0.016 * sin(ang), nz - 0.011 * cos(ang))
+        nx, ny, nz = nose_surface(u, 0.51)
+        out = 0.016 * cos(ang)
+        return (nx + s * out * (abs(u) ** 1.5), ny + 0.019 * sin(ang), nz - out * (1.0 - 0.5 * abs(u)))
     grid('Trim', f_strip, seq(6), front_rub, s < 0)
 
-# 3. 3-Part Lower Slatted Bumper Air Dam (Center Grille + Left/Right Fog-Intake Grilles)
-# Center lower slatted intake (directly beneath front EBB 106 plate)
-oval('Rubber', (0.0, 0.285, -1.945), (0.315, 0.058, 0.022), power=0.28)
+# 3. 3-Part Lower Slatted Bumper Air Dam (projected cleanly ahead of lower nose_surface!)
+oval('Rubber', (0.0, 0.278, -1.978), (0.310, 0.056, 0.018), power=0.26)
 for row_i in (-1, 0, 1):
-    y_slat = 0.285 + row_i * 0.022
+    y_slat = 0.278 + row_i * 0.021
     tube('Trim', [
-        (0.305 * (q * 2.0 - 1.0), y_slat, -1.968 + 0.014 * (q * 2.0 - 1.0) ** 2)
+        (0.298 * (q * 2.0 - 1.0), y_slat, -1.996 + 0.018 * (q * 2.0 - 1.0) ** 2)
         for q in seq(14)
-    ], 0.0048, 6)
+    ], 0.005, 6)
 
-# Smooth subtle front licence-plate mounting pad on the painted center V-nose
-oval('Trim', (0.0, 0.448, -1.992), (0.262, 0.058, 0.008), power=0.25)
+# Front licence-plate mounting plinth on the painted center V-nose
+oval('Trim', (0.0, 0.438, -2.008), (0.262, 0.058, 0.009), power=0.25)
 
 for s in (-1, 1):
     signal = 'SignalL' if s < 0 else 'SignalR'
     beam = 'BeamL' if s < 0 else 'BeamR'
 
-    # Outer lower 3-slat bumper vent / fog grille (separated from center grille by painted V-strut!)
-    oval('Rubber', (s * 0.548, 0.288, -1.895), (0.155, 0.054, 0.028), slope=0.34 * s, power=0.30)
-    for row_i in (-1, 0, 1):
-        y_slat = 0.288 + row_i * 0.020
+    # Outer lower 3-slat bumper vent / fog grille (following curved nose corner cleanly!)
+    def fog_vent_pt(q, v_h):
+        u_f = s * (0.43 + 0.36 * q)
+        nx, _, nz = nose_surface(u_f, 0.20 + 0.14 * v_h)
+        return (nx, 0.242 + 0.082 * v_h, nz - 0.009)
+    grid('Rubber', seq(10), [0.0, 1.0], fog_vent_pt, s > 0)
+    for row_v in (0.22, 0.50, 0.78):
         tube('Trim', [
-            (s * (0.405 + 0.28 * q), y_slat, -1.942 + 0.095 * q)
-            for q in seq(8)
+            (fx, fy, fz - 0.005) for fx, fy, fz in (fog_vent_pt(q, row_v) for q in seq(10))
         ], 0.0045, 6)
 
-    # 4. Signature 2006 9N3 "Peanut / Figure-8" Twin-Circle Clear-Lens Headlamps (polo_9n3_1.jpg & polo_9n3_2.jpg)
-    # Bright silver-chrome outer housing + lower circular teardrop bumper lobe
-    oval('Rubber', (s * 0.562, 0.658, -1.872), (0.205, 0.088, 0.052), slope=0.38 * s, power=0.38)
-    oval('Chrome', (s * 0.562, 0.658, -1.882), (0.196, 0.081, 0.048), slope=0.38 * s, power=0.40)
-    # Signature circular lower outer lobe dipping into the bumper above the rub-strip
-    oval('Rubber', (s * 0.625, 0.622, -1.868), (0.094, 0.088, 0.044), slope=0.38 * s, power=0.92)
-    oval('Chrome', (s * 0.625, 0.622, -1.878), (0.087, 0.081, 0.040), slope=0.38 * s, power=0.92)
+    # 4. Signature 2006 9N3 Flush "Figure-8" Twin-Circle Clear-Lens Headlamps (tucked cleanly into fender contour!)
+    oval('Rubber', (s * 0.535, 0.652, -1.842), (0.182, 0.082, 0.048), slope=0.52 * s, power=0.40)
+    oval('Chrome', (s * 0.535, 0.652, -1.852), (0.174, 0.076, 0.044), slope=0.52 * s, power=0.42)
+    # Signature circular lower outer teardrop lobe dipping into bumper above the black rub-strip
+    oval('Rubber', (s * 0.592, 0.618, -1.832), (0.086, 0.082, 0.040), slope=0.52 * s, power=0.92)
+    oval('Chrome', (s * 0.592, 0.618, -1.842), (0.079, 0.076, 0.036), slope=0.52 * s, power=0.92)
 
     # Twin joined circular chrome reflector bowls (large outer H7 low-beam + smaller inner high-beam)
-    for cx, cy, cr in [(0.622, 0.635, 0.078), (0.465, 0.648, 0.056)]:
-        z_front_lens = -1.938 + (cx - 0.52) * 0.38
+    for cx, cy, cr in [(0.590, 0.630, 0.072), (0.450, 0.644, 0.052)]:
+        z_front_lens = -1.916 + (cx - 0.48) * 0.52
         for sc, recess, m_name in [
-            (0.98, 0.024, 'Chrome'),
-            (0.84, 0.018, 'Chrome'),
-            (0.62, 0.012, beam),
-            (0.28, 0.007, 'Chrome'),
+            (0.98, 0.020, 'Chrome'),
+            (0.82, 0.015, 'Chrome'),
+            (0.60, 0.010, beam),
+            (0.26, 0.006, 'Chrome'),
         ]:
-            oval(m_name, (s * cx, cy, z_front_lens + recess), (cr * sc, cr * sc, 0.010), slope=0.38 * s)
+            oval(m_name, (s * cx, cy, z_front_lens + recess), (cr * sc, cr * sc, 0.009), slope=0.52 * s)
 
     # Upper-outer amber turn-signal jewel inside headlamp corner
-    oval(signal, (s * 0.718, 0.696, -1.842), (0.028, 0.036, 0.010), slope=0.38 * s, power=0.48)
+    oval(signal, (s * 0.672, 0.688, -1.805), (0.025, 0.033, 0.009), slope=0.52 * s, power=0.48)
 
     # Flush crystal-clear outer polycarbonate headlamp lens cover + lower circular teardrop lens
-    oval('Lens', (s * 0.562, 0.658, -1.922), (0.204, 0.088, 0.044), slope=0.38 * s, power=0.40)
-    oval('Lens', (s * 0.625, 0.623, -1.912), (0.092, 0.085, 0.036), slope=0.38 * s, power=0.90)
+    oval('Lens', (s * 0.535, 0.652, -1.888), (0.180, 0.082, 0.040), slope=0.52 * s, power=0.42)
+    oval('Lens', (s * 0.592, 0.619, -1.874), (0.084, 0.079, 0.032), slope=0.52 * s, power=0.90)
 
 
 # ==============================================================================

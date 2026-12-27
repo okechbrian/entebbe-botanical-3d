@@ -219,7 +219,7 @@ export function raceNumbers(id: number, part: Kit['part'], plateText?: string) {
         front ? '#fffcfa' : plate ? '#fffefd' : '#fffefb',
         side * 0.985,
         front ? 0.479 : plate ? 0.586 : 0.613,
-        front ? -2.217 : plate ? 2.204 : -0.331,
+        front ? -2.248 : plate ? 2.215 : -0.331,
       );
       sign.rotation.y = front ? Math.PI : (side * Math.PI) / 2;
       sign.material.map = map;
