@@ -537,3 +537,117 @@
     top: 165px;
   }
 }
+
+
+/* Progressive Rally HUD & Unified Hub Controls */
+.rr-garage-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.red-rally .rr-hub-btn {
+  border-color: #ffba4080;
+  color: #ffe2a8;
+  background: #132824eb;
+  font-size: 13px;
+  font-weight: 700;
+}
+.red-rally .rr-hub-btn:hover {
+  border-color: #ffba40;
+  background: #1b3630f5;
+}
+.rr-env-tag {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: #b7d7cc;
+  margin-top: 2px;
+}
+.red-rally .rr-controls-toggle {
+  width: 100%;
+  justify-content: space-between;
+  margin-top: 8px;
+  min-height: 36px;
+  padding: 7px 12px;
+  font-size: 12px;
+  background: #0d1d1dc8;
+  border-color: #ffffff29;
+}
+.rr-controls-sheet {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #091716dc;
+  border: 1px solid #ffffff22;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.rr-vehicle-drawer {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 64px);
+  right: 3%;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #0b1c1cf2;
+  border: 1px solid #ffba4044;
+  box-shadow: 0 14px 36px #00000070;
+  backdrop-filter: blur(10px);
+  max-width: min(360px, 94vw);
+}
+.rr-drawer-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.red-rally .rr-vehicle-drawer button {
+  min-height: 36px;
+  min-width: 38px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: #12272ae8;
+  color: #ecf3ee;
+}
+.red-rally .rr-electric-inline .rr-key {
+  color: #ffd16b;
+}
+.red-rally .rr-electric-inline button[aria-label='Hazards'] {
+  color: #ff695f;
+}
+.red-rally .rr-electric-inline button[data-flash='true'] {
+  color: #18251e;
+  background: #7eed9c;
+}
+.red-rally .rr-electric-inline button[aria-label='Hazards'][data-flash='true'] {
+  background: #ec4a3e;
+  color: white;
+}
+.rr-context-strip {
+  position: absolute;
+  top: calc(max(16px, env(safe-area-inset-top)) + 66px);
+  right: 3%;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.red-rally .rr-context-chip {
+  min-height: 34px;
+  padding: 5px 11px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: #0d2020e6;
+  border-color: #ffffff38;
+}
+.red-rally .rr-context-chip.rr-context-urgent {
+  background: #ffba40;
+  color: #131e20;
+  border-color: #ffe09a;
+  font-weight: 800;
+}

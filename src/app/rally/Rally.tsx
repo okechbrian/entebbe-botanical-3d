@@ -7,12 +7,14 @@ import {
   ArrowRight,
   Camera,
   Pause,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   Flag,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
+import { GameDashDrawer } from '@/components/hud/GameDashDrawer';
 import { operate, flashes, keyAction, type Switch } from './poloElectrics';
 import { KeyRound, TriangleAlert, Megaphone } from 'lucide-react';
 import { starts, wipers, lamps } from './weather';
@@ -56,6 +58,8 @@ export default function Rally({ exit }: { exit?: () => void }) {
   const audio = useRef<Session['sound']>(undefined);
   const [muted, mute] = useState(false);
   const [storageError, fail] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [vehiclePanelOpen, setVehiclePanelOpen] = useState(false);
   const { session, previous } = useMemo(() => {
     const previous = best(key);
     const session: Session = {
@@ -109,6 +113,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
   );
   function start() {
     if (!muted) sound();
+    setVehiclePanelOpen(false);
     restart((n) => n + 1);
   }
   function pause() {
@@ -219,7 +224,14 @@ export default function Rally({ exit }: { exit?: () => void }) {
       {garage ? (
         <div className="rr-garage">
           <section>
-            {exit ? <button onClick={exit}>← Gardens</button> : <a href="/expedition/3d">← Gardens</a>}
+            <div className="rr-garage-nav">
+              <GameDashDrawer activeExperience="rally" variant="rally" onExitRally={exit} />
+              {exit && (
+                <button type="button" onClick={exit}>
+                  ← Adventure
+                </button>
+              )}
+            </div>
             <small>ENTEBBE / UGANDA</small>
             <h1>
               RED EARTH
@@ -270,12 +282,25 @@ export default function Rally({ exit }: { exit?: () => void }) {
             <p>
               {previous ? 'Best ' + clock(previous.time) + ' · ' : ''}Reimagined on mapped garden roads
             </p>
-            <span>
-              WASD / arrows · {polo ? 'Shift clutch · Auto brake to reverse' : 'Hold brake to reverse'} ·
-              Space handbrake · R recover
-            </span>
-            <span>C camera · Q / E shift · M auto / manual · V wipers · L lights</span>
-            {polo && <span>I ignition · Z / X indicators · B hazards · H horn</span>}
+            <button
+              type="button"
+              className="rr-controls-toggle"
+              aria-expanded={controlsOpen}
+              onClick={() => setControlsOpen((v) => !v)}
+            >
+              <span>Controls &amp; shortcuts</span>
+              <span>{controlsOpen ? 'Hide' : 'Show'}</span>
+            </button>
+            {controlsOpen && (
+              <div className="rr-controls-sheet">
+                <span>
+                  WASD / arrows · {polo ? 'Shift clutch · Auto brake to reverse' : 'Hold brake to reverse'} ·
+                  Space handbrake · R recover
+                </span>
+                <span>C camera · Q / E shift · M auto / manual · V wipers · L lights</span>
+                {polo && <span>I ignition · Z / X indicators · B hazards · H horn</span>}
+              </div>
+            )}
           </section>
         </div>
       ) : (
@@ -288,8 +313,32 @@ export default function Rally({ exit }: { exit?: () => void }) {
                   : 'SECTOR ' + (r.splits.length + 1) + ' / 3'}
               </small>
               {clock(Math.max(0, r.time) + r.penalty)}
+              <span className="rr-env-tag">
+                {r.weather.sky.time} · {r.weather.sky.weather}
+              </span>
             </div>
             <div className="rr-controls">
+              <GameDashDrawer
+                activeExperience="rally"
+                variant="rally"
+                onExitRally={exit}
+                onBeforeOpen={() => {
+                  if (!r.paused && !finished) {
+                    keys.clear();
+                    r.paused = true;
+                    refresh();
+                  }
+                }}
+              />
+              <button
+                aria-label="Vehicle controls"
+                aria-expanded={vehiclePanelOpen}
+                aria-pressed={vehiclePanelOpen}
+                title="Wipers, Headlights, Recover & Vehicle Controls"
+                onClick={() => setVehiclePanelOpen((v) => !v)}
+              >
+                <SlidersHorizontal size={18} />
+              </button>
               <button
                 aria-label={muted ? 'Enable engine' : 'Mute engine'}
                 onClick={() => {
@@ -299,13 +348,6 @@ export default function Rally({ exit }: { exit?: () => void }) {
               >
                 {muted ? <VolumeX /> : <Volume2 />}
               </button>
-              <button
-                aria-label="Recover car with five second penalty"
-                title="Recover car (+5 s)"
-                onClick={() => recover(r)}
-              >
-                ↺
-              </button>
               <button aria-label="Change camera" title="Chase / Cockpit / Hood (C)" onClick={changeView}>
                 <Camera />
               </button>
@@ -314,55 +356,95 @@ export default function Rally({ exit }: { exit?: () => void }) {
               </button>
             </div>
           </header>
-          <div className="rr-weather">
-            <span>
-              {r.weather.sky.time} · {r.weather.sky.weather}
-            </span>
-            <button title="Wipers (V)" onClick={cycleWiper}>
-              Wipers · {wipers[r.weather.wiper]}
-            </button>
-            <button title="Headlights (L)" onClick={cycleLamp}>
-              Lights · {lamps[r.weather.lamp]}
-            </button>
-          </div>
-          {polo && (
-            <div className="rr-electric" role="group" aria-label="Polo controls">
-              <button
-                className="rr-key"
-                onClick={() => control('ignition')}
-                title="Ignition / start / stop (I)"
-              >
-                <KeyRound size={16} />
-                {keyAction(player)}
-              </button>
-              <button
-                aria-label="Left indicator"
-                title="Left indicator (Z)"
-                aria-pressed={eState.side === -1 && !eState.hazard}
-                data-flash={flashes(player, -1)}
-                onClick={() => control('left')}
-              >
-                <ArrowLeft />
-              </button>
-              <button
-                aria-label="Hazards"
-                title="Hazards (B)"
-                aria-pressed={eState.hazard}
-                data-flash={eState.hazard && flashes(player, 1)}
-                onClick={() => control('hazard')}
-              >
-                <TriangleAlert size={21} />
-              </button>
-              <button
-                aria-label="Right indicator"
-                title="Right indicator (X)"
-                aria-pressed={eState.side === 1 && !eState.hazard}
-                data-flash={flashes(player, 1)}
-                onClick={() => control('right')}
-              >
-                <ArrowRight />
-              </button>
-              {pedal('KeyH', 'Horn', <Megaphone size={20} />)}
+
+          {/* Progressive Vehicle Controls Drawer (Secondary Controls) */}
+          {vehiclePanelOpen && (
+            <div className="rr-vehicle-drawer" role="region" aria-label="Vehicle controls panel">
+              <div className="rr-drawer-row">
+                <button title="Wipers (V)" onClick={cycleWiper}>
+                  Wipers · {wipers[r.weather.wiper]}
+                </button>
+                <button title="Headlights (L)" onClick={cycleLamp}>
+                  Lights · {lamps[r.weather.lamp]}
+                </button>
+                <button
+                  aria-label="Recover car with five second penalty"
+                  title="Recover car (+5 s)"
+                  onClick={() => {
+                    recover(r);
+                    setVehiclePanelOpen(false);
+                  }}
+                >
+                  ↺ Recover +5s
+                </button>
+              </div>
+              {polo && (
+                <div className="rr-drawer-row rr-electric-inline" role="group" aria-label="Polo controls">
+                  <button
+                    className="rr-key"
+                    onClick={() => control('ignition')}
+                    title="Ignition / start / stop (I)"
+                  >
+                    <KeyRound size={16} />
+                    {keyAction(player)}
+                  </button>
+                  <button
+                    aria-label="Left indicator"
+                    title="Left indicator (Z)"
+                    aria-pressed={eState.side === -1 && !eState.hazard}
+                    data-flash={flashes(player, -1)}
+                    onClick={() => control('left')}
+                  >
+                    <ArrowLeft />
+                  </button>
+                  <button
+                    aria-label="Hazards"
+                    title="Hazards (B)"
+                    aria-pressed={eState.hazard}
+                    data-flash={eState.hazard && flashes(player, 1)}
+                    onClick={() => control('hazard')}
+                  >
+                    <TriangleAlert size={19} />
+                  </button>
+                  <button
+                    aria-label="Right indicator"
+                    title="Right indicator (X)"
+                    aria-pressed={eState.side === 1 && !eState.hazard}
+                    data-flash={flashes(player, 1)}
+                    onClick={() => control('right')}
+                  >
+                    <ArrowRight />
+                  </button>
+                  {pedal('KeyH', 'Horn', <Megaphone size={19} />)}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* State-Based Contextual Action Chips (Auto-revealed only when needed) */}
+          {!vehiclePanelOpen && !r.paused && !finished && (
+            <div className="rr-context-strip">
+              {polo && (eState.key !== 'running' || player.drive.stalled) && (
+                <button
+                  className="rr-context-chip rr-context-urgent"
+                  onClick={() => control('ignition')}
+                  title="Start engine (I)"
+                >
+                  <KeyRound size={15} />
+                  {player.drive.stalled ? 'Stalled · Start (I)' : keyAction(player) + ' (I)'}
+                </button>
+              )}
+              {r.weather.sky.weather === 'Rain' && r.weather.wiper === 0 && (
+                <button className="rr-context-chip" onClick={cycleWiper} title="Turn on wipers (V)">
+                  Wipers Off · Tap V
+                </button>
+              )}
+              {(r.weather.sky.time === 'Dusk' || r.weather.sky.time === 'Night') &&
+                r.weather.lamp === 0 && (
+                  <button className="rr-context-chip" onClick={cycleLamp} title="Turn on headlights (L)">
+                    Lights Off · Tap L
+                  </button>
+                )}
             </div>
           )}
           <div className="rr-progress">

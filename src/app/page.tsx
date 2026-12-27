@@ -31,7 +31,10 @@ export default function HomePage() {
 
   useEffect(() => {
     const initial = useGardenStore.getState();
-    if ((story || new URLSearchParams(window.location.search).get('roam') === 'rainforest') && initial.gpsMode === 'off') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('mode') === 'runner') {
+      initial.startRunner();
+    } else if ((story || params.get('roam') === 'rainforest') && initial.gpsMode === 'off') {
       initial.setTourControlMode('free_roam');
       initial.navigateToZone('rainforest', 'Rainforest', true);
     }

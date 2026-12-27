@@ -37,6 +37,7 @@ import {
 } from '@/lib/store/useGardenStore';
 import type { WeatherScenario } from '@/lib/weather/hydrology';
 import { soundscape } from '@/lib/audio/soundscape';
+import { GameDashDrawer } from '@/components/hud/GameDashDrawer';
 
 const TOD_ORDER: TimeOfDay[] = ['live_entebbe', 'morning', 'noon', 'sunset'];
 const TOD_LABELS: Record<TimeOfDay, string> = {
@@ -62,7 +63,6 @@ export function TopBar() {
   const customGlbName = useGardenStore((s) => s.customGlbName);
   const quality = useGardenStore((s) => s.quality);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
-  const weather = useGardenStore((s) => s.weather);
   const weatherScenario = useGardenStore((s) => s.weatherScenario);
   const satelliteEnabled = useGardenStore((s) => s.satelliteEnabled);
   const gpsMode = useGardenStore((s) => s.gpsMode);
@@ -123,21 +123,30 @@ export function TopBar() {
 
   return (
     <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 sm:px-4">
-      {/* Brand & Live GIS Zone (Compact Single Row) */}
-      <div className="pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-950/82 px-3 py-1.5 shadow-xl backdrop-blur-md">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
-          <Compass className="h-4 w-4" />
-        </div>
-        <div className="min-w-0">
-          <h1 className="truncate text-xs font-semibold tracking-tight text-white sm:text-sm">
-            Entebbe Botanical Gardens 3D
-          </h1>
-          <div className="flex items-center gap-1.5 text-[11px] text-emerald-200/80">
-            <span
-              className="inline-block h-2 w-2 shrink-0 rounded-full"
-              style={{ backgroundColor: zone.color }}
-            />
-            <span className="truncate">{zone.shortName}</span>
+      {/* Brand & Unified Experience Hub */}
+      <div className="pointer-events-auto flex min-w-0 items-center gap-2">
+        <GameDashDrawer
+          activeExperience={mode === 'runner' ? 'runner' : 'tour'}
+          variant="tour"
+          zoneName={zone.shortName}
+          onSwitchToTour={() => setMode('tour')}
+          onSwitchToRunner={() => startRunner()}
+        />
+        <div className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-emerald-400/20 bg-emerald-950/82 px-3 py-1.5 shadow-xl backdrop-blur-md">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+            <Compass className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="truncate text-xs font-semibold tracking-tight text-white sm:text-sm">
+              Entebbe Botanical Gardens 3D
+            </h1>
+            <div className="flex items-center gap-1.5 text-[11px] text-emerald-200/80">
+              <span
+                className="inline-block h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: zone.color }}
+              />
+              <span className="truncate">{zone.shortName}</span>
+            </div>
           </div>
         </div>
       </div>

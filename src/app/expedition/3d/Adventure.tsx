@@ -16,6 +16,7 @@ import { bloomReady, summit, cast, endPath, gardens, pathCue, pathsKey, restoreP
 import { begin, destination, playNote, relicNames, rewardKey, unlocked } from '@/lib/adventure/finale';
 import { leaveWatch, localSite, newSecrets, nextWindow, openWindow, secretKey, watchHint, wings } from '@/lib/adventure/secrets';
 import { FieldAudio } from '@/lib/adventure/fieldAudio';
+import { GameDashDrawer } from '@/components/hud/GameDashDrawer';
 
 const Rally=dynamic(()=>import('../../rally/Rally'),{ssr:false});
 const Circuit=dynamic(()=>import('./Circuit'),{ssr:false,loading:()=> <p>Opening the gardens…</p>});
@@ -316,6 +317,7 @@ export default function Adventure({active}:{active:boolean}) {
         {trail&&(air.finale||brief)?<div><small>SECRET FLIGHT · {air.recorded?'COMPLETE':air.checked+'/'+9}</small><h1>{skyTitle}</h1></div>:trail?<div><small>CANOPY FLIGHT · {air.found.size}/5</small><h1>{crowns[trail].name}</h1></div>:paths.bloom!=='idle'?<div><small>SECRET MISSION · {paths.bloom==='light'?'Sun Court':paths.bloom==='song'?'Listening Canopy':paths.bloom==='wind'?'Wind Harp':paths.bloom==='dew'||paths.bloom==='water'?'Dew Nursery':'Reed Observatory'}</small><h1>The First Bloom</h1></div>:paths.active?<div><small>SEED PATHS · {paths.visited.size}/5</small><h1>{gardens[paths.active].name}</h1></div>:playing?<div><small>HIDDEN WINGS · FINALE</small><h1>The curator’s song</h1></div>:<div><small>{forest?'THE WHITE FLASH  /  '+Math.max(0,stage)+' OF 6':
           (task.close&&task.id?chapters[task.id].title:getZoneById(zone).shortName+' · FREE ROAM')+' · '+pages.size+'/5'}</small>
         <h1 aria-live="polite">{forest ? goals[stage]??'Entering the clearing…' : task.goal}</h1></div>}
+        <GameDashDrawer activeExperience="adventure" variant="adventure" onBeforeOpen={()=>stop(true)}/>
         <button aria-label="Garden zones" onClick={()=>useGardenStore.getState().setZonePanelOpen(true)}>Zones</button>
         <button aria-label="Pause" onClick={()=>stop(true)}><Pause/></button>
       </header>
