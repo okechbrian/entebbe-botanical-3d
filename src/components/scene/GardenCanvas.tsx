@@ -70,30 +70,64 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
     >
       {/* Equatorial Sky & Atmospheric Fog */}
       <CycleContext.Provider value={cycle}>
-      {cycle?<GardenSky cycle={cycle}/>:<Sky
-        distance={4500}
-        sunPosition={atm.sunPosition}
-        turbidity={isRain ? 12 : atm.turbidity}
-        rayleigh={isRain ? 0.6 : atm.rayleigh}
-      />}
+      {cycle ? (
+        <GardenSky cycle={cycle} />
+      ) : (
+        <>
+          <Sky
+            distance={4500}
+            sunPosition={atm.sunPosition}
+            turbidity={isRain ? 10 : atm.turbidity}
+            rayleigh={isRain ? 0.45 : atm.rayleigh}
+          />
+          {isRain && (
+            <mesh renderOrder={-50}>
+              <sphereGeometry args={[1250, 32, 16]} />
+              <shaderMaterial
+                side={THREE.BackSide}
+                transparent
+                depthWrite={false}
+                uniforms={{ uNight: { value: atm.isNight ? 1 : 0 } }}
+                vertexShader={`varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`}
+                fragmentShader={`varying vec3 vDir; uniform float uNight;
+                  float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+                  float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+                  void main(){
+                    float h = max(0.0, vDir.y);
+                    vec2 uv = vDir.xz / (h + 0.22) * 2.2;
+                    float n = noise(uv) * 0.6 + noise(uv * 2.4) * 0.28 + noise(uv * 5.2) * 0.12;
+                    vec3 dark = mix(vec3(0.24, 0.30, 0.36), vec3(0.04, 0.06, 0.09), uNight);
+                    vec3 light = mix(vec3(0.52, 0.59, 0.65), vec3(0.09, 0.12, 0.17), uNight);
+                    vec3 col = mix(dark, light, smoothstep(0.25, 0.82, n));
+                    float alpha = smoothstep(-0.02, 0.14, vDir.y) * 0.92;
+                    gl_FragColor = vec4(col, alpha);
+                  }`}
+              />
+            </mesh>
+          )}
+        </>
+      )}
       <fogExp2
         attach="fog"
         args={
           children
             ? ['#c2d9cf', 0.008]
-            : [isRain ? '#697b7a' : atm.fogColor, isRain ? atm.fogDensity + 0.0014 : atm.fogDensity]
+            : [
+                isRain ? (atm.isNight ? '#0e1724' : '#6e8091') : atm.fogColor,
+                isRain ? atm.fogDensity + 0.0018 : atm.fogDensity,
+              ]
         }
       />
 
       {/* Equatorial Sunlight + Forest Fill */}
       {cycle ? <DawnLight cycle={cycle}/> : <>
       <hemisphereLight
-        args={[isRain ? '#94a3b8' : atm.hemiSky, atm.hemiGround, isRain ? 0.65 : atm.hemiIntensity]}
+        args={[isRain ? '#8da1b5' : atm.hemiSky, atm.hemiGround, isRain ? 0.72 : atm.hemiIntensity]}
       />
       <directionalLight
         position={atm.lightPosition}
-        intensity={isRain ? atm.sunIntensity * 0.45 : atm.sunIntensity}
-        color={isRain ? '#cbd5e1' : atm.sunColor}
+        intensity={isRain ? atm.sunIntensity * 0.38 : atm.sunIntensity}
+        color={isRain ? '#c8d7e6' : atm.sunColor}
         castShadow={isUltra}
         shadow-mapSize-width={1024}
         shadow-mapSize-height={1024}
@@ -111,7 +145,7 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
       <FPSGovernor />
 
       {/* World Layers */}
-      <TerrainAndShore adventure={Boolean(children)} shower={cycle?.now.weather==='Rain'}/>
+      <TerrainAndShore adventure={Boolean(children)} shower={isRain || cycle?.now.weather==='Rain'}/>
       <ParkLandmarks />
       <FloodHazards3D />
       <RouteGuidanceRibbon />

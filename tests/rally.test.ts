@@ -454,4 +454,31 @@ describe('race weather', () => {
     wet.weather.lamp = 2;
     expect(beamLevel(wet.weather)).toBeLessThan(1);
   });
+  it('locks static weather presets over multi-minute runs and keeps Storm in daylight', () => {
+    const clear = climate(3);
+    const storm = climate(1);
+    const sunset = climate(4);
+    const night = climate(2);
+    for (const t of [0, 30, 120, 300]) {
+      tickWeather(clear, t, 1);
+      tickWeather(storm, t, 1);
+      tickWeather(sunset, t, 1);
+      tickWeather(night, t, 1);
+      expect(clear.sky.rain).toBe(0);
+      expect(clear.sky.night).toBe(false);
+      expect(storm.sky.night).toBe(false);
+      expect(storm.sky.rain).toBeGreaterThan(0.75);
+      expect(sunset.sky.phase).toBe('Dusk');
+      expect(sunset.sky.rain).toBe(0);
+      expect(night.sky.night).toBe(true);
+      expect(night.sky.rain).toBe(0);
+    }
+  });
+  it('slants rain streaks against vehicle velocity relative to stationary rain', async () => {
+    const { rainFallVector } = await import('@/app/rally/atmosphere');
+    const parked = rainFallVector(0, 0, 10);
+    const fast = rainFallVector(0, 35, 10);
+    expect(parked.y).toBeLessThan(-10);
+    expect(Math.abs(fast.z)).toBeGreaterThan(Math.abs(parked.z) + 10);
+  });
 });

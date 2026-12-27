@@ -392,12 +392,24 @@ export default function Scene({
     } else {
       scene.pavilion.group.visible = false;
     }
-    const targetEnv = r.weather.sky.twilight > 0.35 ? ibl.eveningEnv : ibl.noonEnv;
+    const overcastLevel = Math.max(
+      r.weather.sky.rain,
+      r.weather.sky.clouds * (0.82 - 0.42 * r.weather.sky.twilight),
+    );
+    const targetEnv =
+      overcastLevel > 0.58
+        ? ibl.stormEnv
+        : r.weather.sky.twilight > 0.35
+          ? ibl.eveningEnv
+          : ibl.noonEnv;
     if (worldScene.environment !== targetEnv) {
       worldScene.environment = targetEnv;
     }
     const road = scene.road;
-    scene.air.update(r.weather, r.time, worldScene, p, sun, road.material);
+    scene.air.update(r.weather, r.time, worldScene, p, sun, road.material, {
+      x: player.vx,
+      z: player.vz,
+    });
     scene.flight.update(r.time, player.d, r.weather.sky.daylight, r.weather.sky.rain);
     animateGarden(
       p,
@@ -417,7 +429,7 @@ export default function Scene({
       road.material.userData.soil.clock.value = r.time;
     }
     const aspect = camera instanceof T.PerspectiveCamera ? camera.aspect : 1;
-    if (!r.paused && !session.garage)
+    if (inside && !r.paused && !session.garage)
       scene.screen.update(r.weather, aspect, dt, player.speed, player.water, player.damage);
 
     const menu = session.garage,

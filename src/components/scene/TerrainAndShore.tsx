@@ -295,7 +295,10 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
     }
   });
 
-  const wetnessNorm = Math.max(shower?.88:0, Math.min(1, hydrology.groundWetnessPct / 100));
+  const wetnessNorm = Math.max(
+    shower || weather === 'rain' ? 0.88 : 0,
+    Math.min(1, hydrology.groundWetnessPct / 100),
+  );
   const terrainRoughness = 0.89 - wetnessNorm * 0.42;
   const murramRoughness = 0.88 - wetnessNorm * 0.56;
   const murramTint = wetnessNorm > 0.62 ? '#9e5934' : wetnessNorm > 0.35 ? '#b86b40' : '#c87a4b';

@@ -33,8 +33,56 @@ export function diffuseSky() {
 }
 
 /**
+ * Procedural equatorial storm/overcast equirectangular sky texture for PMREM reflections
+ * so wet cars and puddles reflect brooding storm clouds instead of bright sunny blue sky.
+ */
+function stormEquirect() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  for (const [at, color] of [
+    [0, '#2a3544'],
+    [0.24, '#3e4c5c'],
+    [0.44, '#5e6d7a'],
+    [0.5, '#72808c'],
+    [0.54, '#343c3a'],
+    [1, '#181c1a'],
+  ] as const)
+    grad.addColorStop(at, color);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Soft layered cumulonimbus cloud mottling in upper hemisphere
+  for (let i = 0; i < 42; i++) {
+    const x = ((i * 73.7) % 512);
+    const y = 18 + ((i * 31.3) % 95);
+    const rx = 38 + (i % 5) * 18;
+    const ry = 10 + (i % 3) * 7;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
+    g.addColorStop(0, i % 2 === 0 ? 'rgba(130, 146, 160, 0.24)' : 'rgba(28, 36, 48, 0.28)');
+    g.addColorStop(1, 'rgba(60, 72, 84, 0)');
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.mapping = T.EquirectangularReflectionMapping;
+  return tex;
+}
+
+/**
  * Prefilter real Poly Haven CC0 photographic equirectangular sky textures through PMREMGenerator
- * so car clearcoat, glass, chrome, and wet road surfaces reflect genuine photographic sky IBL.
+ * so car clearcoat, glass, chrome, and wet road surfaces reflect genuine photographic sky IBL,
+ * plus an overcast storm PMREM map for heavy rain conditions.
  */
 export function photographicIBL(
   renderer: T.WebGLRenderer,
@@ -46,18 +94,23 @@ export function photographicIBL(
   eveningTex.mapping = T.EquirectangularReflectionMapping;
   eveningTex.colorSpace = T.SRGBColorSpace;
 
+  const stormTex = stormEquirect();
   const pmrem = new T.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   const noonRT = pmrem.fromEquirectangular(noonTex);
   const eveningRT = pmrem.fromEquirectangular(eveningTex);
+  const stormRT = pmrem.fromEquirectangular(stormTex);
+  stormTex.dispose();
   pmrem.dispose();
 
   return {
     noonEnv: noonRT.texture,
     eveningEnv: eveningRT.texture,
+    stormEnv: stormRT.texture,
     dispose: () => {
       noonRT.dispose();
       eveningRT.dispose();
+      stormRT.dispose();
     },
   };
 }

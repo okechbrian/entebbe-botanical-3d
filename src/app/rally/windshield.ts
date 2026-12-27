@@ -83,22 +83,28 @@ export function windshield() {
   const bead = document.createElement('canvas');
   bead.width = bead.height = 32;
   const b = bead.getContext('2d')!,
-    shine = b.createRadialGradient(13, 10, 1, 16, 16, 15);
-  shine.addColorStop(0, '#ecfaff0a');
-  shine.addColorStop(0.63, '#8ba4b235');
-  shine.addColorStop(0.94, '#0e1e3270');
+    shine = b.createRadialGradient(13, 19, 1, 16, 16, 15);
+  shine.addColorStop(0, '#eefaff14');
+  shine.addColorStop(0.55, '#9cb8c928');
+  shine.addColorStop(0.88, '#10213658');
   shine.addColorStop(1, '#202b3300');
   b.fillStyle = shine;
   b.fillRect(0, 0, 32, 32);
-  b.lineWidth = 2.6;
-  b.strokeStyle = '#e2f7ffce';
+  // Dark upper refraction rim + bright lower specular crescent (physically realistic water bead)
+  b.lineWidth = 2.0;
+  b.strokeStyle = '#0e1b2a78';
   b.beginPath();
-  b.arc(16, 16, 11, 3.67, 4.87);
+  b.arc(16, 16, 11, 3.55, 5.1);
   b.stroke();
-  b.strokeStyle = '#c9e4f58c';
+  b.lineWidth = 2.4;
+  b.strokeStyle = '#eef9ffdc';
   b.beginPath();
-  b.arc(16, 15, 11, 0.8, 1.84);
+  b.arc(16, 15.5, 10.5, 0.55, 2.05);
   b.stroke();
+  b.fillStyle = '#ffffffcc';
+  b.beginPath();
+  b.arc(12.5, 11.5, 2.1, 0, Math.PI * 2);
+  b.fill();
   let drops: { x: number; y: number; size: number; life: number }[] = [];
   let clay: typeof drops = [];
   let clean = false,
@@ -124,36 +130,36 @@ export function windshield() {
     const ratio = width / 0.718;
     const rx = Math.min(0.5, 0.99 / ratio),
       ry = Math.min(0.92, 0.58 * ratio + 0.22);
-    const count = Math.min(850, Math.floor(290 * sky.rain * dt + Math.random()));
-    for (let i = 0; i < count && drops.length < 850; i++) {
+    const count = Math.min(720, Math.floor(260 * sky.rain * dt + Math.random()));
+    for (let i = 0; i < count && drops.length < 720; i++) {
       drops.push({
         x: Math.random(),
         y: Math.random(),
-        size: 1.6 + Math.random() ** 2 * 6,
-        life: 3 + Math.random() * 4,
+        size: 1.4 + Math.random() ** 2.1 * 5.2,
+        life: 2.6 + Math.random() * 3.8,
       });
     }
     const moved = previous !== cycle;
-    // Front tyres throw heavier clusters up their own side of the glass.
+    // Front tyres throw subtle feathered mud spatters onto the lower corners (never bricking visibility).
     for (const k of [0, 2]) {
       const hits = Math.floor(
-        Math.random() + dt * Math.max(0, speed - 2) * (0.08 * w.wet + 1.75 * water[k]),
+        Math.random() + dt * Math.max(0, speed - 3) * (0.045 * w.wet + 1.1 * water[k]),
       );
       for (let i = 0; i < hits; i++) {
-        const x = k === 0 ? Math.random() * 0.48 : 1 - Math.random() * 0.48;
-        const y = 0.96 - Math.random() * (0.36 + 0.44 * water[k]);
-        for (let j = 0; j < 11 && clay.length < 420; j++) {
+        const x = k === 0 ? Math.random() * 0.42 : 1 - Math.random() * 0.42;
+        const y = 0.96 - Math.random() * (0.28 + 0.34 * water[k]);
+        for (let j = 0; j < 7 && clay.length < 220; j++) {
           clay.push({
-            x: x + (Math.random() - 0.5) * 0.1,
-            y: y + (Math.random() - 0.5) * 0.15,
-            life: 35 + Math.random() * 65,
-            size: j === 0 ? 5 + 9 * Math.random() : 1 + Math.random() ** 3 * 5,
+            x: x + (Math.random() - 0.5) * 0.09,
+            y: y + (Math.random() - 0.5) * 0.12,
+            life: 24 + Math.random() * 40,
+            size: j === 0 ? 3.5 + 5.5 * Math.random() : 1 + Math.random() ** 3 * 3.5,
           });
         }
       }
     }
     clay = clay.filter((d) => {
-      d.life -= dt * (0.35 + sky.rain * 3);
+      d.life -= dt * (0.55 + sky.rain * 3.4);
       return (
         d.life > 0 &&
         !(moved && pivots.some((p) => swept((d.x - p) / rx, (0.963 - d.y) / ry, previous, cycle)))
@@ -161,8 +167,11 @@ export function windshield() {
     });
     drops = drops.filter((d) => {
       d.life -= dt;
-      d.y += dt * (0.011 + d.size ** 3 * 0.00038 - speed * 0.0011);
-      if (d.life <= 0 || d.y > 1 || d.y < 0) return false;
+      // Gravity pulls droplets down when slow; aerodynamic airflow pushes them up & outward at speed
+      const slipstream = Math.max(0, speed - 9) * 0.0042;
+      d.y += dt * (0.014 + d.size ** 3 * 0.00034 - slipstream);
+      d.x += dt * (d.x - 0.5) * slipstream * 0.7;
+      if (d.life <= 0 || d.y > 1 || d.y < 0 || d.x < 0 || d.x > 1) return false;
       return !moved || !pivots.some((p) => swept((d.x - p) / rx, (0.963 - d.y) / ry, previous, cycle));
     });
     previous = cycle;
@@ -184,29 +193,45 @@ export function windshield() {
     clean = !drops.length && !clay.length;
     elapsed = 0;
     ctx.clearRect(0, 0, 1024, 512);
+
+    // Subtle translucent wiper arc sheen during active rain
+    if (sky.rain > 0.15) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.08, sky.rain * 0.07);
+      ctx.strokeStyle = '#d8eefc';
+      ctx.lineWidth = 10;
+      for (const p of pivots) {
+        ctx.beginPath();
+        ctx.ellipse(p * 1024, 0.963 * 512, rx * 1024, ry * 512, 0, Math.PI, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     for (const d of clay) {
       const x = d.x * 1024,
         y = d.y * 512,
         r = d.size;
-      ctx.globalAlpha = Math.min(0.83, d.life * 0.12);
-      ctx.fillStyle = '#42200f';
+      ctx.globalAlpha = Math.min(0.46, d.life * 0.07);
+      ctx.fillStyle = '#4e2915';
       ctx.beginPath();
-      ctx.ellipse(x, y, (1.65 * r) / ratio, r * 1.18, (0.5 - d.x) * 0.85, 0, Math.PI * 2);
+      ctx.ellipse(x, y, (1.45 * r) / ratio, r * 1.05, (0.5 - d.x) * 0.85, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#8c4724';
+      ctx.fillStyle = '#8b4d2b';
       ctx.beginPath();
-      ctx.ellipse(x, y - r * 0.26, (1.3 * r) / ratio, r * 0.69, (0.5 - d.x) * 0.85, 0, Math.PI * 2);
+      ctx.ellipse(x, y - r * 0.2, (1.1 * r) / ratio, r * 0.58, (0.5 - d.x) * 0.85, 0, Math.PI * 2);
       ctx.fill();
     }
     for (const d of drops) {
       const r = d.size;
-      ctx.globalAlpha = Math.min(0.96, d.life);
+      ctx.globalAlpha = Math.min(0.92, d.life * 0.85);
+      const streak = 1 + r * 0.04 + Math.max(0, speed - 12) * 0.018;
       ctx.drawImage(
         bead,
-        d.x * 1024 - (r * 2) / ratio,
-        d.y * 512 - r,
-        (4 * r) / ratio,
-        2 * r * (1 + r * 0.042),
+        d.x * 1024 - (r * 1.85) / ratio,
+        d.y * 512 - r * streak,
+        (3.7 * r) / ratio,
+        2 * r * streak,
       );
     }
     ctx.globalAlpha = 1;
@@ -226,9 +251,9 @@ export function windshield() {
         ctx.strokeStyle = color;
         ctx.stroke();
       }
-      stroke(0, 0.59, 4, 6, '#171c21');
-      stroke(0.12, 1, 0, 8, '#0c1015');
-      stroke(0.14, 0.98, -2, 1.6, '#65737a');
+      stroke(0, 0.56, 3, 4.2, '#161b20');
+      stroke(0.14, 0.99, 0, 5.4, '#0c1015');
+      stroke(0.16, 0.97, -1.5, 1.2, '#75858e');
     }
     map.needsUpdate = true;
   }

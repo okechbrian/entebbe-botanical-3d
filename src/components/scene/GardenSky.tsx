@@ -44,20 +44,24 @@ export function GardenSky({cycle}:{cycle:Cycle}){
         void main(){
           vec3 d=normalize(ray);
           float up=max(0.,d.y);
-          vec3 horizon=mix(vec3(.028,.052,.115),vec3(.94,1.12,1.30),day);
-          horizon=mix(horizon,vec3(1.95,.52,.19),twilight*.85);
-          vec3 top=mix(vec3(.003,.006,.032),vec3(.075,.34,.86),day);
+          vec3 horizon=mix(vec3(.028,.052,.115),vec3(.76,.88,.98),day);
+          horizon=mix(horizon,vec3(1.18,.44,.18),twilight*.85*(1.-rain*.65));
+          vec3 top=mix(vec3(.003,.006,.032),vec3(.075,.34,.82),day);
           vec3 c=mix(horizon,top,smoothstep(0.,.76,up));
           vec2 star=d.xz/(1.+up)*360.;
           float speck=smoothstep(.994,1.,hash(floor(star)))*(1.-smoothstep(.04,.3,length(fract(star)-.5)));
-          c+=vec3(speck*(1.-day)*smoothstep(.02,.22,up));
+          c+=vec3(speck*(1.-day)*(1.-clouds*.85)*smoothstep(.02,.22,up));
           float alignment=dot(d,sun);
-          c+=vec3(1.,.64,.32)*(pow(max(0.,alignment),32.)*.8+smoothstep(.9993,.9996,alignment)*5.);
-          c+=vec3(.69,.83,1.)*(pow(max(0.,-alignment),80.)*.29+smoothstep(.9991,.9994,-alignment)*2.);
-          vec2 p=d.xz/(up+.13)*2.6+clockTime*vec2(.025,.006);
-          float cover=noise(p)*.6+noise(p*2.4)*.28+noise(p*5.5)*.12;
-          float cloud=smoothstep(.53-clouds*.39,.8-clouds*.35,cover);
-          c=mix(c,mix(vec3(.058,.078,.13),vec3(1.25-rain*.91),day)*(.72+cover*.44),cloud*.95);
+          c+=vec3(1.,.64,.32)*(pow(max(0.,alignment),32.)*.7+smoothstep(.9993,.9996,alignment)*3.8)*(1.-rain*.88);
+          c+=vec3(.69,.83,1.)*(pow(max(0.,-alignment),80.)*.29+smoothstep(.9991,.9994,-alignment)*1.8)*(1.-clouds*.8);
+          vec2 p=d.xz/(up+.15)*2.3+clockTime*vec2(.022,.006);
+          float base=noise(p)*.58+noise(p*2.3)*.28+noise(p*5.1)*.14;
+          float billow=noise(p*3.1-clockTime*vec2(.015,0.));
+          float cloud=smoothstep(.52-clouds*.4,.82-clouds*.34,base);
+          vec3 cloudDark=mix(vec3(.04,.06,.10),vec3(.24,.29,.35),day);
+          vec3 cloudLight=mix(vec3(.09,.12,.18),mix(vec3(.88,.91,.95),vec3(.52,.58,.64),rain),day);
+          vec3 cloudCol=mix(cloudDark,cloudLight,smoothstep(.25,.78,billow*.6+base*.4));
+          c=mix(c,cloudCol,cloud*smoothstep(-.02,.12,d.y)*.96);
           gl_FragColor=vec4(c,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

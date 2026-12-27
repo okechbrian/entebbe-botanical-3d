@@ -1,5 +1,7 @@
 import { elevation } from './relief';
+import { softDisc } from './light';
 import * as T from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Race } from './race';
 
 function tread() {
@@ -25,6 +27,16 @@ function tread() {
   return map;
 }
 
+function sprayPuffGeometry() {
+  const a = new T.PlaneGeometry(1, 1);
+  const b = new T.PlaneGeometry(1, 1);
+  b.rotateY(Math.PI / 2);
+  const merged = mergeGeometries([a, b], false)!;
+  a.dispose();
+  b.dispose();
+  return merged;
+}
+
 export function trails(r: Race, root: T.Group) {
   const tracks = new T.InstancedMesh(
     new T.PlaneGeometry(0.31, 1),
@@ -42,8 +54,14 @@ export function trails(r: Race, root: T.Group) {
     2048,
   );
   const spray = new T.InstancedMesh(
-    new T.IcosahedronGeometry(1, 0),
-    new T.MeshLambertMaterial({ transparent: true, opacity: 0.83, depthWrite: false }),
+    sprayPuffGeometry(),
+    new T.MeshLambertMaterial({
+      map: softDisc(),
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      side: T.DoubleSide,
+    }),
     480,
   );
   tracks.count = spray.count = 0;
@@ -54,6 +72,7 @@ export function trails(r: Race, root: T.Group) {
     v: new T.Vector3(),
     size: 0,
     life: 0,
+    mist: false,
   }));
   const wheels = r.drivers.map(() =>
     Array.from({ length: 4 }, () => ({ last: new T.Vector3(), active: false })),
@@ -74,7 +93,7 @@ export function trails(r: Race, root: T.Group) {
     const d = car.d - w.position.z * Math.cos(relative) - w.position.x * Math.sin(relative);
     const lane = car.lane - w.position.z * Math.sin(relative) + w.position.x * Math.cos(relative);
     p.y = (r.track.city ? elevation(p.z) : r.track.at(d).y) + 0.012;
-    const onRoad = Math.abs(lane) < (car.street ? car.street.width / 2 + .8 : 6.2);
+    const onRoad = Math.abs(lane) < (car.street ? car.street.width / 2 + 0.8 : 6.2);
     const length = diff.subVectors(p, state.last).length();
     if (!onRoad || !state.active || length > 6 || car.speed < 0.3) {
       state.active = onRoad;
@@ -84,7 +103,7 @@ export function trails(r: Race, root: T.Group) {
     const wet = r.weather.wet,
       water = car.water[k];
     // Submerged tread is hidden by standing water. Resume on the far bank.
-    if (water > 0.2 || (car.street?.paved && car.slip < .45)) state.last.copy(p);
+    if (water > 0.2 || (car.street?.paved && car.slip < 0.45)) state.last.copy(p);
     else if (length > 0.36) {
       const n = mark++ % 2048;
       obj.position.lerpVectors(state.last, p, 0.5);
@@ -103,30 +122,45 @@ export function trails(r: Race, root: T.Group) {
       tracks.instanceMatrix.needsUpdate = true;
       state.last.copy(p);
     }
-    if (car.speed < 2 || wet < 0.08) return;
-    const count = Math.floor(
-      Math.random() + dt * Math.min(car.speed, 32) * (wet * (0.52 + car.slip) + water * 11),
-    );
+
+    const dryDirt = wet < 0.22 && !car.street?.paved && (car.speed > 7 || car.slip > 0.25);
+    const wetSpray = wet >= 0.22 && car.speed > 3;
+    if (!dryDirt && !wetSpray) return;
+
+    const rate = wetSpray
+      ? Math.min(car.speed, 34) * (wet * (0.65 + car.slip * 0.9) + water * 10)
+      : Math.min(car.speed, 30) * (0.28 + car.slip * 0.95);
+    const count = Math.floor(Math.random() + dt * rate);
     for (let j = 0; j < count; j++) {
       const n = drop++ % 480,
         a = drops[n],
         energy = Math.min(1, car.speed / 18);
       a.p.copy(p);
-      a.p.y += 0.11;
+      a.p.y += 0.14;
 
-      const fan = energy * (0.4 + Math.random() * (1.6 + water * 5));
+      const fan = energy * (0.35 + Math.random() * (1.4 + water * 4.2));
       a.v
         .set(
           side * fan,
-          energy * (0.5 + Math.random() * (2 + water * 5)),
-          (car.forward < 0 ? -1 : 1) * (1 + Math.random() * 4),
+          energy * (0.65 + Math.random() * (1.8 + water * 4.4)),
+          (car.forward < 0 ? -1 : 1) * (1.4 + Math.random() * 3.8),
         )
         .applyQuaternion(group.quaternion);
-      a.v.x += car.vx * 0.52;
-      a.v.z += car.vz * 0.52;
-      a.life = 0.24 + Math.random() * 0.26 + water * 0.25;
-      a.size = 0.012 + Math.random() ** 2 * (0.047 + 0.055 * water);
-      color.set(Math.random() < water * 0.82 ? 0xbac8c6 : 0x763a1c).multiplyScalar(0.55 + Math.random());
+      a.v.x += car.vx * 0.48;
+      a.v.z += car.vz * 0.48;
+      a.mist = wetSpray;
+      a.life = wetSpray ? 0.34 + Math.random() * 0.32 + water * 0.25 : 0.48 + Math.random() * 0.36;
+      a.size = wetSpray
+        ? 0.14 + Math.random() * (0.22 + 0.24 * water)
+        : 0.22 + Math.random() * 0.34;
+      if (wetSpray) {
+        // Fine silver-white water rooster-tail mist, with light damp earth tint off-pavement
+        const waterMist = water > 0.12 || car.street?.paved || Math.random() < 0.72;
+        color.set(waterMist ? 0xcbdbe6 : 0x996444).multiplyScalar(0.75 + Math.random() * 0.3);
+      } else {
+        // Warm Entebbe laterite red-earth dust plume
+        color.set(0xc97b4f).multiplyScalar(0.78 + Math.random() * 0.28);
+      }
       spray.setColorAt(n, color);
     }
   }
@@ -134,14 +168,24 @@ export function trails(r: Race, root: T.Group) {
     spray.count = Math.min(480, drop);
     for (let i = 0; i < spray.count; i++) {
       const a = drops[i];
-      if (a.life <= 0) continue;
-      a.v.y -= dt * 17;
+      if (a.life <= 0) {
+        obj.scale.setScalar(0);
+        obj.updateMatrix();
+        spray.setMatrixAt(i, obj.matrix);
+        continue;
+      }
+      a.v.y -= dt * (a.mist ? 9.5 : 3.2);
+      a.v.multiplyScalar(Math.max(0, 1 - dt * (a.mist ? 1.8 : 2.6)));
       a.p.addScaledVector(a.v, dt);
       a.life -= dt;
       obj.position.copy(a.p);
-      obj.quaternion.setFromUnitVectors(up, diff.copy(a.v).normalize());
-      const size = a.size * T.MathUtils.clamp(a.life * 6, 0, 1);
-      obj.scale.set(size, 2.4 * size, size);
+      if (a.v.lengthSq() > 0.01) {
+        obj.quaternion.setFromUnitVectors(up, diff.copy(a.v).normalize());
+      }
+      const fade = T.MathUtils.clamp(a.life * 3.5, 0, 1);
+      const grow = 1 + (1 - fade) * 1.15;
+      const size = a.size * grow * fade;
+      obj.scale.set(size, (a.mist ? 1.65 : 1.15) * size, size);
       obj.updateMatrix();
       spray.setMatrixAt(i, obj.matrix);
     }

@@ -83,7 +83,7 @@ function RallyGame({ exit }: { exit?: () => void }) {
   const [mode, setMode] = useState<Mode | 'Free Drive'>('Circuit'),
     [id, select] = useState(0),
     [attempt, restart] = useState(0);
-  const [startIndex, setStartIndex] = useState(0);
+  const [startIndex, setStartIndex] = useState(3);
   // New identity even for a rapid A → B → A. Paint edits reuse loaded assets.
   const request = useMemo(() => ({ mode, id, attempt }), [mode, id, attempt]);
   const [rendered, setRendered] = useState<typeof request>();
