@@ -7,7 +7,8 @@ import { gardenFrame } from '@/app/rally/garden';
 import { town } from '@/app/rally/town';
 import * as T from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { locate, streets, spine } from '@/app/rally/city';
+import { locate, streets, spine, roadHeight, roadGrade } from '@/app/rally/city';
+import { clearChase } from '@/app/rally/chase';
 import { course, race, recover, step, tick, vehicle } from '@/app/rally/race';
 
 const track = course('Free Drive');
@@ -77,7 +78,8 @@ describe('Entebbe Free Drive', () => {
         crest = 0,
         right = -1;
       for (let i = 0; i < positions.count; i++) {
-        maxError = Math.max(maxError, Math.abs(positions.getY(i) - elevation(positions.getZ(i))));
+        const y = roadHeight(positions.getX(i), positions.getZ(i));
+        maxError = Math.max(maxError, Math.abs(positions.getY(i) - y));
         right = Math.max(right, cross.getX(i));
         crest = Math.max(crest, positions.getY(i));
       }
@@ -144,10 +146,44 @@ describe('Entebbe Free Drive', () => {
     for (const z of [-270, -100, 20]) expect(Math.abs(slope(z))).toBeLessThan(0.001);
     expect(elevation(-280)).toBe(0);
     expect(elevation(-100)).toBeCloseTo(5.2);
-    for (let d = 0; d < 320; d += 3) {
+    expect(track.at(410).y).toBeGreaterThan(3);
+    expect(track.at(500).y).toBeCloseTo(0, 3);
+    for (let d = 0; d <= 500; d += 1) {
       const p = track.at(d);
-      expect(p.y).toBeCloseTo(elevation(p.z));
+      expect(p.y).toBeCloseTo(roadHeight(p.x, p.z));
       expect(Math.abs(slope(p.z))).toBeLessThan(0.066);
+    }
+  });
+
+  it('sheds water to both edges and keeps the crown continuous through bends', () => {
+    for (const d of [40, 180, 325, 450]) {
+      const p = track.at(d);
+      const dx = Math.cos(track.heading(d)), dz = -Math.sin(track.heading(d));
+      for (const side of [-1, 1]) {
+        const x = p.x + dx * side * 3.5, z = p.z + dz * side * 3.5;
+        expect(p.y - elevation(p.z)).toBeCloseTo(0.062, 3);
+        expect(roadHeight(x, z) - elevation(z)).toBeLessThan(0.005);
+      }
+      expect(Math.abs(roadGrade(p.x, p.z, -dz, dx, 1.25))).toBeLessThan(0.07);
+    }
+    expect(track.at(525).y).toBe(0);
+  });
+
+  it('pulls in before walls in both directions and eases back without moving the car', () => {
+    for (const side of [-1, 1]) {
+      const car = new T.Vector3(), eye = new T.Vector3(0, 2, side * 6);
+      const target = new T.Vector3(0, 1, -side * 9);
+      const wall = { x: 0.3, z: side * 3, endX: 4, endZ: side * 3, y: 0 };
+      const clipped = clearChase({ contacts: () => [wall] }, car, eye, target, 1, 1/60);
+      expect(Math.abs(eye.z)).toBeLessThan(2.5);
+      expect(eye.y).toBeGreaterThan(3);
+      expect(target.z * side).toBeLessThan(0);
+      expect(Math.abs(target.z)).toBeLessThan(0.6);
+      eye.set(0, 2, side * 6);
+      const free = clearChase({ contacts: () => [] }, car, eye, target, clipped, 1/60);
+      expect(free).toBeGreaterThan(clipped);
+      expect(free).toBeLessThan(0.6);
+      expect(car.length()).toBe(0);
     }
   });
 

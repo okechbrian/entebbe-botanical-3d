@@ -189,11 +189,9 @@ def export_glb(filepath, palette):
         if not verts or not faces:
             continue
 
-        # Triangulate quads and compute area-weighted smooth vertex normals.
-        tris = []
-        nx = [0.0] * len(verts)
-        ny = [0.0] * len(verts)
-        nz = [0.0] * len(verts)
+        # Triangulate quads and compute crease-angle welded smooth vertex normals across panel seams.
+        raw_tris = []
+        tri_normals = []
 
         def add_tri(a: int, b: int, c: int):
             ax, ay, az = verts[a]
@@ -204,13 +202,12 @@ def export_glb(filepath, palette):
             fnx = uy * vz - uz * vy
             fny = uz * vx - ux * vz
             fnz = ux * vy - uy * vx
-            if fnx * fnx + fny * fny + fnz * fnz < 1e-20:
+            mag_sq = fnx * fnx + fny * fny + fnz * fnz
+            if mag_sq < 1e-20:
                 return
-            tris.append((a, b, c))
-            for idx in (a, b, c):
-                nx[idx] += fnx
-                ny[idx] += fny
-                nz[idx] += fnz
+            raw_tris.append((a, b, c))
+            inv = 1.0 / sqrt(mag_sq)
+            tri_normals.append((fnx, fny, fnz, fnx * inv, fny * inv, fnz * inv))
 
         for f in faces:
             if len(f) == 4:
@@ -219,15 +216,75 @@ def export_glb(filepath, palette):
             elif len(f) == 3:
                 add_tri(f[0], f[1], f[2])
 
-        if not tris:
+        if not raw_tris:
             continue
+
+        # Spatial hash (~0.5 mm buckets) welds normals across adjacent grid() panels
+        # whenever face normals agree within a 52-degree automotive crease angle (cos 52° ≈ 0.615),
+        # while preserving sharp creases where panels meet at steeper angles.
+        pos_buckets: dict[tuple[int, int, int], list[tuple[int, int]]] = {}
+        for t_idx, (a, b, c) in enumerate(raw_tris):
+            for corner, v_idx in enumerate((a, b, c)):
+                vx, vy, vz = verts[v_idx]
+                key = (int(round(vx * 2000.0)), int(round(vy * 2000.0)), int(round(vz * 2000.0)))
+                bucket = pos_buckets.get(key)
+                if bucket is None:
+                    pos_buckets[key] = [(t_idx, corner)]
+                else:
+                    bucket.append((t_idx, corner))
+
+        # Build deduplicated (position, welded_normal) vertex buffer so smooth grids share indexed vertices
+        out_verts: list[tuple[float, float, float]] = []
+        out_norms: list[tuple[float, float, float]] = []
+        tris: list[tuple[int, int, int]] = []
+        corner_out = [[0, 0, 0] for _ in range(len(raw_tris))]
+        cos_crease = 0.615
+
+        for p_key, entries in pos_buckets.items():
+            if len(entries) == 1:
+                t_idx, corner = entries[0]
+                v_idx = raw_tris[t_idx][corner]
+                _, _, _, unx, uny, unz = tri_normals[t_idx]
+                out_idx = len(out_verts)
+                out_verts.append(verts[v_idx])
+                out_norms.append((unx, uny, unz))
+                corner_out[t_idx][corner] = out_idx
+                continue
+
+            local_cache: dict[tuple[int, int, int], int] = {}
+            for t_idx, corner in entries:
+                v_idx = raw_tris[t_idx][corner]
+                _, _, _, ref_x, ref_y, ref_z = tri_normals[t_idx]
+                sx = sy = sz = 0.0
+                for other_t, _ in entries:
+                    awx, awy, awz, onx, ony, onz = tri_normals[other_t]
+                    if ref_x * onx + ref_y * ony + ref_z * onz >= cos_crease:
+                        sx += awx
+                        sy += awy
+                        sz += awz
+                ln = sqrt(sx * sx + sy * sy + sz * sz)
+                if ln > 1e-12:
+                    wn = (sx / ln, sy / ln, sz / ln)
+                else:
+                    wn = (ref_x, ref_y, ref_z)
+                n_key = (int(round(wn[0] * 4000.0)), int(round(wn[1] * 4000.0)), int(round(wn[2] * 4000.0)))
+                out_idx = local_cache.get(n_key)
+                if out_idx is None:
+                    out_idx = len(out_verts)
+                    out_verts.append(verts[v_idx])
+                    out_norms.append(wn)
+                    local_cache[n_key] = out_idx
+                corner_out[t_idx][corner] = out_idx
+
+        for a_out, b_out, c_out in corner_out:
+            tris.append((a_out, b_out, c_out))
 
         pos_bytes = bytearray()
         norm_bytes = bytearray()
         min_v = [float('inf'), float('inf'), float('inf')]
         max_v = [float('-inf'), float('-inf'), float('-inf')]
 
-        for i, (vx, vy, vz) in enumerate(verts):
+        for (vx, vy, vz), (wnx, wny, wnz) in zip(out_verts, out_norms):
             if vx < min_v[0]:
                 min_v[0] = vx
             if vy < min_v[1]:
@@ -241,14 +298,9 @@ def export_glb(filepath, palette):
             if vz > max_v[2]:
                 max_v[2] = vz
             pos_bytes.extend(struct.pack('<3f', vx, vy, vz))
+            norm_bytes.extend(struct.pack('<3f', wnx, wny, wnz))
 
-            ln = sqrt(nx[i] * nx[i] + ny[i] * ny[i] + nz[i] * nz[i])
-            if ln > 1e-12:
-                norm_bytes.extend(struct.pack('<3f', nx[i] / ln, ny[i] / ln, nz[i] / ln))
-            else:
-                norm_bytes.extend(struct.pack('<3f', 0.0, 1.0, 0.0))
-
-        use_u32 = len(verts) > 65535
+        use_u32 = len(out_verts) > 65535
         idx_fmt = '<3I' if use_u32 else '<3H'
         idx_comp = 5125 if use_u32 else 5123
         idx_bytes = bytearray()
@@ -263,7 +315,7 @@ def export_glb(filepath, palette):
         accessors.append({
             'bufferView': pos_bv,
             'componentType': 5126,
-            'count': len(verts),
+            'count': len(out_verts),
             'type': 'VEC3',
             'min': min_v,
             'max': max_v,
@@ -272,7 +324,7 @@ def export_glb(filepath, palette):
         accessors.append({
             'bufferView': norm_bv,
             'componentType': 5126,
-            'count': len(verts),
+            'count': len(out_verts),
             'type': 'VEC3',
         })
         idx_acc = len(accessors)

@@ -1,4 +1,4 @@
-import { elevation } from './relief';
+import { roadHeight } from './city';
 import { softDisc } from './light';
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -92,7 +92,7 @@ export function trails(r: Race, root: T.Group) {
     const relative = car.yaw + (car.street?.heading ?? r.track.heading(car.d));
     const d = car.d - w.position.z * Math.cos(relative) - w.position.x * Math.sin(relative);
     const lane = car.lane - w.position.z * Math.sin(relative) + w.position.x * Math.cos(relative);
-    p.y = (r.track.city ? elevation(p.z) : r.track.at(d).y) + 0.012;
+    p.y = (r.track.city ? roadHeight(p.x, p.z) : r.track.at(d).y) + 0.012;
     const onRoad = Math.abs(lane) < (car.street ? car.street.width / 2 + 0.8 : 6.2);
     const length = diff.subVectors(p, state.last).length();
     if (!onRoad || !state.active || length > 6 || car.speed < 0.3) {

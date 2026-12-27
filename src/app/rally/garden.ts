@@ -37,7 +37,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     const texture = source.clone();
     texture.colorSpace = T.SRGBColorSpace;
     texture.wrapT = texture.wrapS = T.RepeatWrapping;
-    texture.anisotropy = 8;
+    texture.anisotropy = 16;
     texture.needsUpdate = true;
     return texture;
   });
@@ -64,6 +64,19 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     const path = track.loop
       ? track.road
       : [extend(0, -26), ...track.road, extend(track.length, 25)];
+    const isDirt = map === dirt;
+    // 9-station 3D crowned cross-section on the running road (crowned center, compacted twin wheel-rut troughs,
+    // rolled gravel shoulders, and shallow drainage swale); 2-station wide turf apron underneath.
+    const stations = isDirt ? [-1, -0.78, -0.56, -0.32, 0, 0.32, 0.56, 0.78, 1] : [-1, 1];
+    const cols = stations.length;
+    const crownProfile = (s: number) => {
+      if (!isDirt) return -0.028;
+      const a = Math.abs(s);
+      const crown = 0.036 * (1 - a * a);
+      const rut = -0.016 * Math.exp(-(((a - 0.32) / 0.14) ** 2));
+      const swale = -0.056 * Math.pow(Math.max(0, (a - 0.68) / 0.32), 1.8);
+      return crown + rut + swale;
+    };
     path.forEach((p, i) => {
       const yaw = track.heading(
         Math.max(
@@ -74,19 +87,24 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
           ),
         ),
       );
-      for (const s of [-1, 1]) {
+      const vCoord =
+        (!track.loop && i === 0 ? -26 : !track.loop && i === path.length - 1 ? i + 24 : i) / 14;
+      for (let c = 0; c < cols; c++) {
+        const s = stations[c];
         pts.push(
           p.x - s * width * Math.cos(yaw),
-          p.y + (map === dirt ? 0 : -0.007),
+          p.y + crownProfile(s),
           p.z + s * width * Math.sin(yaw),
         );
-        uv.push(
-          (s + 1) / 2,
-          (!track.loop && i === 0 ? -26 : !track.loop && i === path.length - 1 ? i + 24 : i) / 14,
-        );
+        uv.push((s + 1) / 2, vCoord);
       }
-      const a = i * 2;
-      if (i) tri.push(a - 2, a, a + 1, a - 2, a + 1, a - 1);
+      if (i) {
+        const row = i * cols;
+        const prev = (i - 1) * cols;
+        for (let c = 0; c < cols - 1; c++) {
+          tri.push(prev + c, row + c, row + c + 1, prev + c, row + c + 1, prev + c + 1);
+        }
+      }
     });
     const geo = new T.BufferGeometry();
     geo.setAttribute('position', new T.Float32BufferAttribute(pts, 3));
@@ -98,13 +116,13 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
       new T.MeshStandardMaterial({
         color,
         map,
-        bumpMap: map === dirt ? gravel : map,
-        bumpScale: map === dirt ? 0.006 : 0.022,
-        roughness: 0.88,
+        bumpMap: isDirt ? gravel : map,
+        bumpScale: isDirt ? 0.046 : 0.024,
+        roughness: 0.86,
         side: T.DoubleSide,
       }),
     );
-    if (map === dirt) {
+    if (isDirt) {
       mesh.name = 'rally-dirt';
       pools(mesh.material, track);
     }

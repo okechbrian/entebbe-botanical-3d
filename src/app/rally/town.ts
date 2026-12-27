@@ -1,7 +1,7 @@
-import { elevation, slope } from './relief';
+import { elevation, slope, reliefEnd } from './relief';
 import * as T from 'three';
 import { asphaltSurface, falloff, masonry } from './streetMaterials';
-import { buildings, locate, spine, streets } from './city';
+import { buildings, locate, spine, streets, roadHeight } from './city';
 import { streetArt, lettering } from './streetArt';
 import { insideLot, local } from './streetscape';
 import { breeze } from './breeze';
@@ -86,7 +86,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
   const tarmac = new Batch(),
     dirt = new Batch(),
     shoulders = new Batch();
-  const transverse: number[] = [];
+  const transverse: number[] = [], margins: number[] = [];
   const chalk = new T.Color(0xffffff);
   for (const s of streets) {
     const { x, z, endX, endZ, heading, width } = s;
@@ -105,9 +105,10 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       const ext = Math.min(half, length / 2);
       // Tessellate only where there is relief. Share the UV origin between
       // strips so adjoining streets and driveways meet without a texture seam.
-      const hill = Math.min(z, endZ) < 36 && Math.max(z, endZ) > -286;
-      const rows = hill ? Math.ceil((length + 2 * ext) / 2) : 1;
-      const cols = hill ? Math.ceil(half) : 1;
+      const hill = Math.min(z, endZ) < 36 && Math.max(z, endZ) > reliefEnd - 16;
+      const spacing = s.main && !shoulder ? 1 : 1.5;
+      const rows = hill ? Math.ceil((length + 2 * ext) / spacing) : 1;
+      const cols = hill ? 2 * Math.ceil(half / spacing) : 1;
       for (let i = 0; i < rows; i++) {
         const a = ((length + 2 * ext) * i) / rows - ext,
           b = ((length + 2 * ext) * (i + 1)) / rows - ext;
@@ -122,6 +123,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
             chalk,
           );
           if (batch === tarmac) transverse.push(l, l, r, r);
+          if (shoulder) margins.push(l, l, r, r);
         }
       }
     }
@@ -129,13 +131,13 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
   for (const batch of [tarmac, dirt, shoulders]) {
     const paved = batch === tarmac;
     for (let i = 0; i < batch.pos.length; i += 3) {
-      batch.pos[i + 1] += elevation(batch.pos[i + 2]);
+      batch.pos[i + 1] += roadHeight(batch.pos[i], batch.pos[i + 2]);
       batch.uv[(i / 3) * 2] = batch.pos[i] / (paved ? 4.3 : 6);
       batch.uv[(i / 3) * 2 + 1] = batch.pos[i + 2] / (paved ? 4.3 : 6);
     }
     const gravel = texture(paved ? 5 : 4);
     const mat = paved
-      ? asphaltSurface(gravel, texture(6))
+      ? asphaltSurface(gravel, texture(6), texture(4))
       : new T.MeshStandardMaterial({
           map: gravel,
           bumpMap: gravel,
@@ -144,6 +146,26 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
           roughness: 0.94,
         });
     const mesh = batch.mesh(mat);
+    if (batch === shoulders) {
+      mesh.geometry.setAttribute('margin', new T.Float32BufferAttribute(margins, 1));
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.turf = { value: verge };
+        shader.uniforms.south = { value: ground.position.z + 1850 };
+        shader.vertexShader = 'attribute float margin; varying float vergeDistance;\n' +
+          shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nvergeDistance=margin;');
+        shader.fragmentShader = 'varying float vergeDistance; uniform sampler2D turf; uniform float south;\n' +
+          shader.fragmentShader.replace('#include <map_fragment>', `
+            #include <map_fragment>
+            vec2 worldXZ=vMapUv*6.;
+            vec2 turfUv=vec2(worldXZ.x+1900.,south-worldXZ.y)*vec2(225./2600.,325./3700.);
+            vec3 grass=texture2D(turf,turfUv).rgb*vec3(.565,.468,.258);
+            float tufts=clamp((grass.g-.065)*1.5+(diffuseColor.r-.1)*.47,-.05,.085);
+            float blend=smoothstep(.82,.995,abs(vergeDistance)+tufts);
+            diffuseColor.rgb=mix(diffuseColor.rgb,grass,max(blend,smoothstep(.965,1.,abs(vergeDistance))));
+          `);
+      };
+    }
     if (paved) {
       mesh.name = 'rally-dirt';
       mesh.geometry.setAttribute('acrossRoad', new T.Float32BufferAttribute(transverse, 1));
@@ -470,7 +492,8 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     for (let d = 5; d < len - 3; d += 8 + random() * 5) {
       const x = s.x + sin * d,
         z = s.z + cos * d;
-      if (s.main && len - d > 6) add(x, 0.009, z, 0.105, 0.008, 2.6, s.heading, 0xffe7ae);
+      if (s.main && len - d > 6)
+        add(x, 0.009 + roadHeight(x, z) - elevation(z), z, 0.105, 0.008, 2.6, s.heading, 0xffe7ae);
       for (const side of [-1, 1]) {
         const lamp = side === 1 && s.main && d === 5;
         const offset = side * (s.width / 2 + (lamp ? 1.7 : 3 + random() * 6));

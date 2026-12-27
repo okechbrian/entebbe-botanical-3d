@@ -1,4 +1,5 @@
-import { elevation, slope } from './relief';
+import { roadGrade, roadHeight } from './city';
+import { clearChase } from './chase';
 import { flock } from './wildlife';
 import { resolutionControl, type GraphicsProfile } from './quality';
 import { vehicleReflections } from './reflections';
@@ -63,20 +64,18 @@ export default function Scene({
     { track, player } = r;
   const assets = useLoader(
     GLTFLoader,
-    (session.garage ? [player] : r.drivers).map(
-      (v) => carAssets[v.id] + (v.id === poloId ? '?v=9n3-hp3' : ''),
-    ),
+    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + '?v=hp4'),
   );
   const [pilotModel, fronts] = useLoader(GLTFLoader, [
     '/rally/driver.glb',
     ...(track.city ? ['/rally/entebbe-fronts.glb'] : []),
   ]);
   const loadedTextures = useLoader(T.TextureLoader, [
-    '/rally/laterite.webp',
-    '/rally/verge.webp',
-    '/rally/bark.webp',
+    '/rally/laterite.webp?v=hp4',
+    '/rally/verge.webp?v=hp4',
+    '/rally/bark.webp?v=hp4',
     '/rally/fig.webp',
-    '/rally/gravel.webp',
+    '/rally/gravel.webp?v=hp4',
     '/rally/sky/noon.webp',
     '/rally/sky/evening.webp',
     '/textures/entebbe-satellite.jpg',
@@ -229,6 +228,7 @@ export default function Scene({
       next: 0,
       follow: false,
       chaseArm: new T.Vector3(),
+      clearance: 1,
       chaseTarget: new T.Vector3(),
       lookingBack: false,
       carry: 0,
@@ -325,12 +325,18 @@ export default function Scene({
         z = v ? v.z : replay[2],
         yaw = v ? v.yaw : replay[3];
       const inBay = session.garage && !track.city;
-      const grade = inBay ? 0 : track.city ? Math.atan(slope(z)) :
+      const grade = inBay || track.city ? 0 :
         Math.atan2(track.at(d + 1).y - track.at(d - 1).y, 2);
       const relative = track.city ? -yaw : yaw + track.heading(d);
-      const height = track.city ? elevation(z) : track.at(d).y;
+      const height = track.city ? roadHeight(x, z) : track.at(d).y;
       group.position.set(x, height + (inBay ? .52 : .008), z);
-      group.rotation.set(grade * Math.cos(relative), Math.PI - yaw, grade * Math.sin(relative), 'YXZ');
+      const pitch = track.city
+        ? Math.atan(roadGrade(x, z, -Math.sin(yaw), Math.cos(yaw), 1.25))
+        : grade * Math.cos(relative);
+      const bank = track.city
+        ? -Math.atan(roadGrade(x, z, Math.cos(yaw), Math.sin(yaw), 0.78))
+        : grade * Math.sin(relative);
+      group.rotation.set(pitch, Math.PI - yaw, bank, 'YXZ');
       // Visibly articulate body pitch (brake dive / throttle squat) and cornering body roll
       body.rotation.set(-(v?.pitch ?? 0) * 1.65, 0, (v?.roll ?? 0) * 1.78);
       body.position.y = (v?.drive.heave ?? 0) * 1.25;
@@ -464,7 +470,7 @@ export default function Scene({
     const look = p.clone().addScaledVector(dir, lookDist);
     const aheadElevation =
       !menu && (hood || bumper)
-        ? ((track.city ? elevation(look.z) : track.at(player.d + lookDist).y) - p.y) * 0.68
+        ? ((track.city ? roadHeight(look.x, look.z) : track.at(player.d + lookDist).y) - p.y) * 0.68
         : 0;
     look.y += menu
       ? 0.8
@@ -546,7 +552,11 @@ export default function Scene({
       }
       pos.copy(p).add(scene.chaseArm);
       look.copy(p).add(scene.chaseTarget);
-      const groundFloor = track.city ? elevation(pos.z) : track.at(player.d - 5.5).y;
+      if (track.city) {
+        const continuous = scene.follow && scene.lookingBack === lookingBack;
+        scene.clearance = clearChase(track.city, p, pos, look, continuous ? scene.clearance : 1, dt);
+      }
+      const groundFloor = track.city ? roadHeight(pos.x, pos.z) : track.at(player.d - 5.5).y;
       pos.y = Math.max(pos.y, groundFloor + 0.95);
     }
     if (camera instanceof T.PerspectiveCamera) {

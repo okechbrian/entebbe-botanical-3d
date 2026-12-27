@@ -1,5 +1,4 @@
-import { slope } from './relief';
-import { cityCourse, locate, type City, type Street } from './city';
+import { cityCourse, locate, roadGrade, type City, type Street } from './city';
 import { electrics, park, electricalStep, engineRuns } from './poloElectrics';
 import { btsDrive, btsRatios, runningGear, selectGear, suspension } from './poloDrive';
 import { climate, tickWeather } from './weather';
@@ -39,8 +38,8 @@ export const cars = [
   {
     name: 'VW Polo 1.6',
     type: '2006 · 1.6 BTS · 6AT Tiptronic',
-    paint: '#10121a',
-    stripe: '#aab5c0',
+    paint: '#c2c9d1',
+    stripe: '#1f2329',
     power: 6.3,
     grip: 1.09,
     limit: 53.3,
@@ -466,7 +465,7 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
   ax -= drag;
   // Resolve gravity along the actual heading, including reverse travel.
   // Tyres hold the cross slope at rest. Gravity does not pitch the springs.
-  const grade=t.city?slope(v.z)*c:
+  const grade=t.city?roadGrade(v.x, v.z, -s, c, 1.25):
     (t.at(v.d+1.25).y-t.at(v.d-1.25).y)*Math.cos(relative)/2.5;
   const sprungAx=ax;
   const moving=clamp(Math.abs(forward)*3,0,1);

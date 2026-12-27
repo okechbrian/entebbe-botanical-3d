@@ -31,17 +31,20 @@ export function poloTrim({ part, plate: customPlate }: Kit) {
       bar(point(0.38 * s, -0.86), point(0, -0.13), r * 0.08, chrome);
     }
   }
-  // Front V-grille VW roundel & rear tailgate VW emblem
-  badge(0.642, -1.988, -1, 0.079);
-  badge(0.837, 1.968, 1, 0.063);
+  // Front V-grille VW roundel & smooth upper-tailgate VW emblem (calibrated to real 2006 9N3 photos)
+  badge(0.635, -1.976, -1, 0.075);
+  badge(0.848, 1.894, 1, 0.062);
 
   const plateText = customPlate || 'EBB 106';
-  // Ugandan RHD licence plates (white front, yellow rear) + transparent metallic chrome tailgate lettering
+  // Ugandan RHD licence plates:
+  // - White front plate on the painted V-nose plinth (y = 0.448)
+  // - Yellow rear plate seated low in the recessed REAR BUMPER pocket below the black rub-strip (y = 0.355),
+  //   leaving the tailgate clean with only the VW badge, oval handle, POLO (left), and 1.6 (right)!
   for (const [label, x, y, z, w, h] of [
-    [plateText, 0, 0.474, -2.012, 0.509, 0.111],
-    [plateText, 0, 0.647, 1.973, 0.51, 0.11],
-    ['P O L O', -0.365, 0.645, 1.972, 0.172, 0.036],
-    ['1.6', 0.398, 0.645, 1.974, 0.104, 0.036],
+    [plateText, 0, 0.448, -2.001, 0.505, 0.108],
+    [plateText, 0, 0.355, 1.960, 0.505, 0.108],
+    ['P O L O', -0.358, 0.675, 1.912, 0.168, 0.034],
+    ['1.6', 0.378, 0.675, 1.912, 0.102, 0.034],
   ] as const) {
     const c = document.createElement('canvas');
     c.width = 384;

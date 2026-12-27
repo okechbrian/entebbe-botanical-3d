@@ -145,7 +145,7 @@ export function fitBody(
           mat.envMapIntensity = 1.65;
         }
       } else if (name === 'Onyx') {
-        mat.color.set(custom ? activePaint : '#20242a');
+        mat.color.set(custom ? activePaint : '#c2c9d1');
         if (paintSpec) {
           Object.assign(mat, paintSpec);
         } else {

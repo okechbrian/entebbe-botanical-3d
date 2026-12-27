@@ -69,7 +69,7 @@ export function finishMaterialParams(finish: PaintFinish) {
 
 export function defaultCustomization(carId: number, defaultPaint: string): CarCustomization {
   return {
-    paint: carId === 3 ? '#1c2129' : defaultPaint,
+    paint: carId === 3 ? '#c2c9d1' : defaultPaint,
     finish: carId === 3 ? 'metallic' : 'gloss',
     rim: carId === 0 ? 'gold' : 'silver',
     plate: carId === 3 ? 'EBB 106' : `EBB 0${carId + 1}`,
@@ -81,7 +81,7 @@ export function sanitizePlate(raw: string, fallback: string): string {
   return clean || fallback;
 }
 
-const STORAGE_PREFIX = 'entebbe.rally.custom.v1.';
+const STORAGE_PREFIX = 'entebbe.rally.custom.v2.';
 
 export function loadCustomization(
   carId: number,

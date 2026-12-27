@@ -10,7 +10,7 @@ export const districtMaps = [
 
 // A road segment carries a signed transverse coordinate, independent from
 // its world-aligned surface texture. Wheel wear thus follows each bend.
-export function asphaltSurface(map: T.Texture, normal: T.Texture) {
+export function asphaltSurface(map: T.Texture, normal: T.Texture, soil: T.Texture) {
   normal.colorSpace = T.NoColorSpace;
   const mat = new T.MeshStandardMaterial({
     map,
@@ -25,6 +25,7 @@ export function asphaltSurface(map: T.Texture, normal: T.Texture) {
   mat.userData.drops = drops;
   mat.onBeforeCompile = (s) => {
     s.uniforms.roadWet = wet;
+    s.uniforms.edgeSoil = { value: soil };
     s.uniforms.drops = drops;
     s.vertexShader =
       'attribute float acrossRoad; varying float laneCoord;\n' +
@@ -33,7 +34,7 @@ export function asphaltSurface(map: T.Texture, normal: T.Texture) {
         '#include <begin_vertex>\n laneCoord=acrossRoad;',
       );
     s.fragmentShader =
-      'varying float laneCoord; uniform float roadWet; uniform vec2 drops;\n' +
+      'varying float laneCoord; uniform float roadWet; uniform vec2 drops; uniform sampler2D edgeSoil;\n' +
       s.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -51,7 +52,12 @@ export function asphaltSurface(map: T.Texture, normal: T.Texture) {
       float pool=smoothstep(.57,.97,damp*roadWet)*(1.-edge);
       float film=roadWet*mix(.32,1.,damp);
       diffuseColor.rgb*=vec3(.91,.93,1.02)*(.81+1.75*patina-.15*tracks);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.19,.103,.062)*(.27+fleck+grit),edge*.82);
+      // Match the shoulder's world UVs. Vary the encroachment with both
+      // fine aggregate and broad patches of washed-in laterite.
+      vec3 soilColor=texture2D(edgeSoil,p*(4.3/6.)).rgb*vec3(.366,.462,.445);
+      float wash=smoothstep(.62,.98,abs(laneCoord)+clamp((basins-.11)*.95+(grit-.09)*.46,-.09,.18));
+      edge=max(edge*.38,max(wash,smoothstep(.94,1.,abs(laneCoord))));
+      diffuseColor.rgb=mix(diffuseColor.rgb,soilColor,edge);
       diffuseColor.rgb*=1.-film*.49;
       `,
         )
@@ -59,7 +65,7 @@ export function asphaltSurface(map: T.Texture, normal: T.Texture) {
           '#include <normal_fragment_maps>',
           `
       #include <normal_fragment_maps>
-      normal=normalize(mix(normal,nonPerturbedNormal,pool*.83));
+      normal=normalize(mix(normal,nonPerturbedNormal,max(pool*.83,edge*.7)));
       // Scatter expanding rings in world-aligned cells, fading before the edge.
       if(drops.y>.01 && pool>.02 && length(vViewPosition)<23.){
         vec2 cell=p*8.;

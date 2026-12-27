@@ -1,4 +1,4 @@
-import { elevation } from './relief';
+import { elevation, reliefEnd } from './relief';
 import { layout } from './streetscape';
 import { MathUtils, Vector3 } from 'three';
 import map from '../../../public/rally/entebbe-drive.json';
@@ -50,6 +50,27 @@ function index<T extends Omit<Wall, 'y'>>(lines: T[], margin: number) {
 }
 
 const nearby = index(streets, 32);
+// One shared surface for overlapping strips, junctions, markings and tyres.
+// A rounded crown falls about 6 cm to the gutter, fading at both ends.
+export function roadHeight(x: number, z: number) {
+  const base = elevation(z);
+  if (z >= 0 || z <= reliefEnd) return base;
+  let crown = 0;
+  for (const s of nearby(x, z)) {
+    if (!s.main || !s.paved) continue;
+    const dx = s.endX - s.x, dz = s.endZ - s.z;
+    const t = MathUtils.clamp(((x - s.x) * dx + (z - s.z) * dz) / (dx * dx + dz * dz), 0, 1);
+    const lateral = Math.hypot(x - s.x - dx * t, z - s.z - dz * t);
+    crown = Math.max(crown, 1 - MathUtils.smoothstep(lateral, 0, s.width / 2 + 0.35));
+  }
+  return base + 0.062 * crown * MathUtils.smoothstep(-z, 0, 12) *
+    MathUtils.smoothstep(z, reliefEnd, reliefEnd + 15);
+}
+
+export function roadGrade(x: number, z: number, dx: number, dz: number, span: number) {
+  return (roadHeight(x + dx * span, z + dz * span) -
+    roadHeight(x - dx * span, z - dz * span)) / (2 * span);
+}
 export function locate(x: number, z: number) {
   let best = Infinity,
     road = streets[0],
@@ -135,7 +156,7 @@ export function cityCourse() {
   const city = cityNetwork();
   // The highlighted line only supplies distances, start pose and camera samples.
   // Physical motion and tyre contact are independent of this itinerary.
-  const road = spine.map(([x, z]) => new Vector3(x, elevation(z), z));
+  const road = spine.map(([x, z]) => new Vector3(x, roadHeight(x, z), z));
   const distances = [0];
   for (let i = 1; i < road.length; i++)
     distances.push(distances[i - 1] + Math.hypot(road[i].x-road[i-1].x,road[i].z-road[i-1].z));
@@ -147,7 +168,7 @@ export function cityCourse() {
     const point = road[i - 1]
       .clone()
       .lerp(road[i], (m - distances[i - 1]) / (distances[i] - distances[i - 1]));
-    point.y = elevation(point.z);
+    point.y = roadHeight(point.x, point.z);
     return point;
   }
   function heading(d: number) {

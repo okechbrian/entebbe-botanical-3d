@@ -13,7 +13,7 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
   const wet = { value: 0 },
     clock = { value: 0 };
   mat.userData.soil = { wet, clock };
-  mat.envMapIntensity = 1.65;
+  mat.envMapIntensity = 1.75;
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { soilWet: wet, soilTime: clock });
     s.fragmentShader =
@@ -25,29 +25,33 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
     #include <map_fragment>
     float u=(vMapUv.y*14.0-${t.loop ? '0.0' : '1.0'})*${(Math.round(t.length / 19) / (t.road.length - 1)).toFixed(9)};
     float edgeDist=abs(vMapUv.x-0.5);
-    // Long-wavelength laterite clay variation
-    float clay=texture2D(map,vec2(.27+.38*vMapUv.x,vMapUv.y*.219)).r;
+    // Multi-scale anti-tiling geological clay & mineral breakup
+    float clay=texture2D(map,vec2(.23+.42*vMapUv.x,vMapUv.y*.173)).r;
+    float macroPatch=texture2D(map,vec2(.61-.31*vMapUv.x,vMapUv.y*.057)).g;
     float sweep=.5+.5*sin(vMapUv.y*1.73+vMapUv.x*5.2);
-    diffuseColor.rgb*=clamp(.86+.34*clay+.08*(sweep-.5),.82,1.16);
+    diffuseColor.rgb*=clamp(.84+.24*clay+.14*macroPatch+.06*(sweep-.5),.80,1.18);
 
-    // Compacted twin wheel-track grooves (left track at 0.34, right track at 0.66)
-    float trackL=exp(-pow((vMapUv.x-0.34)/0.078,2.0));
-    float trackR=exp(-pow((vMapUv.x-0.66)/0.078,2.0));
+    // Compacted twin wheel-track grooves (polished darker ironstone clay) + lighter center gravel crown
+    float trackL=exp(-pow((vMapUv.x-0.34)/0.074,2.0));
+    float trackR=exp(-pow((vMapUv.x-0.66)/0.074,2.0));
     float wheelRut=clamp(trackL+trackR,0.0,1.0);
-    diffuseColor.rgb*=1.0-0.15*wheelRut;
+    float centerCrown=exp(-pow((vMapUv.x-0.5)/0.09,2.0));
+    diffuseColor.rgb*=1.0-0.17*wheelRut+0.06*centerCrown*(1.0-soilWet*0.6);
 
-    // Fine aggregate gravel & subtle longitudinal washboard ruts
-    vec3 grit=texture2D(bumpMap,vBumpMapUv).rgb;
-    float gravelMix=(1.-smoothstep(.34,.46,edgeDist))*(.46+.22*sweep);
-    diffuseColor.rgb*=mix(vec3(1.),clamp(grit*vec3(2.1,5.2,13.5),.52,1.72),gravelMix);
+    // High-frequency crushed-stone micro-aggregate detail (multi-scale UV prevents repetition)
+    vec3 gritNear=texture2D(bumpMap,vBumpMapUv*1.35).rgb;
+    vec3 gritMid=texture2D(bumpMap,vBumpMapUv*0.37+vec2(0.41,0.19)).rgb;
+    float stoneChip=clamp((gritNear.r-0.52)*2.6+(gritMid.g-0.5)*1.4,-0.32,0.44);
+    float gravelZone=(1.0-smoothstep(0.36,0.48,edgeDist))*(1.0-0.45*wheelRut);
+    diffuseColor.rgb*=1.0+stoneChip*0.36*gravelZone;
 
-    // Seamless organic noise-feathered shoulder transition matching deep tropical turf (no pale border halo)
-    float edgeNoise=0.036*(clay-0.5)+0.02*sin(vMapUv.y*19.0+vMapUv.x*9.0);
-    float shoulderBlend=smoothstep(0.36+edgeNoise,0.495+edgeNoise,edgeDist);
-    vec3 vergeTone=vec3(0.20,0.28,0.11)*(0.78+0.42*clay);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vergeTone,shoulderBlend*0.96);
+    // Seamless organic noise-feathered shoulder transition matching deep tropical turf
+    float edgeNoise=0.038*(clay-0.5)+0.024*(macroPatch-0.5)+0.018*sin(vMapUv.y*19.0+vMapUv.x*9.0);
+    float shoulderBlend=smoothstep(0.355+edgeNoise,0.492+edgeNoise,edgeDist);
+    vec3 vergeTone=vec3(0.19,0.27,0.105)*(0.78+0.42*clay);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vergeTone,shoulderBlend*0.97);
 
-    // Dynamic standing rain basins & rich wet-terracotta silt (never crushing near-road to pitch black)
+    // Dynamic standing rain basins & rich wet-terracotta silt
     float cell=mod(floor(u),7.);
     float x=(vMapUv.x-.5)*12.6-(mod(cell*5.+4.,7.)-3.);
     float y=(fract(u)-.5)*19.;
@@ -56,18 +60,18 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
     float fill=basin+soilWet-1.25 + .18*(texture2D(map,vMapUv).r-.5);
     float pool=smoothstep(-.035,.035,fill)*smoothstep(.25,.48,soilWet)*(1.0-shoulderBlend);
     float silt=soilWet*smoothstep(-.55,.04,fill);
-    diffuseColor.rgb*=1.-.31*silt;
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.26,.145,.088),pool*0.85);
+    diffuseColor.rgb*=1.-.30*silt;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.25,.14,.085),pool*0.86);
     `,
         )
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-    // Compacted wheel tracks polish smoother than loose gravel crown & shoulder; wet road & puddles reflect sky IBL
-    roughnessFactor=mix(roughnessFactor,0.54,wheelRut*0.55);
-    roughnessFactor=mix(roughnessFactor,0.34+0.24*grit.r,soilWet*0.72);
-    roughnessFactor=mix(roughnessFactor,0.94,shoulderBlend);
-    roughnessFactor=mix(roughnessFactor,.09,pool);`,
+    // Compacted wheel tracks gleam smoother than loose gravel crown & shoulder; wet road & puddles reflect sky IBL
+    roughnessFactor=mix(roughnessFactor,0.46-0.22*soilWet,wheelRut*0.72);
+    roughnessFactor=mix(roughnessFactor,0.32+0.26*gritNear.r,soilWet*0.74);
+    roughnessFactor=mix(roughnessFactor,0.95,shoulderBlend);
+    roughnessFactor=mix(roughnessFactor,.075,pool);`,
         )
         .replace(
           '#include <metalnessmap_fragment>',
