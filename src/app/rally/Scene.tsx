@@ -64,7 +64,7 @@ export default function Scene({
     { track, player } = r;
   const assets = useLoader(
     GLTFLoader,
-    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + '?v=hp5'),
+    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + '?v=hp6'),
   );
   const [pilotModel, fronts] = useLoader(GLTFLoader, [
     '/rally/driver.glb',

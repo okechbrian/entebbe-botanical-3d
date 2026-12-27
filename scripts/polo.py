@@ -142,12 +142,16 @@ def nose_surface(u, t):
     # Joins seamlessly with flank(|u|, -1.76, t) at |u| = 1!
     x1, y1, z1 = flank(1, -1.76, t)
     plan_curve = max(0.0, 1.0 - abs(u) ** 3.4) ** 0.48
-    # Lower valence tucks slightly under; bumper beam projects to z = -1.985; upper grille tilts back slightly
     profile = 0.225 - 0.048 * (1.0 - t) ** 4.5 - 0.026 * t ** 5.0 + 0.018 * exp(-((t - 0.44) / 0.14) ** 2)
-    # Subtle V-prow peak down the center of the 9N3 front bumper
-    v_prow = 0.022 * max(0.0, 1.0 - (abs(u) / 0.46) ** 2) * smooth_band(t) if False else 0.018 * exp(-(u / 0.42) ** 2) * sin(t * pi)
+    v_prow = 0.018 * exp(-(u / 0.42) ** 2) * sin(t * pi)
+    # Real 3D stamped headlamp + circular teardrop recess pocket in the upper outer nose (|u| in 0.47..0.90, t > 0.60)
+    au = abs(u)
+    in_u = 1.0 / (1.0 + exp(-(au - 0.48) / 0.025)) * (1.0 / (1.0 + exp((au - 0.90) / 0.028)))
+    in_t = 1.0 / (1.0 + exp(-(t - 0.65) / 0.032))
+    teardrop_lobe = exp(-(((au - 0.75) / 0.11) ** 2 + ((t - 0.62) / 0.10) ** 2))
+    lamp_pocket = 0.072 * max(in_u * in_t, 0.85 * teardrop_lobe)
     y_crown = 0.028 * t ** 3 * (1.0 - u * u)
-    return (u * x1, y1 + y_crown, z1 - (profile + v_prow) * plan_curve)
+    return (u * x1, y1 + y_crown, z1 - max(0.015, (profile + v_prow) * plan_curve - lamp_pocket))
 
 
 def rear_end_surface(u, t):
@@ -220,10 +224,10 @@ def cabin_side(s, z, t):
 
 
 def glass_ends(t):
-    # Compact sporty 5-door hatchback proportions (not an estate wagon!):
-    # Front windshield slopes from z = -0.96 up to z = -0.28; Rear C-pillar rakes forward from z = +1.76 to z = +1.28
+    # Authentic compact supermini 5-door hatchback greenhouse (polo_9n3_1.jpg):
+    # Front windshield slopes from z = -0.96 up to z = -0.28; Rear C-pillar rakes from z = +1.64 beltline to z = +1.14 roof spoiler!
     z_front = -0.96 + 0.68 * t - 0.024 * sin(pi * t)
-    z_rear = 1.76 - 0.48 * t + 0.024 * sin(pi * t)
+    z_rear = 1.64 - 0.50 * t + 0.024 * sin(pi * t)
     return z_front, z_rear
 
 
@@ -275,12 +279,12 @@ for s in (-1, 1):
             f,
             f + 0.088,                  # Painted A-pillar
             f + 0.112,                  # Front window rubber
-            0.095 - 0.025 * t,          # Front door glass
-            0.180 - 0.025 * t,          # Gloss-black B-pillar
-            0.855 - 0.085 * t,          # Rear door glass
-            0.908 - 0.085 * t,          # Gloss-black quarter divider bar
-            1.185 - 0.145 * t,          # 3rd C-pillar quarter-light glass (polo_9n3_0.jpg!)
-            1.215 - 0.145 * t,          # Quarter glass rear rubber seal
+            0.085 - 0.025 * t,          # Front door glass
+            0.168 - 0.025 * t,          # Gloss-black B-pillar
+            0.785 - 0.095 * t,          # Rear door glass
+            0.835 - 0.095 * t,          # Gloss-black quarter divider bar
+            1.085 - 0.155 * t,          # 3rd C-pillar quarter-light glass (polo_9n3_0.jpg & polo_9n3_1.jpg!)
+            1.115 - 0.155 * t,          # Quarter glass rear rubber seal
             r,                          # Body-colored C-pillar
         ]
 
@@ -342,17 +346,17 @@ def roof_surface(u, v):
 grid('Onyx', us, seq(26), roof_surface, True)
 
 # Roof bee-sting aerial (polo_9n3_0.jpg)
-oval('Rubber', (0.0, 1.438, 1.04), (0.026, 0.018, 0.045))
-tube('Rubber', [(0.0, 1.445, 1.045), (0.0, 1.625, 1.20)], 0.005, 6)
+oval('Rubber', (0.0, 1.438, 0.94), (0.026, 0.018, 0.045))
+tube('Rubber', [(0.0, 1.445, 0.945), (0.0, 1.625, 1.10)], 0.005, 6)
 
 # Integrated 9N3 tailgate roof spoiler + red high-level brake bar (polo_9n3_0.jpg)
-oval('Onyx', (0.0, 1.402, 1.335), (0.585, 0.026, 0.074), power=0.45)
-oval('BrakeBar', (0.0, 1.399, 1.408), (0.195, 0.011, 0.008), power=0.40)
+oval('Onyx', (0.0, 1.404, 1.195), (0.585, 0.026, 0.074), power=0.45)
+oval('BrakeBar', (0.0, 1.401, 1.268), (0.195, 0.011, 0.008), power=0.40)
 
 # 3D Rear Windshield Wiper resting right from center pivot (polo_9n3_0.jpg & polo_9n3_3.jpg)
-oval('Rubber', (0.0, 0.992, 1.742), (0.024, 0.020, 0.022))
+oval('Rubber', (0.0, 0.992, 1.645), (0.024, 0.020, 0.022))
 tube('Rubber', [
-    (0.0 + 0.36 * t, 0.994 + 0.012 * t, 1.746 - 0.028 * t * t)
+    (0.0 + 0.36 * t, 0.994 + 0.012 * t, 1.649 - 0.028 * t * t)
     for t in seq(10)
 ], 0.007, 6)
 
@@ -399,15 +403,15 @@ for row_v in (0.25, 0.50, 0.75):
              [(x_g, y_g, z_g - 0.007) for x_g, y_g, z_g in (grille_pt(s * (0.23 + 0.74 * q), row_v) for q in seq(10))],
              0.0065, 8)
 
-# 2. Prominent Matte-Black Front Bumper Corner Protective Rub-Strips (polo_9n3_1.jpg & polo_9n3_2.jpg!)
+# 2. Prominent Matte-Black Front Bumper Corner Protective Rub-Strips (outward normal flip = s > 0!)
 for s in (-1, 1):
-    f_strip = [s * (0.42 + 0.53 * q) for q in seq(18)]
+    f_strip = [s * (0.42 + 0.54 * q) for q in seq(18)]
     def front_rub(u, v):
         ang = (v - 0.5) * pi
-        nx, ny, nz = nose_surface(u, 0.51)
-        out = 0.016 * cos(ang)
-        return (nx + s * out * (abs(u) ** 1.5), ny + 0.019 * sin(ang), nz - out * (1.0 - 0.5 * abs(u)))
-    grid('Trim', f_strip, seq(6), front_rub, s < 0)
+        nx, ny, nz = nose_surface(u, 0.48)
+        out = 0.017 * cos(ang)
+        return (nx + s * out * (abs(u) ** 1.2), ny + 0.019 * sin(ang), nz - out * (1.0 - 0.35 * abs(u)))
+    grid('Trim', f_strip, seq(6), front_rub, s > 0)
 
 # 3. 3-Part Lower Slatted Bumper Air Dam (projected cleanly ahead of lower nose_surface!)
 oval('Rubber', (0.0, 0.278, -1.978), (0.310, 0.056, 0.018), power=0.26)
@@ -436,30 +440,31 @@ for s in (-1, 1):
             (fx, fy, fz - 0.005) for fx, fy, fz in (fog_vent_pt(q, row_v) for q in seq(10))
         ], 0.0045, 6)
 
-    # 4. Signature 2006 9N3 Flush "Figure-8" Twin-Circle Clear-Lens Headlamps (tucked cleanly into fender contour!)
-    oval('Rubber', (s * 0.535, 0.652, -1.842), (0.182, 0.082, 0.048), slope=0.52 * s, power=0.40)
-    oval('Chrome', (s * 0.535, 0.652, -1.852), (0.174, 0.076, 0.044), slope=0.52 * s, power=0.42)
+    # 4. Signature 2006 9N3 "Figure-8" Twin-Circle Clear-Lens Headlamps seated inside the 3D nose_surface pocket!
+    oval('Rubber', (s * 0.548, 0.654, -1.878), (0.184, 0.084, 0.036), slope=0.46 * s, power=0.40)
+    oval('Chrome', (s * 0.548, 0.654, -1.886), (0.176, 0.078, 0.034), slope=0.46 * s, power=0.42)
     # Signature circular lower outer teardrop lobe dipping into bumper above the black rub-strip
-    oval('Rubber', (s * 0.592, 0.618, -1.832), (0.086, 0.082, 0.040), slope=0.52 * s, power=0.92)
-    oval('Chrome', (s * 0.592, 0.618, -1.842), (0.079, 0.076, 0.036), slope=0.52 * s, power=0.92)
+    oval('Rubber', (s * 0.605, 0.618, -1.868), (0.088, 0.084, 0.032), slope=0.46 * s, power=0.92)
+    oval('Chrome', (s * 0.605, 0.618, -1.876), (0.081, 0.078, 0.030), slope=0.46 * s, power=0.92)
 
-    # Twin joined circular chrome reflector bowls (large outer H7 low-beam + smaller inner high-beam)
-    for cx, cy, cr in [(0.590, 0.630, 0.072), (0.450, 0.644, 0.052)]:
-        z_front_lens = -1.916 + (cx - 0.48) * 0.52
+    # Twin joined circular chrome reflector bowls (large outer H7 low-beam + smaller inner high-beam, proud inside pocket!)
+    for cx, cy, cr in [(0.602, 0.630, 0.074), (0.456, 0.646, 0.054)]:
+        z_bowl = -1.946 + (cx - 0.48) * 0.46
         for sc, recess, m_name in [
-            (0.98, 0.020, 'Chrome'),
-            (0.82, 0.015, 'Chrome'),
-            (0.60, 0.010, beam),
-            (0.26, 0.006, 'Chrome'),
+            (0.98, 0.018, 'Trim'),
+            (0.90, 0.014, 'Chrome'),
+            (0.76, 0.010, 'Chrome'),
+            (0.56, 0.006, beam),
+            (0.26, 0.002, 'Chrome'),
         ]:
-            oval(m_name, (s * cx, cy, z_front_lens + recess), (cr * sc, cr * sc, 0.009), slope=0.52 * s)
+            oval(m_name, (s * cx, cy, z_bowl + recess), (cr * sc, cr * sc, 0.009), slope=0.46 * s)
 
     # Upper-outer amber turn-signal jewel inside headlamp corner
-    oval(signal, (s * 0.672, 0.688, -1.805), (0.025, 0.033, 0.009), slope=0.52 * s, power=0.48)
+    oval(signal, (s * 0.682, 0.690, -1.848), (0.026, 0.034, 0.009), slope=0.46 * s, power=0.48)
 
-    # Flush crystal-clear outer polycarbonate headlamp lens cover + lower circular teardrop lens
-    oval('Lens', (s * 0.535, 0.652, -1.888), (0.180, 0.082, 0.040), slope=0.52 * s, power=0.42)
-    oval('Lens', (s * 0.592, 0.619, -1.874), (0.084, 0.079, 0.032), slope=0.52 * s, power=0.90)
+    # Flush crystal-clear outer polycarbonate headlamp lens cover spanning across the pocket opening
+    oval('Lens', (s * 0.548, 0.654, -1.926), (0.184, 0.084, 0.034), slope=0.46 * s, power=0.42)
+    oval('Lens', (s * 0.605, 0.619, -1.912), (0.086, 0.081, 0.028), slope=0.46 * s, power=0.90)
 
 
 # ==============================================================================
