@@ -14,11 +14,6 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
     clock = { value: 0 };
   mat.userData.soil = { wet, clock };
   mat.envMapIntensity = 1.65;
-  mat.transparent = true;
-  mat.depthWrite = true;
-  mat.polygonOffset = true;
-  mat.polygonOffsetFactor = -1;
-  mat.polygonOffsetUnits = -1;
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { soilWet: wet, soilTime: clock });
     s.fragmentShader =
@@ -46,12 +41,11 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
     float gravelMix=(1.-smoothstep(.34,.46,edgeDist))*(.46+.22*sweep);
     diffuseColor.rgb*=mix(vec3(1.),clamp(grit*vec3(2.1,5.2,13.5),.52,1.72),gravelMix);
 
-    // Seamless organic alpha-feathered shoulder transition directly into the grass verge beneath
-    float edgeNoise=0.032*(clay-0.5)+0.018*sin(vMapUv.y*19.0+vMapUv.x*9.0);
-    float shoulderBlend=smoothstep(0.37+edgeNoise,0.495+edgeNoise,edgeDist);
-    vec3 vergeTone=vec3(0.42,0.47,0.26)*(0.82+0.36*clay);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vergeTone,shoulderBlend*0.82);
-    diffuseColor.a*=1.0-smoothstep(0.415+edgeNoise,0.498,edgeDist);
+    // Seamless organic noise-feathered shoulder transition matching deep tropical turf (no pale border halo)
+    float edgeNoise=0.036*(clay-0.5)+0.02*sin(vMapUv.y*19.0+vMapUv.x*9.0);
+    float shoulderBlend=smoothstep(0.36+edgeNoise,0.495+edgeNoise,edgeDist);
+    vec3 vergeTone=vec3(0.20,0.28,0.11)*(0.78+0.42*clay);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vergeTone,shoulderBlend*0.96);
 
     // Dynamic standing rain basins & rich wet-terracotta silt (never crushing near-road to pitch black)
     float cell=mod(floor(u),7.);

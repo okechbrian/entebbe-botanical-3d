@@ -64,7 +64,27 @@ it.each(['Circuit', 'Stage'] as const)(
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) });
     try {
       const source = Array.from({ length: 5 }, () => new T.Texture());
-      const world = garden(course(mode), source);
+      const sat = new T.Texture();
+      const track = course(mode);
+      const world = garden(track, source, 48, sat);
+      const outer = world.getObjectByName('rally-outer-peninsula') as T.Mesh;
+      expect(outer).toBeDefined();
+      const trackBounds = new T.Box3().setFromPoints(track.road).expandByScalar(80);
+      const minRoadY = Math.min(...track.road.map((p) => p.y));
+      const posAttr = outer.geometry.getAttribute('position');
+      for (let i = 0; i < posAttr.count; i++) {
+        const wx = posAttr.getX(i) + outer.position.x;
+        const wy = posAttr.getY(i) + outer.position.y;
+        const wz = posAttr.getZ(i) + outer.position.z;
+        if (
+          wx >= trackBounds.min.x &&
+          wx <= trackBounds.max.x &&
+          wz >= trackBounds.min.z &&
+          wz <= trackBounds.max.z
+        ) {
+          expect(wy).toBeLessThan(minRoadY - 1.0);
+        }
+      }
       const road = world.getObjectByName('rally-dirt') as T.Mesh<
         T.BufferGeometry,
         T.MeshStandardMaterial

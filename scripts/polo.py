@@ -244,18 +244,16 @@ for s in [-1, 1]:
     oval('Chrome', (s * 0.570, 0.308, -1.958), (0.046, 0.046, 0.010), slope=0.20 * s)
     oval('Lens', (s * 0.570, 0.308, -1.968), (0.041, 0.041, 0.012), slope=0.20 * s)
 
-    # OEM 2006 9N3 Rear Tail-Lamp Cluster: recessed inner reflector bowls behind a flush sculpted outer red/clear lens
-    oval('Rear', (s * 0.636, 0.796, 1.912), (0.142, 0.194, 0.056), slope=-s * 0.336, power=0.34)
-    for r, recess, mat in [
-        (0.104, 0.022, 'Trim'),
-        (0.096, 0.017, 'Stop'),
-        (0.066, 0.013, 'Chrome'),
-        (0.052, 0.009, signal),
-        (0.030, 0.005, 'Lens'),
+    # OEM 2006 9N3 Rear Tail-Lamp Cluster: deep glossy ruby-red housing + signature large circular Stop ring & clear center lens
+    oval('Rear', (s * 0.636, 0.796, 1.926), (0.142, 0.194, 0.048), slope=-s * 0.336, power=0.34)
+    for r, step_z, mat in [
+        (0.104, 0.000, 'Rear'),
+        (0.095, 0.004, 'Stop'),
+        (0.064, 0.008, 'Rear'),
+        (0.050, 0.011, signal),
+        (0.030, 0.014, 'Lens'),
     ]:
-        oval(mat, (s * 0.634, 0.838, 1.962 - recess), (r, r, 0.011), slope=-s * 0.336)
-    # Flush outer translucent red/clear polycarbonate tail-lamp cover
-    oval('Lens', (s * 0.636, 0.796, 1.964), (0.138, 0.188, 0.022), slope=-s * 0.336, power=0.36)
+        oval(mat, (s * 0.634, 0.838, 1.960 + step_z), (r, r, 0.009), slope=-s * 0.336)
     # Lower horizontal red brake/reflector segment beneath the big circle
     oval('Stop', (s * 0.635, 0.678, 1.975), (0.106, 0.042, 0.011), slope=-s * 0.336, power=0.35)
     for j in range(5):

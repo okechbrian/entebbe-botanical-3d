@@ -64,7 +64,7 @@ export default function Scene({
   const assets = useLoader(
     GLTFLoader,
     (session.garage ? [player] : r.drivers).map(
-      (v) => carAssets[v.id] + (v.id === poloId ? '?v=9n3-hp2' : ''),
+      (v) => carAssets[v.id] + (v.id === poloId ? '?v=9n3-hp3' : ''),
     ),
   );
   const [pilotModel, fronts] = useLoader(GLTFLoader, [

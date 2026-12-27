@@ -112,7 +112,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     world.add(mesh);
   }
   ribbon(6.3, dirt, '#ffffff');
-  ribbon(17, verge, '#bcc985');
+  ribbon(17, verge, '#7f964a');
   const shore = Math.max(...track.road.map((p) => p.x)) + 11;
   // Limit tessellation to the course and the visible horizon.
   const bounds = new T.Box3().setFromPoints(track.road).expandByScalar(175);
@@ -165,10 +165,14 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
     for (let i = 0; i < sp.count; i++) {
       const wx = sp.getX(i) + satCx;
       const wz = sp.getZ(i) + satCz;
-      const distFromCourse = Math.max(0, Math.hypot(wx - center.x, wz - center.z) - 260);
+      // Stay strictly flat below the meadow inside the entire course bounding box (+175 m buffer)
+      // so the 1.98 km point-to-point Stage never dips below outer vista hills.
+      const dx = Math.max(bounds.min.x - wx, 0, wx - bounds.max.x);
+      const dz = Math.max(bounds.min.z - wz, 0, wz - bounds.max.z);
+      const distOutsideMeadow = Math.hypot(dx, dz);
       const hill =
-        wx < shore - 20
-          ? T.MathUtils.smoothstep(distFromCourse, 0, 520) *
+        wx < shore - 95
+          ? T.MathUtils.smoothstep(distOutsideMeadow, 65, 580) *
             (18 + 14 * Math.sin(wx * 0.009 + wz * 0.007) + 8 * Math.cos(wz * 0.014))
           : -0.6;
       sp.setY(i, hill);
@@ -178,7 +182,8 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48, satelli
       satPlane,
       new T.MeshLambertMaterial({ map: satMap, color: '#ced6c6' }),
     );
-    outerPeninsula.position.set(satCx, -1.82, satCz);
+    outerPeninsula.name = 'rally-outer-peninsula';
+    outerPeninsula.position.set(satCx, -2.65, satCz);
     world.add(outerPeninsula);
   }
 
