@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import Link from 'next/link';
 import { graphicsProfile } from './quality';
 import { Canvas } from '@react-three/fiber';
 import {
@@ -8,13 +9,16 @@ import {
   Camera,
   Pause,
   SlidersHorizontal,
+  Trophy,
   Volume2,
   VolumeX,
   Flag,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
-import { GameDashDrawer } from '@/components/hud/GameDashDrawer';
+import { GameShell } from '@/components/shell/GameShell';
+import { useSettingsStore } from '@/lib/store/useSettingsStore';
+import { useGardenStore } from '@/lib/store/useGardenStore';
 import { operate, flashes, keyAction, type Switch } from './poloElectrics';
 import { KeyRound, TriangleAlert, Megaphone } from 'lucide-react';
 import { starts, wipers, lamps } from './weather';
@@ -56,10 +60,20 @@ export default function Rally({ exit }: { exit?: () => void }) {
   const key = (polo ? 'entebbe.rally.v8.' : 'entebbe.rally.v7.') + startIndex + '.' + mode + '.' + id;
   const [, draw] = useState(0);
   const audio = useRef<Session['sound']>(undefined);
-  const [muted, mute] = useState(false);
+  const globalMuted = useSettingsStore((s) => s.muted);
+  const resolutionScale = useSettingsStore((s) => s.resolutionScale);
+  const playerName = useGardenStore((s) => s.playerName);
+  const [muted, mute] = useState(() => globalMuted);
   const [storageError, fail] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [vehiclePanelOpen, setVehiclePanelOpen] = useState(false);
+  const [submitState, setSubmitState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  useEffect(() => {
+    mute(globalMuted);
+  }, [globalMuted]);
+  useEffect(() => {
+    setResolution(Math.max(0.75, Math.min(2, profile.maxDpr * resolutionScale)));
+  }, [profile.maxDpr, resolutionScale]);
   const { session, previous } = useMemo(() => {
     const previous = best(key);
     const session: Session = {
@@ -114,12 +128,40 @@ export default function Rally({ exit }: { exit?: () => void }) {
   function start() {
     if (!muted) sound();
     setVehiclePanelOpen(false);
+    setSubmitState('idle');
     restart((n) => n + 1);
   }
+  const setRallyPaused = useCallback(
+    (nextPaused: boolean) => {
+      if (nextPaused) keys.clear();
+      r.paused = nextPaused;
+      refresh();
+    },
+    [keys, r],
+  );
   function pause() {
-    keys.clear();
-    r.paused = !r.paused;
-    refresh();
+    setRallyPaused(!r.paused);
+  }
+  async function submitOnlineTime() {
+    if (submitState === 'saving' || submitState === 'saved' || !finished) return;
+    setSubmitState('saving');
+    try {
+      const res = await fetch('/api/rally-leaderboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: playerName,
+          course: mode,
+          car: cars[id].name,
+          conditions: starts[startIndex]?.name ?? 'Clear',
+          timeSeconds: player.finish,
+          penaltySeconds: Math.round(r.penalty),
+        }),
+      });
+      setSubmitState(res.ok ? 'saved' : 'error');
+    } catch {
+      setSubmitState('error');
+    }
   }
   useEffect(
     () => () => {
@@ -211,6 +253,51 @@ export default function Rally({ exit }: { exit?: () => void }) {
     );
   }
   return (
+    <GameShell
+      mode="rally"
+      paused={!garage && r.paused && !finished}
+      onPauseChange={setRallyPaused}
+      onRestart={start}
+      restartLabel="Restart Run"
+      disableEscToggle
+      pauseSubtitle={`${cars[id].name} · ${mode} · ${starts[startIndex]?.name ?? ''}`}
+      modeSlot={
+        <div className="space-y-2.5 text-xs">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              className="cursor-pointer rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-2 font-bold text-amber-100 hover:bg-amber-400/25"
+              onClick={() => {
+                setRallyPaused(false);
+                restart(0);
+              }}
+            >
+              Change Car / Course
+            </button>
+            <button
+              type="button"
+              className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-3 py-2 font-semibold text-white hover:bg-white/10"
+              onClick={() => {
+                recover(r);
+                setRallyPaused(false);
+              }}
+            >
+              ↺ Recover (+5s)
+            </button>
+          </div>
+          {player.damage.revision > 0 && (
+            <p className="rounded-lg border border-rose-400/30 bg-rose-500/10 px-2.5 py-1.5 text-rose-100">
+              Damage: {faults(player.damage).join(' · ')}
+            </p>
+          )}
+          {polo && (
+            <p className="text-[11px] text-emerald-100/75">
+              VW Polo Manual: Tap A/M, hold Clutch (Shift) and shift with Q/E or −/+. Press I for ignition.
+            </p>
+          )}
+        </div>
+      }
+    >
     <main className="red-rally" data-cockpit={!garage && session.view === 1}>
       <Canvas
         frameloop={garage || r.paused || finished ? 'demand' : 'always'}
@@ -225,12 +312,16 @@ export default function Rally({ exit }: { exit?: () => void }) {
         <div className="rr-garage">
           <section>
             <div className="rr-garage-nav">
-              <GameDashDrawer activeExperience="rally" variant="rally" onExitRally={exit} />
-              {exit && (
+              {exit ? (
                 <button type="button" onClick={exit}>
-                  ← Adventure
+                  ← Back to Story
                 </button>
+              ) : (
+                <Link href="/">← Main Menu</Link>
               )}
+              <Link href="/profile" className="rr-hub-btn">
+                <Trophy size={14} /> Leaderboards
+              </Link>
             </div>
             <small>ENTEBBE / UGANDA</small>
             <h1>
@@ -318,18 +409,6 @@ export default function Rally({ exit }: { exit?: () => void }) {
               </span>
             </div>
             <div className="rr-controls">
-              <GameDashDrawer
-                activeExperience="rally"
-                variant="rally"
-                onExitRally={exit}
-                onBeforeOpen={() => {
-                  if (!r.paused && !finished) {
-                    keys.clear();
-                    r.paused = true;
-                    refresh();
-                  }
-                }}
-              />
               <button
                 aria-label="Vehicle controls"
                 aria-expanded={vehiclePanelOpen}
@@ -541,55 +620,56 @@ export default function Rally({ exit }: { exit?: () => void }) {
               {pedal('ArrowUp', 'Throttle', 'Gas')}
             </div>
           </footer>
-          {(r.paused || finished) && (
+          {finished && (
             <div className="rr-modal">
               <section>
                 <small>RED EARTH / {mode.toUpperCase()}</small>
-                <h2>
-                  {finished ? (track.loop ? 'Placed ' + rank + ' of 3' : 'Stage complete') : 'Paused'}
-                </h2>
-                {finished ? (
-                  <>
-                    <strong>
-                      {clock(player.finish)}{' '}
-                      {(!previous || previous.time > player.finish) && !storageError
-                        ? '· Personal best'
-                        : ''}
-                    </strong>
-                    <p>
-                      {[...r.splits, player.finish]
-                        .map((t, i) => clock(t - (r.splits[i - 1] || 0)))
-                        .join('  /  ')}
-                    </p>
-                    <p>
-                      {r.penalty}s penalties included {storageError ? '· Save unavailable' : ''}
-                    </p>
-                  </>
-                ) : (
-                  <button className="rr-primary" onClick={pause}>
-                    Resume
-                  </button>
-                )}
+                <h2>{track.loop ? 'Placed ' + rank + ' of 3' : 'Stage complete'}</h2>
+                <strong>
+                  {clock(player.finish)}{' '}
+                  {(!previous || previous.time > player.finish) && !storageError
+                    ? '· Personal best'
+                    : ''}
+                </strong>
+                <p>
+                  {[...r.splits, player.finish]
+                    .map((t, i) => clock(t - (r.splits[i - 1] || 0)))
+                    .join('  /  ')}
+                </p>
+                <p>
+                  {r.penalty}s penalties included {storageError ? '· Save unavailable' : ''}
+                </p>
                 {player.damage.revision > 0 && (
                   <p>
                     {faults(player.damage).join(' · ')}
-                    <br />
-                    Restart for a fresh car.
                   </p>
                 )}
-                {polo && !finished && (
-                  <p>
-                    Tap A/M for manual. Hold Clutch (Shift) and shift with −/+ or Q/E. Release with gas.
-                    Down from first selects N, then R.
-                  </p>
-                )}
-                <button onClick={start}>Restart</button>{' '}
-                <button onClick={() => restart(0)}>Garage</button>
+                <button
+                  className="rr-primary"
+                  disabled={submitState === 'saving' || submitState === 'saved'}
+                  onClick={submitOnlineTime}
+                >
+                  <Trophy size={17} />
+                  {submitState === 'saved'
+                    ? 'Submitted to Online Leaderboard'
+                    : submitState === 'saving'
+                      ? 'Submitting…'
+                      : submitState === 'error'
+                        ? 'Retry Submit Time'
+                        : `Submit Time as ${playerName}`}
+                </button>
+                <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', marginTop: '10px', flexWrap: 'wrap' }}>
+                  <button onClick={start}>Restart</button>
+                  <button onClick={() => restart(0)}>Garage</button>
+                  <Link href="/profile">Leaderboards</Link>
+                  <Link href="/">Main Menu</Link>
+                </div>
               </section>
             </div>
           )}
         </>
       )}
     </main>
+    </GameShell>
   );
 }

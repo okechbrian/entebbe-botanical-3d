@@ -13,7 +13,7 @@ with sync_playwright() as pw:
     errors=[]
     page.on('pageerror',lambda err:errors.append(str(err)))
     page.on('console',lambda msg:errors.append(msg.text[:500]) if 'Shader Error' in msg.text else None)
-    page.goto(base+'/expedition/3d',wait_until='domcontentloaded')
+    page.goto(base+'/story',wait_until='domcontentloaded')
     canvas=page.locator('canvas[data-pose]')
     canvas.wait_for()
     def button(name):

@@ -16,7 +16,8 @@ import { bloomReady, summit, cast, endPath, gardens, pathCue, pathsKey, restoreP
 import { begin, destination, playNote, relicNames, rewardKey, unlocked } from '@/lib/adventure/finale';
 import { leaveWatch, localSite, newSecrets, nextWindow, openWindow, secretKey, watchHint, wings } from '@/lib/adventure/secrets';
 import { FieldAudio } from '@/lib/adventure/fieldAudio';
-import { GameDashDrawer } from '@/components/hud/GameDashDrawer';
+import { GameShell } from '@/components/shell/GameShell';
+import { useSettingsStore } from '@/lib/store/useSettingsStore';
 
 const Rally=dynamic(()=>import('../../rally/Rally'),{ssr:false});
 const Circuit=dynamic(()=>import('./Circuit'),{ssr:false,loading:()=> <p>Opening the gardens…</p>});
@@ -73,7 +74,16 @@ export default function Adventure({active}:{active:boolean}) {
     };
   },[audio,sound,active]);
 
-  const [paused,setPaused]=useState(false),[left,setLeft]=useState(false);
+  const [paused,setPaused]=useState(false);
+  const left = useSettingsStore((s) => s.leftHandedTouch);
+  const balanceAssist = useSettingsStore((s) => s.balanceAssist);
+  const lookSensitivity = useSettingsStore((s) => s.lookSensitivity);
+  const reducedCameraMotion = useSettingsStore((s) => s.reducedCameraMotion);
+  useEffect(() => {
+    i.assist = balanceAssist;
+    i.sensitivity = lookSensitivity;
+    i.steady = reducedCameraMotion;
+  }, [i, balanceAssist, lookSensitivity, reducedCameraMotion]);
   useEffect(()=>{
     soundscape.setPaused(active&&paused);
     return ()=>soundscape.setPaused(false);
@@ -296,7 +306,71 @@ export default function Adventure({active}:{active:boolean}) {
     if(e.pointerId===drag.current?.id)drag.current=null;
   }
   if(active&&racing)return <Rally exit={()=>{setRacing(false);stop(false);}}/>;
-  return <div className={active?"training":"h-full w-full"} data-left={left}>
+  return <GameShell
+    mode="story"
+    paused={active && paused && !journal && !racing}
+    onPauseChange={stop}
+    onRestart={()=>reset()}
+    restartLabel="Reset circuit"
+    disableEscToggle
+    pauseSubtitle={`The Lost Fieldbook · ${pages.size} / 5 · ${sky.time} · ${sky.weather}`}
+    modeSlot={
+      <div className="space-y-2.5 text-xs">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="flex-1 cursor-pointer rounded-xl border border-amber-300/40 bg-amber-400/15 px-3 py-2 font-bold text-amber-100 hover:bg-amber-400/25"
+            onClick={()=>openJournal(true)}
+          >
+            Field journal ({pages.size}/5)
+          </button>
+          <button
+            type="button"
+            className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-3 py-2 font-semibold text-white hover:bg-white/10"
+            onClick={()=>wait(90)}
+          >
+            Wait 3 hours
+          </button>
+        </div>
+        {local && !secrets.found.has(local) && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+            <span className="text-emerald-100/80">
+              Hidden wings · {wings[local].hours[0]}:00–{wings[local].hours[1]}:00 · {wings[local].weather}
+            </span>
+            {openWindow(local,sky) ? (
+              <span className="font-semibold text-amber-300">Nearby</span>
+            ) : (
+              <button
+                type="button"
+                className="cursor-pointer rounded-lg bg-emerald-500/25 px-2 py-1 font-semibold text-emerald-100 hover:bg-emerald-500/40"
+                onClick={()=>wait(nextWindow(local,sky.seconds))}
+              >
+                Wait
+              </button>
+            )}
+          </div>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {stage >= 3 && (
+            <button
+              type="button"
+              className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-3 py-2 font-semibold text-white hover:bg-white/10"
+              onClick={()=>reset(true)}
+            >
+              Return to the fork
+            </button>
+          )}
+          <button
+            type="button"
+            className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-3 py-2 font-semibold text-emerald-100 hover:bg-white/10"
+            onClick={()=>{stop(false);useGardenStore.getState().setZonePanelOpen(true);}}
+          >
+            Garden zones
+          </button>
+        </div>
+      </div>
+    }
+  ><div className={active?"training":"h-full w-full"} data-left={left}>
     <Circuit secrets={secrets} book={book} active={active} player={p} input={i} report={report} capture={capture} audio={sound?audio:null}/>
     {active&&!paused && <>
       <div className="orbit" aria-label="Drag to look around"
@@ -317,7 +391,6 @@ export default function Adventure({active}:{active:boolean}) {
         {trail&&(air.finale||brief)?<div><small>SECRET FLIGHT · {air.recorded?'COMPLETE':air.checked+'/'+9}</small><h1>{skyTitle}</h1></div>:trail?<div><small>CANOPY FLIGHT · {air.found.size}/5</small><h1>{crowns[trail].name}</h1></div>:paths.bloom!=='idle'?<div><small>SECRET MISSION · {paths.bloom==='light'?'Sun Court':paths.bloom==='song'?'Listening Canopy':paths.bloom==='wind'?'Wind Harp':paths.bloom==='dew'||paths.bloom==='water'?'Dew Nursery':'Reed Observatory'}</small><h1>The First Bloom</h1></div>:paths.active?<div><small>SEED PATHS · {paths.visited.size}/5</small><h1>{gardens[paths.active].name}</h1></div>:playing?<div><small>HIDDEN WINGS · FINALE</small><h1>The curator’s song</h1></div>:<div><small>{forest?'THE WHITE FLASH  /  '+Math.max(0,stage)+' OF 6':
           (task.close&&task.id?chapters[task.id].title:getZoneById(zone).shortName+' · FREE ROAM')+' · '+pages.size+'/5'}</small>
         <h1 aria-live="polite">{forest ? goals[stage]??'Entering the clearing…' : task.goal}</h1></div>}
-        <GameDashDrawer activeExperience="adventure" variant="adventure" onBeforeOpen={()=>stop(true)}/>
         <button aria-label="Garden zones" onClick={()=>useGardenStore.getState().setZonePanelOpen(true)}>Zones</button>
         <button aria-label="Pause" onClick={()=>stop(true)}><Pause/></button>
       </header>
@@ -400,8 +473,8 @@ export default function Adventure({active}:{active:boolean}) {
       </div>
       <p className="keys">WASD move · Drag to look · Shift sprint · Space jump / photo · C crouch · E climb · F camera · Esc pause</p>
     </>}
-    {active&&paused && <aside><section>
-      {journal?<><small>FIELD JOURNAL · {pages.size} / 5 PAGES</small>
+    {active&&paused&&journal && <aside><section>
+      <><small>FIELD JOURNAL · {pages.size} / 5 PAGES</small>
         <h1>The Lost Fieldbook</h1>
         <p>{pages.size===5 ? ending : 'A gust scattered the ranger’s notes. Recover a page in each garden to piece together the journey of a seed.'}</p>
         {order.map(id=><div key={id} className="entry">
@@ -462,27 +535,7 @@ export default function Adventure({active}:{active:boolean}) {
         {!saved&&<p>Storage unavailable. Photos last for this visit only.</p>}
         {(stage>=3||pages.has('rainforest'))&&<button className="gold" onClick={()=>reset(true)}>Return to the fork</button>}
         <button onClick={()=>{openJournal(false);stop(false);}}>Keep exploring</button>
-      </>:<>
-      <small>THE LOST FIELDBOOK · {pages.size} / 5</small><h1>Paused</h1>
-      <button className="gold" onClick={()=>setRacing(true)}>Red Earth Rally</button>
-      <button onClick={()=>openJournal(true)}>Field journal</button>
-      <p>Garden time · {sky.time} · {sky.phase} · {sky.weather}</p>
-      <button onClick={()=>wait(90)}>Wait 3 hours</button>
-      {local&&!secrets.found.has(local)&&<>
-        <p>Hidden wings · {wings[local].hours[0]}:00–{wings[local].hours[1]}:00 · {wings[local].weather}</p>
-        {openWindow(local,sky)?<small>Visitor near the story site</small>:
-          <button onClick={()=>wait(nextWindow(local,sky.seconds))}>Wait for rare visitor</button>}
-      </>}
-      <label>Balance assist <input type="checkbox" defaultChecked={i.assist} onChange={e=>{i.assist=e.target.checked;}}/></label>
-      <label>Garden sounds and footsteps <input type="checkbox" checked={sound} onChange={e=>{useGardenStore.getState().toggleAudio();soundscape.setEnabled(e.target.checked);}}/></label>
-      <label>Look sensitivity <input type="range" min=".4" max="2" step=".1" defaultValue={i.sensitivity} onChange={e=>{i.sensitivity=Number(e.target.value);}}/></label>
-      <label>Left-handed controls <input type="checkbox" checked={left} onChange={e=>setLeft(e.target.checked)}/></label>
-      <label>Reduce camera easing <input type="checkbox" defaultChecked={i.steady} onChange={e=>{i.steady=e.target.checked;}}/></label>
-      <button className="gold" onClick={()=>stop(false)}>Resume</button>
-      {stage>=3&&<button onClick={()=>reset(true)}>Return to the fork</button>}
-      <button onClick={()=>reset()}><RotateCcw size={16}/>Reset circuit</button>
-      </>}
-      <button onClick={()=>{stop(false);useGardenStore.getState().setTourControlMode('auto_trail');}}>Follow nearest trail</button>
+      </>
     </section></aside>}
-  </div>;
+  </div></GameShell>;
 }

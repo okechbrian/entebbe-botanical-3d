@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
+import { SettingsSync } from '@/components/shell/SettingsSync';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Entebbe Botanical Gardens 3D — Virtual GIS Tour & Trail Runner',
+  title: 'Entebbe Botanical Gardens 3D',
   description:
-    'Interactive 3D spatial exploration and Temple Run-style trail runner mapped to the real OpenStreetMap trails, rainforest zones, and Lake Victoria shoreline of Entebbe Botanical Gardens, Uganda.',
+    'Interactive 3D exploration, Trail Runner, The White Flash canopy story, and Red Earth Rally mapped to the real trails of Entebbe National Botanical Gardens, Uganda.',
 };
 
 export default function RootLayout({
@@ -14,7 +15,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        <SettingsSync />
+        {children}
+      </body>
     </html>
   );
 }

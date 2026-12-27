@@ -71,3 +71,40 @@ create policy "Public submit community pins"
     and char_length(author) between 1 and 24
     and expires_at > created_at
   );
+
+create table if not exists public.rally_times (
+  id text primary key,
+  name text not null check (char_length(name) between 1 and 24),
+  course text not null check (course in ('Circuit', 'Stage')),
+  car text not null check (char_length(car) between 1 and 32),
+  conditions text not null check (char_length(conditions) between 1 and 32),
+  time_seconds double precision not null check (time_seconds > 0 and time_seconds < 36000),
+  penalty_seconds integer not null default 0 check (penalty_seconds >= 0),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists rally_times_rank_idx
+  on public.rally_times (course, time_seconds asc, created_at asc);
+
+alter table public.rally_times enable row level security;
+
+create policy "Public read rally times"
+  on public.rally_times
+  for select
+  to anon, authenticated
+  using (true);
+
+create policy "Public submit rally times"
+  on public.rally_times
+  for insert
+  to anon, authenticated
+  with check (
+    id ~ '^rally-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    and char_length(name) between 1 and 24
+    and course in ('Circuit', 'Stage')
+    and char_length(car) between 1 and 32
+    and char_length(conditions) between 1 and 32
+    and time_seconds > 0
+    and time_seconds < 36000
+    and penalty_seconds >= 0
+  );

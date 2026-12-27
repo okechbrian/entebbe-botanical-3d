@@ -10,7 +10,7 @@ with sync_playwright() as pw:
     page.route('**/*', lambda r: r.continue_() if r.request.url.startswith(base + '/') else r.abort())
     errors = []
     page.on('pageerror', lambda err: errors.append(str(err)))
-    page.goto(base + '/?roam=rainforest', wait_until='domcontentloaded')
+    page.goto(base + '/explore?roam=rainforest', wait_until='domcontentloaded')
     page.locator('canvas[data-pose]').wait_for()
     canvas = page.locator('canvas[data-pose]').element_handle()
     def walk_to(key,condition):

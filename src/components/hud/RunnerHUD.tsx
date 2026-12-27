@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   AlertTriangle,
   ArrowDown,
@@ -77,7 +78,6 @@ export function RunnerHUD() {
   const triggerJump = useGardenStore((s) => s.triggerJump);
   const triggerSlide = useGardenStore((s) => s.triggerSlide);
   const startRunner = useGardenStore((s) => s.startRunner);
-  const setMode = useGardenStore((s) => s.setMode);
 
   const [missionsExpanded, setMissionsExpanded] = useState(false);
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -603,18 +603,23 @@ export function RunnerHUD() {
                   </div>
                 )}
 
-                <div className="mt-4 flex gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setMode('tour')}
-                    className="flex-1 cursor-pointer rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-medium text-emerald-100 hover:bg-white/10"
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Link
+                    href="/profile"
+                    className="flex flex-1 items-center justify-center rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-semibold text-emerald-100 hover:bg-white/10"
                   >
-                    Explore in 3D Tour
-                  </button>
+                    Leaderboards
+                  </Link>
+                  <Link
+                    href="/"
+                    className="flex flex-1 items-center justify-center rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-semibold text-emerald-100 hover:bg-white/10"
+                  >
+                    Main Menu
+                  </Link>
                   <button
                     type="button"
                     onClick={startRunner}
-                    className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-amber-950 shadow hover:bg-amber-300"
+                    className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2.5 text-xs font-bold text-amber-950 shadow hover:bg-amber-300"
                   >
                     <RotateCcw className="h-4 w-4" />
                     Run Again
