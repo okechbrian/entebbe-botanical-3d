@@ -4,9 +4,9 @@ import { vehicleReflections } from './reflections';
 import { flashes } from './poloElectrics';
 import { useEffect, useMemo } from 'react';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { useFrame, useLoader } from '@react-three/fiber';
+import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import * as T from 'three';
-import { diffuseSky, softDisc } from './light';
+import { diffuseSky, photographicIBL, softDisc } from './light';
 import { atmosphere } from './atmosphere';
 import { windshield } from './windshield';
 import { trails } from './trails';
@@ -14,8 +14,11 @@ import { broken } from './damage';
 import { beamLevel } from './weather';
 import { cockpit } from './cockpit';
 import type { engineAudio } from './engine';
+import { town } from './town';
 import { boardVisibility, garden, gardenFrame } from './garden';
 import { model, carAssets } from './cars';
+import { servicePavilion } from './paddock';
+import type { CarCustomization } from './customization';
 import { chassis, poloId, Race, step, tick, Input } from './race';
 
 export type Session = {
@@ -24,6 +27,7 @@ export type Session = {
   ghost: number[][];
   view: number;
   keys: Set<string>;
+  custom?: CarCustomization;
   sound?: ReturnType<typeof engineAudio>;
 };
 export function read(keys: Set<string>): Input {
@@ -48,6 +52,7 @@ export default function Scene({
   profile: GraphicsProfile;
   setResolution: (dpr: number) => void;
 }) {
+  const renderer = useThree((s) => s.gl);
   const adapt = useMemo(() => resolutionControl(profile), [profile]);
   const { r } = session,
     { track, player } = r;
@@ -58,22 +63,38 @@ export default function Scene({
     ),
   );
   const pilotModel = useLoader(GLTFLoader, '/rally/driver.glb');
-  const surfaces = useLoader(T.TextureLoader, [
+  const loadedTextures = useLoader(T.TextureLoader, [
     '/rally/laterite.webp',
     '/rally/verge.webp',
     '/rally/bark.webp',
     '/rally/fig.webp',
     '/rally/gravel.webp',
+    '/rally/sky/noon.webp',
+    '/rally/sky/evening.webp',
+    '/textures/entebbe-satellite.jpg',
   ]);
-  const world = useMemo(() => garden(track, surfaces, profile.blades), [track, surfaces, profile]);
+  const surfaces = useMemo(() => loadedTextures.slice(0, 5), [loadedTextures]);
+  const noonSky = loadedTextures[5];
+  const eveningSky = loadedTextures[6];
+  const satelliteTex = loadedTextures[7];
+  const world = useMemo(
+    () =>
+      track.city ? town(track, surfaces) : garden(track, surfaces, profile.blades, satelliteTex),
+    [track, surfaces, profile, satelliteTex],
+  );
   const animateGarden = useMemo(() => gardenFrame(world), [world]);
   const showBoards = useMemo(() => boardVisibility(world), [world]);
   const light = useMemo(diffuseSky, []);
+  const ibl = useMemo(
+    () => photographicIBL(renderer, noonSky, eveningSky),
+    [renderer, noonSky, eveningSky],
+  );
   useEffect(
     () => () => {
       light.env.dispose();
+      ibl.dispose();
     },
-    [light],
+    [light, ibl],
   );
   const scene = useMemo(() => {
     const root = new T.Group();
@@ -82,8 +103,14 @@ export default function Scene({
     const interior = cockpit(player.id, pilotModel.scene, profile.mirrorScale);
     root.add(interior.root);
     const glowMaterials: T.MeshBasicMaterial[] = [];
-    const list = assets.map((asset, i) => model(r.drivers[i].id, false, asset.scene));
-    if (!session.garage && session.ghost.length) list.push(model(player.id, true, assets[0].scene));
+    const list = assets.map((asset, i) =>
+      model(r.drivers[i].id, false, asset.scene, i === 0 ? session.custom : undefined),
+    );
+    if (!session.garage && session.ghost.length)
+      list.push(model(player.id, true, assets[0].scene, session.custom));
+    const pavilion = servicePavilion();
+    pavilion.group.visible = session.garage;
+    root.add(pavilion.group);
     const soft = softDisc();
     list.forEach((m, i) => {
       root.add(m.group);
@@ -130,7 +157,7 @@ export default function Scene({
         m.body.add(glow);
       }
     });
-    const air = atmosphere(profile.rain),
+    const air = atmosphere(profile.rain, { noon: noonSky, evening: eveningSky }),
       screen = windshield();
     interior.root.add(screen.glass);
     root.add(air.ambient, air.sky, air.streaks);
@@ -169,6 +196,7 @@ export default function Scene({
     return {
       root,
       flight,
+      pavilion,
       reflections: vehicleReflections(list[0].body, profile.probe),
       ground: trails(r, root),
       interior,
@@ -188,7 +216,7 @@ export default function Scene({
       cabinTime: 0,
       ui: 0,
     };
-  }, [r, player, assets, pilotModel, session.garage, session.ghost.length, profile, world, track]);
+  }, [r, player, assets, pilotModel, session.garage, session.ghost.length, session.custom, profile, world, track, noonSky, eveningSky]);
   useEffect(() => {
     if (session.sound && (r.paused || player.finish)) session.sound.silence();
   }, [session, r.paused, player.finish]);
@@ -308,7 +336,7 @@ export default function Scene({
         });
       });
 
-      if (v && dt && v.speed > 6) {
+      if (v && dt && v.speed > 6 && (!v.street?.paved || v.slip > 0.55 || r.weather.wet > 0.3)) {
         const particle = particles[scene.next++ % particles.length];
         particle.p
           .set(scene.next % 2 ? 0.92 : -0.92, 0.18, 1.63)
@@ -338,6 +366,16 @@ export default function Scene({
     dust.material.color.set('#f5b188').lerp(new T.Color('#aabcca'), r.weather.wet);
     dust.material.opacity = 0.22 - r.weather.wet * 0.065;
     const p = list[0].group.position;
+    if (session.garage && !track.city) {
+      scene.pavilion.group.visible = true;
+      scene.pavilion.align(p, player.yaw);
+    } else {
+      scene.pavilion.group.visible = false;
+    }
+    const targetEnv = r.weather.sky.twilight > 0.35 ? ibl.eveningEnv : ibl.noonEnv;
+    if (worldScene.environment !== targetEnv) {
+      worldScene.environment = targetEnv;
+    }
     const road = scene.road;
     scene.air.update(r.weather, r.time, worldScene, p, sun, road.material);
     scene.flight.update(r.time, player.d, r.weather.sky.daylight, r.weather.sky.rain);
@@ -351,8 +389,10 @@ export default function Scene({
     scene.air.beams.forEach((beam, side) => {
       if (dark || broken(player.damage, side)) beam.intensity = 0;
     });
-    road.material.userData.soil.wet.value = r.weather.wet;
-    road.material.userData.soil.clock.value = r.time;
+    if (!track.city) {
+      road.material.userData.soil.wet.value = r.weather.wet;
+      road.material.userData.soil.clock.value = r.time;
+    }
     const aspect = camera instanceof T.PerspectiveCamera ? camera.aspect : 1;
     if (!r.paused && !session.garage)
       scene.screen.update(r.weather, aspect, dt, player.speed, player.water, player.damage);
@@ -453,8 +493,8 @@ export default function Scene({
   });
   return (
     <>
-      <primitive object={light.env} attach="environment" />
-      <fog attach="fog" args={['#cf9780', 20, 155]} />
+      <primitive object={ibl.noonEnv ?? light.env} attach="environment" />
+      <fog attach="fog" args={['#b6cfe4', 95, 1150]} />
 
       <primitive object={world} />
       <primitive object={scene.root} />

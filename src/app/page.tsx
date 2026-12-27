@@ -336,8 +336,9 @@ export default function TitleMenuPage() {
               </p>
               <p className="text-xs text-[var(--text-muted)]">
                 Trail topology and Lake Victoria shoreline derived from OpenStreetMap GIS data;
-                aerial mosaic sourced from Esri World Imagery. Dedicated to Uganda&apos;s living
-                botanical heritage since 1898.
+                aerial mosaic sourced from Esri World Imagery; photographic equatorial sky
+                panoramas from Poly Haven (CC0). Dedicated to Uganda&apos;s living botanical
+                heritage since 1898.
               </p>
             </div>
           </Panel>

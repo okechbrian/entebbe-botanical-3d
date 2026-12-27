@@ -69,11 +69,11 @@ export function trails(r: Race, root: T.Group) {
       state = wheels[i][k],
       side = Math.sign(w.position.x);
     p.set(w.position.x, 0, w.position.z).applyQuaternion(group.quaternion).add(group.position);
-    const relative = car.yaw + r.track.heading(car.d);
+    const relative = car.yaw + (car.street?.heading ?? r.track.heading(car.d));
     const d = car.d - w.position.z * Math.cos(relative) - w.position.x * Math.sin(relative);
     const lane = car.lane - w.position.z * Math.sin(relative) + w.position.x * Math.cos(relative);
     p.y = r.track.at(d).y + 0.012;
-    const onRoad = Math.abs(lane) < 6.2;
+    const onRoad = Math.abs(lane) < (car.street ? car.street.width / 2 + .8 : 6.2);
     const length = diff.subVectors(p, state.last).length();
     if (!onRoad || !state.active || length > 6 || car.speed < 0.3) {
       state.active = onRoad;
@@ -83,7 +83,7 @@ export function trails(r: Race, root: T.Group) {
     const wet = r.weather.wet,
       water = car.water[k];
     // Submerged tread is hidden by standing water. Resume on the far bank.
-    if (water > 0.2) state.last.copy(p);
+    if (water > 0.2 || (car.street?.paved && car.slip < .45)) state.last.copy(p);
     else if (length > 0.36) {
       const n = mark++ % 2048;
       obj.position.lerpVectors(state.last, p, 0.5);

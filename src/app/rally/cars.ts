@@ -5,6 +5,7 @@ import { fitBody, raceNumbers } from './vehicleBody';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { poloTrim } from './polo';
 import { cars, chassis, poloId } from './race';
+import type { CarCustomization } from './customization';
 
 export const carAssets = [
   '/rally/cobalt.glb',
@@ -12,8 +13,9 @@ export const carAssets = [
   '/rally/ivory.glb',
   '/rally/polo-9n3.glb',
 ];
-export function model(id: number, ghost: boolean, asset: T.Group) {
-  const { paint, stripe } = cars[id],
+export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCustomization) {
+  const paint = custom?.paint ?? cars[id].paint;
+  const { stripe } = cars[id],
     group = new T.Group(),
     body = new T.Group(),
     wheels: T.Group[] = [];
@@ -46,10 +48,10 @@ export function model(id: number, ghost: boolean, asset: T.Group) {
   }
   const lights: T.MeshStandardMaterial[] = [];
   const spec = chassis(id);
-  const kit = { part, paint, lights, ghost };
-  const mount = fitBody(asset, kit, id, stripe);
+  const kit = { part, paint, lights, ghost, plate: custom?.plate };
+  const mount = fitBody(asset, kit, id, stripe, custom);
   if (id === poloId) poloTrim(kit);
-  else raceNumbers(id, part);
+  else raceNumbers(id, part, custom?.plate);
   for (const side of [-1, 1])
     for (const z of [-spec.front, spec.rear]) {
       const wheel = new T.Group();
@@ -94,6 +96,16 @@ export function model(id: number, ghost: boolean, asset: T.Group) {
       node.remove(child);
     }
     for (const [mat, parts] of sets) {
+      const needsColor = parts.some((g) => g.hasAttribute('color'));
+      if (needsColor) {
+        for (const g of parts) {
+          if (!g.hasAttribute('color')) {
+            const count = g.attributes.position.count;
+            const white = new Float32Array(count * 3).fill(1);
+            g.setAttribute('color', new T.BufferAttribute(white, 3));
+          }
+        }
+      }
       const mesh = new T.Mesh(mergeGeometries(parts), mat);
       mesh.castShadow = !ghost && !mat.transparent;
       mesh.receiveShadow = true;

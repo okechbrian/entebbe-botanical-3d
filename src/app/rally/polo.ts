@@ -1,7 +1,7 @@
 import * as T from 'three';
 import type { Kit } from './vehicleBody';
 
-export function poloTrim({ part }: Kit) {
+export function poloTrim({ part, plate: customPlate }: Kit) {
   const rubber = '#0b0d11',
     chrome = '#d4d9dd';
   type P = [number, number, number];
@@ -35,10 +35,11 @@ export function poloTrim({ part }: Kit) {
   badge(0.642, -1.988, -1, 0.079);
   badge(0.837, 1.968, 1, 0.063);
 
+  const plateText = customPlate || 'EBB 106';
   // Ugandan RHD licence plates (white front, yellow rear) + transparent metallic chrome tailgate lettering
   for (const [label, x, y, z, w, h] of [
-    ['EBB 106', 0, 0.474, -2.012, 0.509, 0.111],
-    ['EBB 106', 0, 0.647, 1.973, 0.51, 0.11],
+    [plateText, 0, 0.474, -2.012, 0.509, 0.111],
+    [plateText, 0, 0.647, 1.973, 0.51, 0.11],
     ['P O L O', -0.365, 0.645, 1.972, 0.172, 0.036],
     ['1.6', 0.398, 0.645, 1.974, 0.104, 0.036],
   ] as const) {

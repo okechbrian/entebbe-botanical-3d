@@ -1,11 +1,12 @@
 import { breeze, pennant, type Wind } from './breeze';
 import { bananaLeaf, roadside } from './roadside';
 import * as T from 'three';
+import satelliteMeta from '@/data/satellite-meta.json';
 import { pools } from './mud';
 import { cards, foliage, frond, tuft } from './plants';
 import type { Track } from './race';
 
-export function garden(track: Track, surfaces: T.Texture[], blades = 48) {
+export function garden(track: Track, surfaces: T.Texture[], blades = 48, satellite?: T.Texture) {
   const world = new T.Group();
   const wind: Wind = { clock: { value: 0 }, strength: { value: 1 } };
   world.userData.wind = wind;
@@ -133,12 +134,52 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48) {
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -1.55;
   world.add(ground);
+
+  // Outer 2.4 km Entebbe Peninsula aerial satellite vista + distant forested hills
+  if (satellite) {
+    const satMap = satellite.clone();
+    satMap.colorSpace = T.SRGBColorSpace;
+    satMap.anisotropy = 4;
+    satMap.needsUpdate = true;
+    const satW = satelliteMeta.maxX - satelliteMeta.minX;
+    const satH = satelliteMeta.maxZ - satelliteMeta.minZ;
+    const satPlane = new T.PlaneGeometry(satW, satH, 24, 24);
+    satPlane.rotateX(-Math.PI / 2);
+    const sp = satPlane.attributes.position;
+    const satCx = (satelliteMeta.minX + satelliteMeta.maxX) * 0.5;
+    const satCz = (satelliteMeta.minZ + satelliteMeta.maxZ) * 0.5;
+    for (let i = 0; i < sp.count; i++) {
+      const wx = sp.getX(i) + satCx;
+      const wz = sp.getZ(i) + satCz;
+      const distFromCourse = Math.max(0, Math.hypot(wx - center.x, wz - center.z) - 260);
+      const hill =
+        wx < shore - 20
+          ? T.MathUtils.smoothstep(distFromCourse, 0, 520) *
+            (18 + 14 * Math.sin(wx * 0.009 + wz * 0.007) + 8 * Math.cos(wz * 0.014))
+          : -0.6;
+      sp.setY(i, hill);
+    }
+    satPlane.computeVertexNormals();
+    const outerPeninsula = new T.Mesh(
+      satPlane,
+      new T.MeshLambertMaterial({ map: satMap, color: '#ced6c6' }),
+    );
+    outerPeninsula.position.set(satCx, -1.82, satCz);
+    world.add(outerPeninsula);
+  }
+
+  // Expansive 2.8 km Lake Victoria vista with wind ripples & distant horizon islands
   const water = new T.Mesh(
-    new T.PlaneGeometry(1100, 1200),
-    new T.MeshStandardMaterial({ color: '#5499ad', roughness: 0.18 }),
+    new T.PlaneGeometry(2800, 2800),
+    new T.MeshStandardMaterial({
+      color: '#3f839c',
+      roughness: 0.14,
+      metalness: 0.22,
+      envMapIntensity: 1.35,
+    }),
   );
   water.rotation.x = -Math.PI / 2;
-  water.position.set(shore + 550, -1.4, 200);
+  water.position.set(shore + 1350, -1.42, 180);
   // Small wind ripples break up the lake reflection, sharing the foliage clock.
   water.material.onBeforeCompile = (shader) => {
     shader.uniforms.rippleClock = wind.clock;
@@ -150,11 +191,26 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48) {
       #include <normal_fragment_maps>
       vec3 lakePoint=cameraPosition-inverseTransformDirection(normalize(vViewPosition),viewMatrix)*length(vViewPosition);
       float wave=sin(lakePoint.x*3.7+lakePoint.z*.9+rippleClock*1.9)+.56*sin(lakePoint.z*5.6+lakePoint.x*1.3-rippleClock*2.4);
-      normal=normalize(normal+mat3(viewMatrix)*vec3(wave*.046,0.,wave*.021));
+      normal=normalize(normal+mat3(viewMatrix)*vec3(wave*.048,0.,wave*.024));
     `,
       );
   };
   world.add(water);
+
+  // Distant misty Lake Victoria island silhouettes (1.0 - 1.7 km offshore)
+  const islandMat = new T.MeshLambertMaterial({ color: '#395a4c' });
+  for (const [ix, iz, rx, ry, rz] of [
+    [shore + 980, -320, 260, 26, 150],
+    [shore + 1340, 260, 380, 38, 220],
+    [shore + 1180, 820, 290, 28, 175],
+    [shore + 760, -840, 220, 22, 130],
+  ]) {
+    const islGeo = new T.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const isl = new T.Mesh(islGeo, islandMat);
+    isl.position.set(ix, -2.5, iz);
+    isl.scale.set(rx, ry, rz);
+    world.add(isl);
+  }
   const spill = new T.MeshBasicMaterial({
     transparent: true,
     depthWrite: false,
@@ -249,7 +305,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48) {
       }
       if (d % 6) continue;
       const tree = pos(11 + rand() * 13, 0);
-      if (occupied.has(key(tree.x, tree.z)) || tree.x > water.position.x - 550) continue;
+      if (occupied.has(key(tree.x, tree.z)) || tree.x > shore - 4) continue;
       const h = 4.6 + rand() * 8.4;
       const palm = rand() < (d > 1110 ? 0.58 : 0.22);
       const radius = palm ? 0.23 + rand() * 0.15 : 0.35 + rand() * 0.36;
@@ -578,7 +634,7 @@ export function garden(track: Track, surfaces: T.Texture[], blades = 48) {
       if (depth) mesh.customDepthMaterial = depth;
       // Fine ground cover is beneath the resolution of the secondary cameras.
       if (small) mesh.layers.set(1);
-      mesh.userData.range = small ? (blades < 48 ? 38 : 62) : 155;
+      mesh.userData.range = small ? (blades < 48 ? 42 : 66) : 225;
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       if (mesh.boundingSphere && movement) mesh.boundingSphere.radius += 0.8;

@@ -1,12 +1,14 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import Link from 'next/link';
+import * as T from 'three';
 import { graphicsProfile } from './quality';
 import { Canvas } from '@react-three/fiber';
 import {
   ArrowLeft,
   ArrowRight,
   Camera,
+  Palette,
   Pause,
   SlidersHorizontal,
   Trophy,
@@ -19,6 +21,17 @@ import {
 import { GameShell } from '@/components/shell/GameShell';
 import { useSettingsStore } from '@/lib/store/useSettingsStore';
 import { useGardenStore } from '@/lib/store/useGardenStore';
+import {
+  loadCustomization,
+  POLO_SWATCHES,
+  RALLY_SWATCHES,
+  saveCustomization,
+  sanitizePlate,
+  type CarCustomization,
+  type PaintFinish,
+  type RimTone,
+} from './customization';
+import { RallyMinimap } from './RallyMinimap';
 import { operate, flashes, keyAction, type Switch } from './poloElectrics';
 import { KeyRound, TriangleAlert, Megaphone } from 'lucide-react';
 import { starts, wipers, lamps } from './weather';
@@ -27,6 +40,7 @@ import { engineAudio } from './engine';
 import Scene, { Session } from './Scene';
 import { mode as togglePolo, gearLabel } from './poloDrive';
 import { poloId, cars, race, shift, recover, clock, course, place, Mode } from './race';
+import { DriveMap, streetHint } from './DriveMap';
 import './rally.css';
 
 function best(key: string) {
@@ -51,7 +65,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
     ),
   );
   const [resolution, setResolution] = useState(profile.maxDpr);
-  const [mode, setMode] = useState<Mode>('Circuit'),
+  const [mode, setMode] = useState<Mode | 'Free Drive'>('Circuit'),
     [id, select] = useState(0),
     [attempt, restart] = useState(0);
   const [startIndex, setStartIndex] = useState(0);
@@ -66,8 +80,25 @@ export default function Rally({ exit }: { exit?: () => void }) {
   const [muted, mute] = useState(() => globalMuted);
   const [storageError, fail] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [vehiclePanelOpen, setVehiclePanelOpen] = useState(false);
   const [submitState, setSubmitState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [custom, setCustom] = useState<CarCustomization>(() =>
+    loadCustomization(0, cars[0].paint),
+  );
+  useEffect(() => {
+    setCustom(loadCustomization(id, cars[id].paint));
+  }, [id]);
+  const updateCustom = useCallback(
+    (patch: Partial<CarCustomization>) => {
+      setCustom((prev) => {
+        const next = { ...prev, ...patch };
+        saveCustomization(id, next);
+        return next;
+      });
+    },
+    [id],
+  );
   useEffect(() => {
     mute(globalMuted);
   }, [globalMuted]);
@@ -75,16 +106,17 @@ export default function Rally({ exit }: { exit?: () => void }) {
     setResolution(Math.max(0.75, Math.min(2, profile.maxDpr * resolutionScale)));
   }, [profile.maxDpr, resolutionScale]);
   const { session, previous } = useMemo(() => {
-    const previous = best(key);
+    const previous = track.city ? null : best(key);
     const session: Session = {
       r: race(track, id, startIndex, !!attempt),
       garage: !attempt,
       keys: new Set(),
       view: 1,
       ghost: previous?.trace ?? [],
+      custom,
     };
     return { session, previous };
-  }, [track, id, attempt, key, startIndex]);
+  }, [track, id, attempt, key, startIndex, custom]);
   const { r, garage, keys } = session;
   const { player } = r;
   const eState = player.electric;
@@ -258,7 +290,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
       paused={!garage && r.paused && !finished}
       onPauseChange={setRallyPaused}
       onRestart={start}
-      restartLabel="Restart Run"
+      restartLabel={track.city ? 'Restart Drive' : 'Restart Run'}
       disableEscToggle
       pauseSubtitle={`${cars[id].name} · ${mode} · ${starts[startIndex]?.name ?? ''}`}
       modeSlot={
@@ -278,11 +310,12 @@ export default function Rally({ exit }: { exit?: () => void }) {
               type="button"
               className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-3 py-2 font-semibold text-white hover:bg-white/10"
               onClick={() => {
+                r.paused = false;
                 recover(r);
                 setRallyPaused(false);
               }}
             >
-              ↺ Recover (+5s)
+              ↺ Recover {track.city ? '' : '(+5s)'}
             </button>
           </div>
           {player.damage.revision > 0 && (
@@ -303,8 +336,12 @@ export default function Rally({ exit }: { exit?: () => void }) {
         frameloop={garage || r.paused || finished ? 'demand' : 'always'}
         shadows
         dpr={resolution}
-        camera={{ fov: 57, near: 0.08, far: 230 }}
-        gl={{ antialias: true }}
+        camera={{ fov: 56, near: 0.08, far: 2600 }}
+        gl={{
+          antialias: true,
+          toneMapping: T.ACESFilmicToneMapping,
+          toneMappingExposure: 1.05,
+        }}
       >
         <Scene session={session} refresh={refresh} profile={profile} setResolution={setResolution} />
       </Canvas>
@@ -330,14 +367,14 @@ export default function Rally({ exit }: { exit?: () => void }) {
               <em>RALLY</em>
             </h1>
             <div className="rr-controls">
-              {(['Circuit', 'Stage'] as const).map((m) => (
+              {(['Circuit', 'Stage', 'Free Drive'] as const).map((m) => (
                 <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
-                  {m === 'Stage' ? 'Time trial' : 'Circuit race'}
+                  {m === 'Free Drive' ? m : m === 'Stage' ? 'Time trial' : 'Circuit race'}
                 </button>
               ))}
             </div>
             <p>
-              {track.loop
+              {track.city ? `Kitooro → Kiwafu → Nakiwogo · ${(track.length/1000).toFixed(2)} km` : track.loop
                 ? '3 laps · 2 rivals · ' + Math.round(track.length) + ' m per lap'
                 : 'Solo · 5 zones · 1.98 km' + (previous ? ' · Ghost on' : '')}
             </p>
@@ -367,11 +404,90 @@ export default function Rally({ exit }: { exit?: () => void }) {
                 <ChevronRight />
               </button>
             </div>
+            <button
+              type="button"
+              className="rr-controls-toggle"
+              aria-expanded={customizeOpen}
+              onClick={() => setCustomizeOpen((v) => !v)}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Palette size={14} /> Paint, finish, rims &amp; plate
+              </span>
+              <span>{customizeOpen ? 'Hide' : 'Customize'}</span>
+            </button>
+            {customizeOpen && (
+              <div className="rr-custom-panel" role="region" aria-label="Car customization">
+                <div className="rr-swatches">
+                  {(polo ? POLO_SWATCHES : RALLY_SWATCHES).map((sw) => (
+                    <button
+                      key={sw.hex}
+                      type="button"
+                      title={sw.name}
+                      aria-label={sw.name}
+                      aria-pressed={custom.paint.toLowerCase() === sw.hex.toLowerCase()}
+                      className="rr-swatch"
+                      style={{ background: sw.hex }}
+                      onClick={() => updateCustom({ paint: sw.hex })}
+                    />
+                  ))}
+                  <label className="rr-swatch rr-swatch-picker" title="Custom paint color">
+                    <input
+                      type="color"
+                      aria-label="Custom paint color"
+                      value={custom.paint}
+                      onChange={(e) => updateCustom({ paint: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="rr-chip-row">
+                  {(['gloss', 'metallic', 'matte'] as PaintFinish[]).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      aria-pressed={custom.finish === f}
+                      onClick={() => updateCustom({ finish: f })}
+                    >
+                      {f[0].toUpperCase() + f.slice(1)}
+                    </button>
+                  ))}
+                </div>
+                <div className="rr-chip-row">
+                  {(['silver', 'black', 'gold', 'white'] as RimTone[]).map((rm) => (
+                    <button
+                      key={rm}
+                      type="button"
+                      aria-pressed={custom.rim === rm}
+                      onClick={() => updateCustom({ rim: rm })}
+                    >
+                      {rm[0].toUpperCase() + rm.slice(1)}
+                    </button>
+                  ))}
+                </div>
+                <label className="rr-plate-input">
+                  <span>Plate</span>
+                  <input
+                    type="text"
+                    maxLength={9}
+                    value={custom.plate}
+                    onChange={(e) =>
+                      updateCustom({
+                        plate: sanitizePlate(e.target.value, polo ? 'EBB 106' : `EBB 0${id + 1}`),
+                      })
+                    }
+                  />
+                </label>
+              </div>
+            )}
             <button className="rr-primary" onClick={start}>
-              <Flag size={19} /> Start {track.loop ? 'race' : 'stage'}
+              <Flag size={19} /> Start {track.city ? 'drive' : track.loop ? 'race' : 'stage'}
             </button>
             <p>
-              {previous ? 'Best ' + clock(previous.time) + ' · ' : ''}Reimagined on mapped garden roads
+              {track.city ? (
+                <>Mapped streets · Prototype scenery<br/>
+                  <a className="rr-source" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>
+                  <a className="rr-source" href="/rally/entebbe-drive.json" download>ODbL data</a>
+                </>
+              ) : <>{previous ? 'Best ' + clock(previous.time) + ' · ' : ''}Reimagined on mapped garden roads</>}
             </p>
             <button
               type="button"
@@ -400,11 +516,11 @@ export default function Rally({ exit }: { exit?: () => void }) {
           <header>
             <div>
               <small>
-                {track.loop
+                {track.city ? 'FREE DRIVE' : track.loop
                   ? 'LAP ' + lap + ' / 3   ·   P' + rank + ' / 3'
                   : 'SECTOR ' + (r.splits.length + 1) + ' / 3'}
               </small>
-              {clock(Math.max(0, r.time) + r.penalty)}
+              {track.city ? 'Entebbe' : clock(Math.max(0, r.time) + r.penalty)}
               <span className="rr-env-tag">
                 {r.weather.sky.time} · {r.weather.sky.weather}
               </span>
@@ -431,7 +547,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
               <button aria-label="Change camera" title="Chase / Cockpit / Hood (C)" onClick={changeView}>
                 <Camera />
               </button>
-              <button aria-label="Pause race" onClick={pause}>
+              <button aria-label={track.city ? 'Pause drive' : 'Pause race'} onClick={pause}>
                 <Pause />
               </button>
             </div>
@@ -448,14 +564,14 @@ export default function Rally({ exit }: { exit?: () => void }) {
                   Lights · {lamps[r.weather.lamp]}
                 </button>
                 <button
-                  aria-label="Recover car with five second penalty"
-                  title="Recover car (+5 s)"
+                  aria-label={track.city ? 'Recover car' : 'Recover car with five second penalty'}
+                  title={track.city ? 'Recover car' : 'Recover car (+5 s)'}
                   onClick={() => {
                     recover(r);
                     setVehiclePanelOpen(false);
                   }}
                 >
-                  ↺ Recover +5s
+                  ↺ Recover {track.city ? '' : '+5s'}
                 </button>
               </div>
               {polo && (
@@ -527,10 +643,10 @@ export default function Rally({ exit }: { exit?: () => void }) {
                 )}
             </div>
           )}
-          <div className="rr-progress">
+          {track.city ? <DriveMap player={player} /> : <div className="rr-progress">
             <div style={{ width: Math.max(0, player.d / track.total) * 100 + '%' }} />
-          </div>
-          <div className="rr-note">
+          </div>}
+          <div className={track.city ? "rr-note rr-street" : "rr-note"}>
             {polo && player.drive.timer > 0 ? (
               player.drive.notice
             ) : polo && eState.key !== 'running' ? (
@@ -541,17 +657,17 @@ export default function Rally({ exit }: { exit?: () => void }) {
               ) : (
                 'Starting…'
               )
-            ) : r.time < 0.7 ? (
+            ) : !track.city && r.time < 0.7 ? (
               <b>{r.time < 0 ? Math.ceil(-r.time) : 'GO!'}</b>
             ) : polo && player.manual && player.gear === 0 ? (
               'Neutral · Tap + for D1'
             ) : r.reset ? (
-              'Recovered +5 s'
+              track.city ? 'Back on road' : 'Recovered +5 s'
             ) : r.hit ? (
               faults(player.damage)[0] || 'Impact'
             ) : player.reverse > 0.32 || player.forward < -0.65 ? (
               'Reverse'
-            ) : Math.cos(player.yaw + track.heading(player.d)) < -0.25 ? (
+            ) : track.city ? streetHint(player) : Math.cos(player.yaw + track.heading(player.d)) < -0.25 ? (
               'Wrong way'
             ) : Math.abs(player.lane) > 6 ? (
               'Loose shoulder'
@@ -588,6 +704,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
               +
             </button>
           </div>
+          {!r.paused && !finished && <RallyMinimap race={r} />}
           <footer>
             <div>
               {pedal('ArrowLeft', 'Left', <ArrowLeft />)}

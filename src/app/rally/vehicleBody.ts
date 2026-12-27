@@ -1,4 +1,9 @@
 import * as T from 'three';
+import {
+  finishMaterialParams,
+  RIM_HEX,
+  type CarCustomization,
+} from './customization';
 
 type Part = T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
 export type Kit = {
@@ -13,23 +18,73 @@ export type Kit = {
   paint: string;
   lights: T.MeshStandardMaterial[];
   ghost: boolean;
+  plate?: string;
 };
 
-// The cached Blender asset is immutable. Each racer gets independent dentable
-// buffers and lamp materials, including when the same car is a replay ghost.
+/**
+ * Bake subtle ground-proximity, wheel-arch cavity, and upward sky-visibility Ambient Occlusion
+ * directly into vertex colors so bodywork, sills, grilles, and alloys look grounded instead of flat.
+ */
+function bakeVehicleAO(geo: T.BufferGeometry, isWheel: boolean, wheelZ = 1.227) {
+  const pos = geo.getAttribute('position');
+  if (!pos) return;
+  const norm = geo.getAttribute('normal');
+  const posArr = pos.array as Float32Array;
+  const normArr = norm ? (norm.array as Float32Array) : null;
+  const count = pos.count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const i3 = i * 3;
+    const x = posArr[i3];
+    const y = posArr[i3 + 1];
+    const z = posArr[i3 + 2];
+    let ao: number;
+    if (isWheel) {
+      const t = (x + 0.09) * 5;
+      ao = 0.56 + 0.44 * (t < 0 ? 0 : t > 1 ? 1 : t);
+    } else {
+      let gt = (y - 0.14) / 0.38;
+      gt = gt < 0 ? 0 : gt > 1 ? 1 : gt;
+      const groundAO = 0.64 + 0.36 * gt * gt * (3 - 2 * gt);
+      const ny = normArr ? normArr[i3 + 1] * 0.5 + 0.5 : 0.75;
+      const skyAO = 0.78 + 0.22 * (ny < 0 ? 0 : ny > 1 ? 1 : ny);
+      const dz = Math.abs(z < 0 ? -z : z) - wheelZ;
+      const dy = y - 0.3;
+      const dist = Math.sqrt(dz * dz + dy * dy);
+      let at = (dist - 0.31) / 0.17;
+      at = at < 0 ? 0 : at > 1 ? 1 : at;
+      const archAO = 0.78 + 0.22 * at * at * (3 - 2 * at);
+      ao = groundAO * skyAO * archAO;
+      if (ao < 0.45) ao = 0.45;
+      else if (ao > 1) ao = 1;
+    }
+    colors[i3] = ao;
+    colors[i3 + 1] = ao;
+    colors[i3 + 2] = ao;
+  }
+  geo.setAttribute('color', new T.BufferAttribute(colors, 3));
+}
+
+// The cached Blender/Python asset is immutable. Each racer gets independent dentable
+// buffers, baked AO, custom paint/finish/rims, and independent lamp materials.
 export function fitBody(
   asset: T.Group,
   { part, paint, lights, ghost }: Kit,
   id: number,
   stripe: string,
+  custom?: CarCustomization,
 ) {
+  const activePaint = custom?.paint ?? paint;
+  const activeRim = custom ? RIM_HEX[custom.rim] : id === 0 ? '#efb042' : '#c3c8d0';
+  const paintSpec = custom ? finishMaterialParams(custom.finish) : null;
+
   const finishes: Record<string, string> = {
-    Onyx: paint,
-    Paint: paint,
+    Onyx: activePaint,
+    Paint: activePaint,
     Stripe: stripe,
-    Glass: '#354865',
+    Glass: '#2e415c',
     Rubber: '#0b0d11',
-    Chrome: '#d4d9dd',
+    Chrome: '#d7dce0',
     Trim: '#292d32',
     Rear: '#930316',
     Stop: '#d4161f',
@@ -42,10 +97,23 @@ export function fitBody(
     Cloth: '#636775',
     Leather: '#30333b',
     Tyre: '#202022',
-    Alloy: id === 0 ? '#efb042' : '#c3c8d0',
+    Alloy: activeRim,
     Rotor: '#77797c',
     Tread: '#151518',
   };
+
+  const aoFinishes = new Set([
+    'Onyx',
+    'Paint',
+    'Stripe',
+    'Trim',
+    'Rubber',
+    'Alloy',
+    'Tyre',
+    'Tread',
+    'Rotor',
+  ]);
+
   function mount(wheel?: T.Group, side = 1) {
     if (wheel) wheel.scale.x = side;
     for (const mesh of asset.children) {
@@ -55,45 +123,60 @@ export function fitBody(
       if (!color) throw new Error('Unknown car finish ' + name);
       const geo = mesh.geometry.clone() as T.BufferGeometry;
       geo.applyMatrix4(mesh.matrix);
+      if (!ghost && aoFinishes.has(name)) {
+        bakeVehicleAO(geo, !!wheel, id === 3 ? 1.227 : 1.34);
+      }
       const item = part(geo, color, 0, 0, 0, wheel);
 
       const mat = item.material as T.MeshPhysicalMaterial;
       mat.name = name;
+      if (!ghost && aoFinishes.has(name)) {
+        mat.vertexColors = true;
+      }
+
       if (name === 'Paint' || name === 'Stripe') {
-        mat.metalness = 0.31;
-        mat.clearcoat = 1;
-        mat.clearcoatRoughness = 0.099;
-        mat.roughness = 0.27;
-        mat.envMapIntensity = 1.42;
+        if (paintSpec && name === 'Paint') {
+          Object.assign(mat, paintSpec);
+        } else {
+          mat.metalness = 0.34;
+          mat.clearcoat = 1;
+          mat.clearcoatRoughness = 0.085;
+          mat.roughness = 0.24;
+          mat.envMapIntensity = 1.65;
+        }
       } else if (name === 'Onyx') {
-        mat.color.set('#20242a');
-        mat.metalness = 0.55;
-        mat.roughness = 0.235;
-        mat.clearcoat = 1;
-        mat.clearcoatRoughness = 0.075;
-        mat.envMapIntensity = 3.7;
+        mat.color.set(custom ? activePaint : '#20242a');
+        if (paintSpec) {
+          Object.assign(mat, paintSpec);
+        } else {
+          mat.metalness = 0.56;
+          mat.roughness = 0.22;
+          mat.clearcoat = 1;
+          mat.clearcoatRoughness = 0.07;
+          mat.envMapIntensity = 2.6;
+        }
       } else if (name === 'Glass' || name === 'Lens') {
         mat.transparent = true;
-        mat.opacity = ghost ? 0.14 : name === 'Glass' ? 0.71 : 0.29;
+        mat.opacity = ghost ? 0.14 : name === 'Glass' ? 0.68 : 0.29;
         mat.depthWrite = false;
-        mat.roughness = 0.092;
+        mat.roughness = 0.08;
         mat.clearcoat = 1;
-        mat.envMapIntensity = 2.35;
+        mat.envMapIntensity = 2.4;
         item.castShadow = false;
       } else if (['Alloy', 'Chrome', 'Rotor'].includes(name)) {
-        mat.metalness = 0.76;
-        mat.roughness = name === 'Chrome' ? 0.16 : 0.32;
-        mat.envMapIntensity = 1.92;
+        mat.metalness = name === 'Alloy' && custom?.rim === 'black' ? 0.38 : 0.78;
+        mat.roughness = name === 'Chrome' ? 0.14 : 0.28;
+        mat.envMapIntensity = 2.0;
       } else if (name === 'Stop' || name === 'Rear') {
         mat.clearcoat = 1;
-        mat.roughness = 0.18;
+        mat.roughness = 0.16;
         if (name === 'Stop') {
           mat.emissive.set('#fb1606');
           lights.push(mat);
         }
       } else if (name.startsWith('Signal')) {
-        mat.color.set('#9c806c');
-        mat.roughness = 0.24;
+        mat.color.set('#b48d68');
+        mat.roughness = 0.22;
         mat.clearcoat = 1;
       } else if (name === 'Tyre' || name === 'Tread') {
         mat.roughness = 0.88;
@@ -106,7 +189,8 @@ export function fitBody(
 }
 
 // Event markings stay crisp without baking text into the paint texture.
-export function raceNumbers(id: number, part: Kit['part']) {
+export function raceNumbers(id: number, part: Kit['part'], plateText?: string) {
+  const plateLabel = plateText || 'EBB 0' + (id + 1);
   for (const placement of ['door', 'front', 'back']) {
     const plate = placement !== 'door';
     const front = placement === 'front';
@@ -125,8 +209,8 @@ export function raceNumbers(id: number, part: Kit['part']) {
       ctx.fillText('ENTEBBE', 256, 61);
     }
     ctx.fillStyle = '#121920';
-    ctx.font = plate ? 'bold 91px monospace' : 'italic 900 296px Arial';
-    ctx.fillText((plate ? 'EBB 0' : '0') + (id + 1), 256, plate ? 88 : 344);
+    ctx.font = plate ? 'bold 88px monospace' : 'italic 900 296px Arial';
+    ctx.fillText(plate ? plateLabel : '0' + (id + 1), 256, plate ? 88 : 344, 480);
     const map = new T.CanvasTexture(canvas);
     map.colorSpace = T.SRGBColorSpace;
     for (const side of plate ? [0] : [-1, 1]) {

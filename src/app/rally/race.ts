@@ -1,3 +1,4 @@
+import { cityCourse, locate, type City, type Street } from './city';
 import { electrics, park, electricalStep, engineRuns } from './poloElectrics';
 import { btsDrive, btsRatios, runningGear, selectGear, suspension } from './poloDrive';
 import { climate, tickWeather } from './weather';
@@ -76,7 +77,8 @@ const routes = {
   Circuit: [8, 7, 3, 4, 5, 6, 8],
 };
 export const clamp = MathUtils.clamp;
-export function course(mode: Mode) {
+export function course(mode: Mode | 'Free Drive') {
+  if (mode === 'Free Drive') return cityCourse();
   const loop = mode === 'Circuit',
     ids = routes[mode],
     points: Vector3[] = [],
@@ -134,6 +136,7 @@ export function course(mode: Mode) {
     return -Math.atan2(Math.sin(angle), Math.cos(angle));
   }
   return {
+    city: undefined as City | undefined,
     loop,
     length,
     surface: 'gravel' as 'gravel' | 'asphalt',
@@ -161,6 +164,7 @@ export function vehicle(track: Track, id: number, lane = 0, d = 0) {
     yaw = -track.heading(d);
   return {
     id,
+    street: track.city ? locate(p.x,p.z).road : undefined as Street | undefined,
     lane,
     d,
     x: p.x - lane * Math.cos(yaw),
@@ -200,7 +204,7 @@ export function vehicle(track: Track, id: number, lane = 0, d = 0) {
 }
 export type Driver = ReturnType<typeof vehicle>;
 export function race(track: Track, id: number, start = 0, cold = false) {
-  const player = vehicle(track, id);
+  const player = track.city ? vehicle(track, id, -1.55, 12) : vehicle(track, id);
   if (cold && id === poloId) park(player);
   return {
     track,
@@ -213,7 +217,7 @@ export function race(track: Track, id: number, start = 0, cold = false) {
         ]
       : [player],
     weather: climate(start),
-    time: -3,
+    time: track.city ? 0 : -3,
     paused: false,
     penalty: 0,
     splits: [] as number[],
@@ -227,6 +231,17 @@ export type Race = ReturnType<typeof race>;
 // Progress is measured from the car, never used to set its pose during driving.
 // Stay on adjacent segments so hairpins and the start/finish seam can't skip laps.
 function measure(t: Track, v: Driver) {
+  if (t.city) {
+    const here = locate(v.x, v.z);
+    v.street = here.road;
+    v.lane = here.lane;
+    // Only the bird and camera animation need a position on the reference line.
+    v.d = t.city.distanceAlong(v.x,v.z);
+    v.forward = -Math.sin(v.yaw) * v.vx + Math.cos(v.yaw) * v.vz;
+    v.side = -Math.cos(v.yaw) * v.vx - Math.sin(v.yaw) * v.vz;
+    v.speed = Math.hypot(v.vx, v.vz);
+    return;
+  }
   const scale = t.length / (t.road.length - 1);
   let best = Infinity,
     dist = v.d,
@@ -263,6 +278,12 @@ export function recover(r: Race) {
   const d = Math.max(0, r.player.d - 3);
   for (const offset of [0, -3, 3]) {
     const pose = vehicle(r.track, r.player.id, offset, d);
+    if (r.track.city) {
+      const {road,x,z} = locate(r.player.x,r.player.z);
+      const backwards = Math.cos(r.player.yaw + road.heading) < 0;
+      const yaw = -road.heading + (backwards ? Math.PI : 0);
+      Object.assign(pose, { x, z, yaw, lane: 0, street: road, d: r.player.d });
+    }
     if (r.drivers.slice(1).every((b) => Math.hypot(b.x - pose.x, b.z - pose.z) > 4.6)) {
       Object.assign(r.player, pose, {
         electric: r.player.electric,
@@ -274,7 +295,7 @@ export function recover(r: Race) {
         mud: r.player.mud,
         damage: r.player.damage,
       });
-      r.penalty += 5;
+      if (!r.track.city) r.penalty += 5;
       r.reset = 1.5;
       return;
     }
@@ -352,7 +373,7 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
   v.lock =
     steerLimit(Math.abs(forward)) * (v.steering * (1 - 0.13 * damage.front) + 0.085 * damage.alignment);
   const polo = v.id === poloId,
-    gravel = t.surface === 'gravel';
+    gravel = v.street ? !v.street.paved : t.surface === 'gravel';
   let engine: number, brake: number;
   if (polo) {
     engine = btsDrive(v, input, forward, step);
@@ -373,8 +394,9 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
         : 0;
     brake = input.brake && !backing ? clamp(forward / step, -12, 12) : 0;
   }
-  const relative = v.yaw + t.heading(v.d);
-  const surface = (x: number) => 1 - 0.49 * clamp((Math.abs(x) - 4.25) / 2.2, 0, 1);
+  const relative = v.yaw + (v.street?.heading ?? t.heading(v.d));
+  const halfRoad = v.street ? v.street.width / 2 : 4.25;
+  const surface = (x: number) => 1 - 0.49 * clamp((Math.abs(x) - halfRoad) / 2.2, 0, 1);
   let ax = 0,
     ay = 0,
     moment = 0,
@@ -392,7 +414,7 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     const axle = v.d + Math.cos(relative) * z;
     const k = front ? 0 : 1;
     for (const side of [-1, 1]) {
-      v.water[k + side + 1] = depth(
+      v.water[k + side + 1] = t.city ? 0 : depth(
         t,
         axle - side * spec.halfTrack * Math.sin(relative),
         lane + side * spec.halfTrack * Math.cos(relative),
@@ -401,7 +423,7 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     }
     const water = (v.water[k] + v.water[k + 2]) * 0.5;
     const distance = v.speed * step;
-    v.mud += (1 - v.mud) * distance * wet * (0.0035 + 0.017 * water + 0.005 * v.slip);
+    if (!v.street?.paved) v.mud += (1 - v.mud) * distance * wet * (0.0035 + 0.017 * water + 0.005 * v.slip);
     const grip =
       (surface(lane - spec.halfTrack * Math.cos(relative)) +
         surface(lane + spec.halfTrack * Math.cos(relative))) *
@@ -569,7 +591,7 @@ function barriers(
   return walls;
 }
 function hitWalls(t: Track, v: Driver) {
-  for (const wall of t.walls) {
+  for (const wall of t.city ? t.city.contacts(v.x,v.z) : t.walls) {
     const { x, z, endX, endZ } = wall;
     if (
       v.x < Math.min(x, endX) - 3 ||
@@ -624,12 +646,13 @@ export function tick(r: Race, input: Input) {
     if (v.finish) continue;
     hitWalls(track, v);
     measure(track, v);
-    if (v.d >= track.total - 0.001 && Math.abs(v.lane) < 6.5 && v.forward > 0) {
+    if (!track.city && v.d >= track.total - 0.001 && Math.abs(v.lane) < 6.5 && v.forward > 0) {
       v.finish = r.time + (v === player ? r.penalty : 0);
       v.d = track.total;
     }
   }
   r.hit = player.impact;
+  if (track.city) return;
   if (player.d >= track.splits[r.splits.length]) r.splits.push(r.time + r.penalty);
   if (!track.loop && r.trace.length < 6000 && r.time >= r.trace.length * 0.1)
     r.trace.push([player.d, player.x, player.z, player.yaw, player.travel]);

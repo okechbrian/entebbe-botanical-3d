@@ -1,6 +1,14 @@
 import * as T from 'three';
 import type { Track } from './race';
 
+/**
+ * High Pass-inspired multi-layered red-earth rally road shader:
+ * - Compacted dark dual tyre tracks with realistic smoother specular sheen
+ * - Fine micro-aggregate gravel normal/roughness modulation
+ * - Subtle transverse ruts & surface cracks
+ * - Soft feathered shoulder transition blending red laterite organically into the grass verge
+ * - Dynamic rain basins & animated wind-rippled puddles
+ */
 export function pools(mat: T.MeshStandardMaterial, t: Track) {
   const wet = { value: 0 },
     clock = { value: 0 };
@@ -15,15 +23,29 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
           `
     #include <map_fragment>
     float u=(vMapUv.y*14.0-${t.loop ? '0.0' : '1.0'})*${(Math.round(t.length / 19) / (t.road.length - 1)).toFixed(9)};
-    // Modulate the baked tile over much longer distances. Keep basin coordinates
-    // independent so the visible standing water follows the tyre simulation.
+    float edgeDist=abs(vMapUv.x-0.5);
+    // Long-wavelength laterite clay variation
     float clay=texture2D(map,vec2(.27+.38*vMapUv.x,vMapUv.y*.219)).r;
     float sweep=.5+.5*sin(vMapUv.y*1.73+vMapUv.x*5.2);
-    diffuseColor.rgb*=clamp(.85+.37*clay+.08*(sweep-.5),.82,1.16);
-    // Fine aggregate follows the road, fading into the grassy shoulders.
+    diffuseColor.rgb*=clamp(.84+.36*clay+.08*(sweep-.5),.80,1.16);
+
+    // Compacted twin wheel-track grooves (left track at 0.34, right track at 0.66)
+    float trackL=exp(-pow((vMapUv.x-0.34)/0.078,2.0));
+    float trackR=exp(-pow((vMapUv.x-0.66)/0.078,2.0));
+    float wheelRut=clamp(trackL+trackR,0.0,1.0);
+    diffuseColor.rgb*=1.0-0.19*wheelRut;
+
+    // Fine aggregate gravel & subtle longitudinal washboard ruts
     vec3 grit=texture2D(bumpMap,vBumpMapUv).rgb;
-    float gravelMix=(1.-smoothstep(.36,.46,abs(vMapUv.x-.5)))*(.48+.24*sweep);
-    diffuseColor.rgb*=mix(vec3(1.),clamp(grit*vec3(2.3,6.1,16.),.34,1.95),gravelMix);
+    float gravelMix=(1.-smoothstep(.35,.47,edgeDist))*(.52+.24*sweep);
+    diffuseColor.rgb*=mix(vec3(1.),clamp(grit*vec3(2.2,5.6,14.5),.38,1.88),gravelMix);
+
+    // Soft feathered shoulder blend into sandy-ochre & grassy verge (eliminates harsh road edges)
+    float shoulderBlend=smoothstep(0.39,0.50,edgeDist);
+    vec3 vergeTone=vec3(0.32,0.38,0.20)*(0.75+0.45*clay);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vergeTone,shoulderBlend*0.88);
+
+    // Dynamic standing rain basins & wet silt darkening
     float cell=mod(floor(u),7.);
     float x=(vMapUv.x-.5)*12.6-(mod(cell*5.+4.,7.)-3.);
     float y=(fract(u)-.5)*19.;
@@ -39,8 +61,11 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
-    roughnessFactor=mix(roughnessFactor,.58+.37*grit.r,gravelMix*soilWet);
- roughnessFactor=mix(roughnessFactor,.095,pool);`,
+    // Compacted wheel tracks polish slightly smoother than loose gravel crown & shoulder
+    roughnessFactor=mix(roughnessFactor,0.56,wheelRut*0.55);
+    roughnessFactor=mix(roughnessFactor,.54+.36*grit.r,gravelMix*soilWet);
+    roughnessFactor=mix(roughnessFactor,0.94,shoulderBlend);
+    roughnessFactor=mix(roughnessFactor,.085,pool);`,
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -54,7 +79,7 @@ export function pools(mat: T.MeshStandardMaterial, t: Track) {
   };
 }
 
-// Object-space flecks stay attached through wheel spin, body roll and suspension motion.
+// Object-space mud/laterite spray flecks stay attached through wheel spin, body roll, and suspension motion.
 export function coat(materials: Iterable<T.MeshStandardMaterial>) {
   const mud = { value: 0 };
   for (const mat of materials) {

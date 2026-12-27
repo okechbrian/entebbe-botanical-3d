@@ -52,6 +52,8 @@ export function roadside(
   for (const g of [stone, pole, flower]) g.userData.fine = true;
   const colors = ['#e06827', '#fdb733', '#cf4247', '#f8db8f'];
   const boulders = ['#795848', '#b7966c', '#735e4c', '#ab8058'];
+
+  // Fallen tropical leaves near the road shoulders
   for (let d = 0; d < t.length; d += 5) {
     const yaw = t.heading(d);
     const side = Math.sin(d * 87.11) > 0 ? 1 : -1;
@@ -73,6 +75,32 @@ export function roadside(
       );
     }
   }
+
+  // Fast O(1) spatial grid of road points so guardrail/kerb clearance checks stay instant on 2 km stages
+  const roadGrid = new Map<string, T.Vector3[]>();
+  const cellOf = (x: number, z: number) => `${Math.floor(x / 8)},${Math.floor(z / 8)}`;
+  for (let i = 0; i < t.road.length; i += 2) {
+    const pt = t.road[i];
+    const k = cellOf(pt.x, pt.z);
+    const bucket = roadGrid.get(k);
+    if (bucket) bucket.push(pt);
+    else roadGrid.set(k, [pt]);
+  }
+  function awayFromRoad(pt: T.Vector3, minDistSq: number): boolean {
+    const cx = Math.floor(pt.x / 8),
+      cz = Math.floor(pt.z / 8);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const bucket = roadGrid.get(`${cx + dx},${cz + dz}`);
+        if (!bucket) continue;
+        for (const q of bucket) {
+          if ((q.x - pt.x) ** 2 + (q.z - pt.z) ** 2 < minDistSq) return false;
+        }
+      }
+    }
+    return true;
+  }
+
   let lastTurn = -32;
   for (let d = 0; d < t.length; d += 3) {
     const p = t.at(d),
@@ -84,6 +112,26 @@ export function roadside(
         p.z + Math.sin(yaw) * x + Math.cos(yaw) * z,
       );
     const turn = t.turn(d, 14);
+
+    // High Pass-style continuous metallic W-beam guardrails along outside of medium/sharp bends
+    if (Math.abs(turn) > 0.24) {
+      const outSide = -Math.sign(turn);
+      const railPos = pos(outSide * 7.42, 0.56);
+      if (awayFromRoad(railPos, 7.05 ** 2)) {
+        // Steel post + upper/lower W-beam metallic rail flanges
+        place(cube, pos(outSide * 7.52, 0.36), 0.11, 0.78, 0.11, '#788088', yaw);
+        place(cube, railPos, 0.09, 0.28, 3.15, '#c8d0d6', yaw);
+        place(cube, pos(outSide * 7.36, 0.56), 0.04, 0.09, 3.15, '#9ea6ae', yaw);
+      }
+      // Stacked laterite-stone drainage kerb along the inside embankment of corners
+      const inSide = Math.sign(turn);
+      const kerbPos = pos(inSide * 7.35, 0.24);
+      if (awayFromRoad(kerbPos, 7.05 ** 2)) {
+        place(cube, kerbPos, 0.42, 0.48, 3.05, '#735645', yaw);
+        place(cube, pos(inSide * 7.35, 0.51), 0.48, 0.08, 3.08, '#957a64', yaw);
+      }
+    }
+
     if (Math.abs(turn) > 0.36 && d - lastTurn > 25) {
       // Face oncoming traffic from the outside of each bend.
       const sign = Math.sign(turn);
@@ -101,8 +149,6 @@ export function roadside(
                 -sign * 7.57 * Math.sin(tangent) - recess * Math.cos(tangent),
               ),
             );
-        // Hairpins and nearby parallel sections can put the outside verge on
-        // another stretch of road. Include the board width and sample spacing.
         const board = offset(1.52);
         if (t.road.some((q) => (q.x - board.x) ** 2 + (q.z - board.z) ** 2 < 7.1 ** 2)) continue;
         const facing = tangent + sign * 0.22;
@@ -122,16 +168,18 @@ export function roadside(
       }
       lastTurn = d;
     }
+
     for (const s of [-1, 1]) {
-      if (random() < 0.68) {
+      // Embedded roadside laterite boulders & rock outcrops along road cuts
+      if (random() < 0.72) {
         for (let k = 0; k < 3; k++) {
-          const r = 0.046 + random() ** 2 * 0.19;
+          const r = 0.055 + random() ** 2 * 0.28;
           place(
             stone,
-            pos(s * (6.24 + random() * 1.29), r * 0.21 - 0.036, random() * 2),
+            pos(s * (6.35 + random() * 1.45), r * 0.22 - 0.036, random() * 2),
             r,
-            r * 0.54,
-            r * 0.81,
+            r * 0.58,
+            r * 0.84,
             boulders[k],
             random() * 6,
             random() * 0.26,
@@ -170,7 +218,8 @@ export function roadside(
         }
       }
     }
-    // Small open-sided shelters sit beyond the barriers in clearings.
+
+    // Small open-sided Ugandan botanical bandhas / shelters sit beyond the barriers in clearings.
     if (d % 111 === 24) {
       for (const x of [17, -17]) {
         if (!clear(pos(x, 0))) continue;
@@ -181,7 +230,6 @@ export function roadside(
           place(lantern, pos(x, 2.68), 1.64, 1.57, 1.64, '#ffde95', yaw);
           place(cube, pos(x, 3.005), 0.52, 0.17, 0.52, '#37261f', yaw);
         }
-        // Cross rails, slatted seats and a low step below the shelter eaves.
         for (const side of [-1, 1]) {
           place(cube, pos(x, 1.33, side * 2), 4.1, 0.1, 0.12, '#885d40', yaw);
           for (let i = -3; i <= 3; i++)

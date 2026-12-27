@@ -1,8 +1,14 @@
 import * as T from 'three';
 import { beamLevel, type Climate } from './weather';
 
-export function atmosphere(rainBudget = 1800) {
+export function atmosphere(
+  rainBudget = 1800,
+  skies?: { noon: T.Texture; evening: T.Texture },
+) {
   const ambient = new T.HemisphereLight();
+  const fallbackTex = new T.DataTexture(new Uint8Array([140, 175, 215, 255]), 1, 1);
+  fallbackTex.needsUpdate = true;
+
   const uniforms = {
     sun: { value: new T.Vector3() },
     day: { value: 1 },
@@ -10,18 +16,25 @@ export function atmosphere(rainBudget = 1800) {
     overcast: { value: 0 },
     time: { value: 0 },
     haze: { value: new T.Color() },
+    hasPhoto: { value: skies ? 1 : 0 },
+    noonMap: { value: skies?.noon ?? fallbackTex },
+    eveningMap: { value: skies?.evening ?? fallbackTex },
   };
+
+  // Multi-kilometer sky dome (2200 m radius) matching High Pass's long horizon scale
   const sky = new T.Mesh(
-    new T.SphereGeometry(148, 36, 18),
+    new T.SphereGeometry(2200, 48, 24),
     new T.ShaderMaterial({
       uniforms,
       side: T.BackSide,
       depthWrite: false,
+      fog: false,
       vertexShader: `varying vec3 ray;
  void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `varying vec3 ray;
  uniform vec3 sun,haze;
- uniform float day,gold,overcast,time;
+ uniform float day,gold,overcast,time,hasPhoto;
+ uniform sampler2D noonMap,eveningMap;
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
  float noise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -29,28 +42,37 @@ export function atmosphere(rainBudget = 1800) {
  void main(){
  vec3 d=normalize(ray);
  float h=max(0.,d.y);
+ // Photographic Poly Haven CC0 equirectangular sky sampling
+ vec2 eqUv=vec2(atan(d.z,d.x)/(6.2831853)+0.5, asin(clamp(d.y,-1.,1.))/3.14159265+0.5);
+ vec3 pNoon=texture2D(noonMap,eqUv).rgb;
+ vec3 pEve=texture2D(eveningMap,eqUv).rgb;
+ vec3 photoSky=mix(pNoon,pEve,clamp(gold*0.92,0.,1.));
+ // Desaturate & soften photo sky under overcast/storm or night
+ float luma=dot(photoSky,vec3(0.299,0.587,0.114));
+ photoSky=mix(photoSky,vec3(luma)*0.72,overcast*0.65);
+ photoSky*=mix(0.06,1.08,day);
+
+ // Procedural fallback sky + night stars
  vec3 zen=mix(vec3(.004,.009,.04),vec3(.045,.23,.62),day);
  zen=mix(zen,vec3(.26,.16,.29),gold*.72);
- vec3 col=mix(haze,zen,smoothstep(0.,.47,h));
+ vec3 procCol=mix(haze,zen,smoothstep(0.,.47,h));
+ vec3 col=mix(procCol,photoSky,hasPhoto*smoothstep(-0.02,0.09,d.y));
+
  float star=step(.997,hash(floor(d.xz/(h+.36)*385.)));
  col+=star*(1.-day)*smoothstep(.03,.35,h)*.82;
  float facing=dot(d,sun);
- col+=vec3(1.,.65,.28)*(pow(max(facing,0.),16.)*.52+smoothstep(.9992,.9996,facing)*3.)*day;
+ col+=vec3(1.,.72,.38)*(pow(max(facing,0.),18.)*.45+smoothstep(.9992,.9996,facing)*2.4)*day*(1.-overcast*0.8);
  col+=vec3(.69,.78,1.)*(.18*pow(max(-facing,0.),64.)+smoothstep(.999,.9996,-facing))*(1.-day);
- vec2 q=d.xz/(h+.14)*1.85+vec2(time*.019,0.);
- float cloud=noise(q)*.52+noise(q*2.5)*.26+noise(q*6.)*.14+noise(q*13.)*.08;
- vec3 vapor=mix(vec3(.042,.059,.095),vec3(.96,.94,.92),day)*(.47+cloud*.63)*(1.-overcast*.58);
- col=mix(col,vapor,smoothstep(.51-overcast*.43,.71-overcast*.38,cloud)*smoothstep(.01,.19,h));
- // Low, overlapping ridgelines beyond the fogged tree line. Keep the lake horizon lower.
+
+ // Distant Lake Victoria peninsula & island ridgelines beyond the fogged horizon
  float land=1.-smoothstep(.23,.94,d.x);
- float ridgeA=.023+.022*noise(d.xz*13.)+land*(.045+.108*noise(d.xz*4.7));
- float ridgeB=.011+.016*noise(d.xz*18.)+land*(.022+.068*noise(d.xz*7.3+6.));
- float trees=noise(d.xz*218.)*.009+noise(d.xz*72.)*.013;
- vec3 forest=mix(vec3(.008,.017,.031),vec3(.052,.15,.103),day);
- float air=1.-.58*overcast;
- col=mix(col,mix(haze,forest,.39),air*(1.-smoothstep(ridgeA,ridgeA+.004,d.y)));
- col=mix(col,mix(haze,forest,.64),air*(1.-smoothstep(ridgeB+trees,ridgeB+trees+.002,d.y)));
- col=mix(haze,col,smoothstep(-.012,.034,d.y));
+ float ridgeA=.016+.018*noise(d.xz*11.)+land*(.036+.082*noise(d.xz*4.2));
+ float ridgeB=.008+.012*noise(d.xz*16.)+land*(.018+.052*noise(d.xz*6.8+6.));
+ vec3 forest=mix(vec3(.008,.017,.031),vec3(.065,.14,.11),day);
+ float air=1.-.55*overcast;
+ col=mix(col,mix(haze,forest,.32),air*(1.-smoothstep(ridgeA,ridgeA+.004,d.y)));
+ col=mix(col,mix(haze,forest,.52),air*(1.-smoothstep(ridgeB,ridgeB+.002,d.y)));
+ col=mix(haze,col,smoothstep(-.018,.045,d.y));
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -58,6 +80,7 @@ export function atmosphere(rainBudget = 1800) {
     }),
   );
   sky.renderOrder = -10;
+
   const points = new Float32Array(rainBudget * 6);
   const geo = new T.BufferGeometry();
   const position = new T.BufferAttribute(points, 3).setUsage(T.DynamicDrawUsage);
@@ -67,18 +90,21 @@ export function atmosphere(rainBudget = 1800) {
     new T.LineBasicMaterial({ transparent: true, color: '#d3eaff', depthWrite: false }),
   );
   streaks.frustumCulled = false;
+
   const beams = [-1, 1].map((side) => {
     const beam = new T.SpotLight('#ffedc8', 0, 65, 0.36, 0.88, 1.28);
     beam.position.set(side * 0.69, 0.69, -2.28);
     return beam;
   });
-  const night = new T.Color('#263953'),
-    blue = new T.Color('#c1daee'),
-    mist = new T.Color('#adb8c6'),
-    gold = new T.Color('#fdad71');
+
+  const night = new T.Color('#1c2c42'),
+    blue = new T.Color('#b6cfe4'),
+    mist = new T.Color('#a4b3c0'),
+    gold = new T.Color('#f4a96c');
   const moon = new T.Color('#99baff'),
-    warm = new T.Color('#ffb369'),
-    white = new T.Color('#fff8e4');
+    warm = new T.Color('#ffb266'),
+    white = new T.Color('#fff9ec');
+
   function update(
     w: Climate,
     time: number,
@@ -91,7 +117,6 @@ export function atmosphere(rainBudget = 1800) {
     const d = a.daylight,
       clouds = Math.max(a.rain, a.clouds * (0.77 - 0.48 * a.twilight));
     const elev = a.elevation;
-    // Use one direction for the sky disc, direct light and the shadow camera.
     const direction = uniforms.sun.value
       .set(-Math.cos(a.angle), elev, 0.34 * Math.cos(a.angle))
       .normalize();
@@ -99,52 +124,63 @@ export function atmosphere(rainBudget = 1800) {
     uniforms.gold.value = a.twilight;
     uniforms.overcast.value = clouds;
     uniforms.time.value = time;
+
     const horizon = uniforms.haze.value
       .copy(night)
       .lerp(blue, d)
-      .lerp(gold, a.twilight * 0.88 * (1 - clouds * 0.65) * (0.52 + 0.48 * d))
-      .lerp(mist, clouds * (0.06 + 0.73 * d));
+      .lerp(gold, a.twilight * 0.85 * (1 - clouds * 0.65) * (0.52 + 0.48 * d))
+      .lerp(mist, clouds * (0.06 + 0.72 * d));
     sky.position.copy(center);
+
+    // Multi-kilometer aerial perspective fog in clear sun, tightening naturally in mist/rain
     if (scene.fog instanceof T.Fog) {
       scene.fog.color.copy(horizon);
-      scene.fog.near = 31 - a.mist * 19 - a.rain * 8;
-      scene.fog.far = 147 - a.mist * 52 - a.rain * 57;
+      scene.fog.near = 95 - a.mist * 58 - a.rain * 42;
+      scene.fog.far = 1150 - a.mist * 760 - a.rain * 820;
     }
-    scene.environmentIntensity = 0.14 + 0.72 * d - 0.09 * clouds;
+
+    scene.environmentIntensity = 0.22 + 0.88 * d - 0.14 * clouds;
     sun.color
       .copy(moon)
       .lerp(white, d)
       .lerp(warm, Math.max(a.twilight, d * (1 - elev) * 0.42) * (1 - clouds * 0.7));
-    // Dim direct light at the horizon while swapping solar and lunar directions.
     const direct = T.MathUtils.smoothstep(Math.abs(elev), 0, 0.23);
-    sun.intensity = (0.42 + 3.16 * d) * (1 - 0.79 * clouds) * direct;
+    sun.intensity = (0.42 + 3.05 * d) * (1 - 0.76 * clouds) * direct;
+    sun.position.copy(center).addScaledVector(direction, 48);
     sun.target.position.copy(center);
-    sun.position.copy(center).addScaledVector(direction, elev < 0 ? -48 : 48);
-    ambient.color.copy(moon).lerp(blue, d);
-    ambient.groundColor.set('#bea58c').lerp(moon, (1 - d) * 0.65);
-    ambient.intensity = 0.49 + d * (1.22 - 0.32 * clouds) + 0.28 * (1 - direct);
-    road.roughness = 0.91 - w.wet * 0.61;
-    road.color.setRGB(1 - w.wet * 0.52, 1 - w.wet * 0.49, 1 - w.wet * 0.44);
-    const power = beamLevel(w);
-    beams.forEach((beam, i) => {
-      beam.intensity = power * (w.lamp === 1 ? 680 : 345);
-      beam.angle = w.lamp === 1 ? 0.226 : 0.332;
-      beam.target.position.set((i ? 1 : -1) * 1.7, w.lamp === 1 ? -0.03 : -0.55, -17);
+    sun.target.updateMatrixWorld();
+
+    ambient.color.copy(horizon);
+    ambient.groundColor.set('#2c3024').lerp(new T.Color('#13191a'), 1 - d);
+    ambient.intensity = 0.26 + 0.74 * d;
+
+    const lampPower = beamLevel(w);
+    beams.forEach((b, i) => {
+      b.intensity = lampPower * 34;
+      b.target.position.set((i ? 0.55 : -0.55) * 0.9, -0.35, -24);
+      b.target.updateMatrixWorld();
     });
-    streaks.visible = a.rain > 0.005;
-    if (streaks.visible) {
-      const n = Math.floor(a.rain * rainBudget);
-      geo.setDrawRange(0, n * 2);
-      streaks.material.opacity = 0.19 + a.rain * 0.19;
-      for (let i = 0; i < n; i++) {
-        const x = center.x + ((i * 13.783 + time * 2 - center.x + 30000) % 28) - 14;
-        const z = center.z + ((i * 4.723 + time - center.z + 30000) % 28) - 14;
-        const y = center.y + ((i * 7.17 - time * 17 - center.y + 30000) % 14) - 4;
-        position.setXYZ(i * 2, x, y, z);
-        position.setXYZ(i * 2 + 1, x + 0.049, y - 0.39, z + 0.02);
+
+    road.roughness = 0.86 - w.wet * 0.28;
+    const drops = Math.floor(rainBudget * a.rain);
+    streaks.visible = drops > 0;
+    if (drops > 0) {
+      for (let i = 0; i < drops; i++) {
+        const s = i * 6;
+        const rx = ((i * 73.13) % 44) - 22;
+        const rz = ((i * 41.79) % 44) - 22;
+        const ry = 18 - ((time * 24 + i * 3.17) % 20);
+        points[s] = center.x + rx;
+        points[s + 1] = center.y + ry;
+        points[s + 2] = center.z + rz;
+        points[s + 3] = center.x + rx - 0.18;
+        points[s + 4] = center.y + ry - 0.92;
+        points[s + 5] = center.z + rz - 0.12;
       }
       position.needsUpdate = true;
+      geo.setDrawRange(0, drops * 2);
     }
   }
+
   return { ambient, sky, streaks, beams, update };
 }

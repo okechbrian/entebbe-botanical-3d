@@ -1,0 +1,167 @@
+import { layout } from './streetscape';
+import { MathUtils, Vector3 } from 'three';
+import map from '../../../public/rally/entebbe-drive.json';
+import type { Wall } from './race';
+
+export const streets = map.streets.map((row) => {
+  const [x, z, endX, endZ, id, , width, paved, main, start, end] = row as number[];
+  return {
+    x,
+    z,
+    endX,
+    endZ,
+    id,
+    name: String(row[5]),
+    width,
+    paved,
+    main,
+    start,
+    end,
+    heading: Math.atan2(endX - x, endZ - z),
+  };
+});
+export type Street = (typeof streets)[number];
+export const spine = map.spine;
+export const buildings = map.buildings;
+
+// Index once, including a margin so contacts across cell seams are continuous.
+function index<T extends Omit<Wall, 'y'>>(lines: T[], margin: number) {
+  const cells = new Map<number, T[]>();
+  const key = (x: number, z: number) => x * 10000 + z;
+  for (const line of lines) {
+    const { x, z, endX, endZ } = line;
+    for (
+      let i = Math.floor((Math.min(x, endX) - margin) / 32);
+      i <= Math.floor((Math.max(x, endX) + margin) / 32);
+      i++
+    )
+      for (
+        let j = Math.floor((Math.min(z, endZ) - margin) / 32);
+        j <= Math.floor((Math.max(z, endZ) + margin) / 32);
+        j++
+      ) {
+        const k = key(i, j);
+        if (!cells.has(k)) cells.set(k, []);
+        cells.get(k)!.push(line);
+      }
+  }
+  return (x: number, z: number) => cells.get(key(Math.floor(x / 32), Math.floor(z / 32))) ?? [];
+}
+
+const nearby = index(streets, 32);
+export function locate(x: number, z: number) {
+  let best = Infinity,
+    road = streets[0],
+    px = 0,
+    pz = 0,
+    sign = 1;
+  function search(lines: Street[]) {
+    for (const s of lines) {
+      const dx = s.endX - s.x,
+        dz = s.endZ - s.z;
+      const t = MathUtils.clamp(((x - s.x) * dx + (z - s.z) * dz) / (dx * dx + dz * dz), 0, 1);
+      const a = s.x + t * dx,
+        b = s.z + t * dz;
+      const d = (x - a) ** 2 + (z - b) ** 2;
+      if (d < best) {
+        best = d;
+        road = s;
+        px = a;
+        pz = b;
+        sign = (z - b) * dx - (x - a) * dz < 0 ? -1 : 1;
+      }
+    }
+  }
+  search(nearby(x, z));
+  if (best > 32 ** 2) search(streets);
+  return { road, x: px, z: pz, lane: sign * Math.sqrt(best) };
+}
+
+export function cityNetwork() {
+  const walls: Wall[] = [],
+    gates: Wall[] = [];
+  for (const house of buildings) {
+    for (let i = 1; i < house.length; i += 2) {
+      const j = i + 2 < house.length ? i + 2 : 1;
+      walls.push({ x: house[i], z: house[i + 1], endX: house[j], endZ: house[j + 1], y: 0 });
+    }
+  }
+  for (const s of streets) {
+    for (const start of [true, false]) {
+      if (!(start ? s.start : s.end)) continue;
+      const x = start ? s.x : s.endX,
+        z = start ? s.z : s.endZ;
+      const dx = Math.cos(s.heading) * s.width * 0.55,
+        dz = -Math.sin(s.heading) * s.width * 0.55;
+      gates.push({ x: x - dx, z: z - dz, endX: x + dx, endZ: z + dz, y: 0 });
+    }
+  }
+  walls.push(...gates);
+  const itinerary = spine.slice(1).map(([endX, endZ], i) => ({
+    x: spine[i][0],
+    z: spine[i][1],
+    endX,
+    endZ,
+  }));
+  const offsets: number[] = [];
+  let length = 0;
+  for (const s of itinerary) {
+    offsets.push(length);
+    length += Math.hypot(s.endX - s.x, s.endZ - s.z);
+  }
+  function distanceAlong(x: number, z: number) {
+    let d = 0,
+      min = Infinity;
+    for (let i = 0; i < itinerary.length; i++) {
+      const s = itinerary[i];
+      const dx = s.endX - s.x,
+        dz = s.endZ - s.z;
+      const t = MathUtils.clamp(((x - s.x) * dx + (z - s.z) * dz) / (dx * dx + dz * dz), 0, 1);
+      const dist = (x - s.x - t * dx) ** 2 + (z - s.z - t * dz) ** 2;
+      if (dist < min) {
+        min = dist;
+        d = offsets[i] + t * Math.hypot(dx, dz);
+      }
+    }
+    return d;
+  }
+  const district = layout(streets, buildings, walls, locate);
+  return { district, walls, gates, contacts: index(walls, 4), distanceAlong };
+}
+
+export type City = ReturnType<typeof cityNetwork>;
+export function cityCourse() {
+  const city = cityNetwork();
+  // The highlighted line only supplies distances, start pose and camera samples.
+  // Physical motion and tyre contact are independent of this itinerary.
+  const road = spine.map(([x, z]) => new Vector3(x, 0, z));
+  const distances = [0];
+  for (let i = 1; i < road.length; i++)
+    distances.push(distances[i - 1] + road[i].distanceTo(road[i - 1]));
+  const length = distances.at(-1)!;
+  function at(d: number) {
+    const m = MathUtils.clamp(d, 0, length);
+    let i = 1;
+    while (distances[i] < m) i++;
+    return road[i - 1]
+      .clone()
+      .lerp(road[i], (m - distances[i - 1]) / (distances[i] - distances[i - 1]));
+  }
+  function heading(d: number) {
+    const v = at(d + 1).sub(at(d - 1));
+    return Math.atan2(v.x, v.z);
+  }
+  return {
+    city,
+    at,
+    road,
+    length,
+    heading,
+    loop: false,
+    total: length,
+    turn: () => 0,
+    surface: 'asphalt' as const,
+    walls: city.walls,
+    splits: [] as number[],
+  };
+}
