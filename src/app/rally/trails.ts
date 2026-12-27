@@ -93,7 +93,10 @@ export function trails(r: Race, root: T.Group) {
     const d = car.d - w.position.z * Math.cos(relative) - w.position.x * Math.sin(relative);
     const lane = car.lane - w.position.z * Math.sin(relative) + w.position.x * Math.cos(relative);
     p.y = (r.track.city ? roadHeight(p.x, p.z) : r.track.at(d).y) + 0.012;
+    const loose = car.earth[k] > .3;
+    const scrub = car.slip + (car.scrub[k] - car.slip) * car.district;
     const onRoad = Math.abs(lane) < (car.street ? car.street.width / 2 + 0.8 : 6.2);
+    if (car.street?.paved && loose) p.y -= .027 * car.earth[k];
     const length = diff.subVectors(p, state.last).length();
     if (!onRoad || !state.active || length > 6 || car.speed < 0.3) {
       state.active = onRoad;
@@ -103,7 +106,7 @@ export function trails(r: Race, root: T.Group) {
     const wet = r.weather.wet,
       water = car.water[k];
     // Submerged tread is hidden by standing water. Resume on the far bank.
-    if (water > 0.2 || (car.street?.paved && car.slip < 0.45)) state.last.copy(p);
+    if (water > 0.2 || (car.street?.paved && !loose && scrub < 0.45)) state.last.copy(p);
     else if (length > 0.36) {
       const n = mark++ % 2048;
       obj.position.lerpVectors(state.last, p, 0.5);
@@ -115,7 +118,7 @@ export function trails(r: Race, root: T.Group) {
         0,
         'YXZ',
       );
-      obj.scale.set(1 + car.slip * 0.52, length + 0.022, 1);
+      obj.scale.set(1 + scrub * 0.52, length + 0.022, 1);
       obj.updateMatrix();
       tracks.setMatrixAt(n, obj.matrix);
       tracks.count = Math.min(2048, mark);
@@ -123,7 +126,7 @@ export function trails(r: Race, root: T.Group) {
       state.last.copy(p);
     }
 
-    const dryDirt = wet < 0.22 && !car.street?.paved && (car.speed > 7 || car.slip > 0.25);
+    const dryDirt = wet < 0.22 && (!car.street?.paved || loose) && (car.speed > 7 || scrub > 0.25);
     const wetSpray = wet >= 0.22 && car.speed > 3;
     if (!dryDirt && !wetSpray) return;
 

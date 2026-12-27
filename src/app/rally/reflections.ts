@@ -35,9 +35,9 @@ export function vehicleReflections(body: T.Group, size = 128) {
   let last = -Infinity,
     face = 0;
   const origin = new T.Vector3();
-  function update(gl: T.WebGLRenderer, scene: T.Scene, car: T.Group, time: number) {
+  function update(gl: T.WebGLRenderer, scene: T.Scene, car: T.Group, time: number, interval = 0) {
     const first = !Number.isFinite(last);
-    if (!first && time - last < (size < 128 ? 0.16 : 0.09)) return;
+    if (!first && time - last < Math.max(interval, size < 128 ? 0.16 : 0.09)) return;
     if (!first && time - last < 0.65 && origin.distanceToSquared(car.position) < 0.05) return;
     const previous = gl.getRenderTarget(),
       oldFace = gl.getActiveCubeFace(),

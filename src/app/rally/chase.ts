@@ -1,5 +1,21 @@
-import type { Vector3 } from 'three';
+import { MathUtils, type Vector3 } from 'three';
+import type { Driver } from './race';
 import type { City } from './city';
+
+export function chaseResponse(v: Pick<Driver, 'district' | 'speed' | 'lock' | 'spin' | 'side' | 'skid'>, dt: number) {
+  const { smoothstep, clamp, lerp } = MathUtils;
+  const cruise = clamp(v.spin * 1.28 + v.side * .15, -2.05, 2.05) * smoothstep(v.speed, 1, 32);
+  const motion = smoothstep(v.speed, 1.5, 14);
+  // Preview the steering input, but favour actual travel during a slide.
+  const yaw = (v.lock * 2.4 + v.spin * 1.45) * (1 - .6 * v.skid);
+  const lead = motion * clamp(yaw + v.side * .18, -1.9, 1.9);
+  const turn = motion * clamp(Math.abs(v.spin) + Math.abs(v.lock) * 2, 0, 1);
+  return {
+    lead: lerp(cruise, lead, v.district),
+    arm: 1 - Math.exp(-dt * lerp(8.2, 10.5 + turn * 4, v.district)),
+    target: 1 - Math.exp(-dt * lerp(11.8, 14 + turn * 4, v.district)),
+  };
+}
 
 // Clip the damped boom in plan view, not the car. Probe both sides of
 // the near plane so a wall corner can't pass between camera and target.

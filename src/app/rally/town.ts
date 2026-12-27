@@ -323,6 +323,8 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     facade.geometry.setAttribute('wallEnds', new T.Float32BufferAttribute(tile.ends, 2));
     for (const mesh of [facade, tile.roofs.mesh(metal)]) {
       mesh.castShadow = true;
+      mesh.geometry.computeBoundingBox();
+      mesh.userData.cityBounds = mesh.geometry.boundingBox;
       root.add(mesh);
     }
   }
@@ -406,7 +408,10 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     tilt = 0,
     roll = 0,
   ) {
-    const key = cell(x, z) + ':' + material.id + ':' + geometry.id;
+    // Smaller window batches keep one nearby pane from forcing detailed
+    // frames on a whole city block. Keep the shared material and tint.
+    const block = geometry === windowFrame || geometry === vent ? cell(x * 2, z * 2) : cell(x, z);
+    const key = block + ':' + material.id + ':' + geometry.id;
     if (!batches.has(key)) batches.set(key, { geometry, material, poses: [], colors: [] });
     const b = batches.get(key)!;
     const pose = new T.Matrix4()
@@ -431,6 +436,19 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
   }
   const windowFrame = facadePiece('Casement');
   const porch = facadePiece('Porch'), vent = facadePiece('VentWindow');
+  function distantWindow(source: T.BufferGeometry) {
+    source.computeBoundingBox();
+    const size = source.boundingBox!.getSize(new T.Vector3());
+    const center = source.boundingBox!.getCenter(new T.Vector3());
+    const pane = new T.BoxGeometry(size.x, size.y, size.z).translate(center.x, center.y, center.z);
+    const color = new T.Color(0x536064);
+    pane.setAttribute('color', new T.Float32BufferAttribute(
+      Array.from({ length: pane.attributes.position.count }, () => color.toArray()).flat(), 3,
+    ));
+    return pane;
+  }
+  const panes = new Map([windowFrame, vent].map(g => [g, distantWindow(g)]));
+  root.userData.windowLevels = panes;
   const enamel = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.49,
@@ -917,6 +935,9 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     if (b.material === spill) mesh.name = 'lamp-pool';
     else if (b.geometry.name) mesh.name = b.geometry.name;
     mesh.computeBoundingSphere();
+    mesh.computeBoundingBox();
+    mesh.userData.cityBounds = mesh.boundingBox;
+    if (panes.has(b.geometry)) mesh.userData.frame = b.geometry;
     mesh.userData.range =
       b.material === turf || b.geometry === stone || b.material === aggregate || b.material === undergrowth
         ? 58

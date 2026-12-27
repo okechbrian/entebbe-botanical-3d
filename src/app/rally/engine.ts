@@ -143,8 +143,10 @@ export function engineAudio() {
     smooth(intake.filter.frequency, (isDiesel ? 320 : 400) + rpm * 0.19 + load * 600);
     smooth(gears.osc.frequency, 350 + speed * 45);
     smooth(gears.gain, (polo ? 0.005 : isBoxer ? 0.014 : 0.008) * Math.min(speed / 20, 1));
-    smooth(tyres.filter.frequency, 360 + v.slip * 1450);
-    smooth(tyres.gain, Math.min(1, speed / 14) * (0.085 + 0.28 * v.slip));
+    const grit = (v.earth[0] + v.earth[1] + v.earth[2] + v.earth[3]) * .25;
+    const scrub = v.slip + (v.skid - v.slip) * v.district;
+    smooth(tyres.filter.frequency, 360 + grit * 360 + scrub * (1450 - grit * 920));
+    smooth(tyres.gain, Math.min(1, speed / 14) * (.085 + .28 * scrub + .14 * grit));
     smooth(rush.gain, (polo ? 0.026 : 0.07) * load + 0.002 * speed);
     smooth(cabin.frequency, inside ? (polo ? 1430 : 1900) : 5700);
     if ((last >= 0 && v.shiftCount > last) || (!impact && v.impact > 0)) {

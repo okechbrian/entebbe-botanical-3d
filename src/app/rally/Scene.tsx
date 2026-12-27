@@ -1,5 +1,5 @@
 import { roadGrade, roadHeight } from './city';
-import { clearChase } from './chase';
+import { chaseResponse, clearChase } from './chase';
 import { districtLight } from './kitooroLight';
 import { flock } from './wildlife';
 import { resolutionControl, type GraphicsProfile } from './quality';
@@ -65,7 +65,7 @@ export default function Scene({
     { track, player } = r;
   const assets = useLoader(
     GLTFLoader,
-    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + '?v=ug3'),
+    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + '?v=bl1'),
   );
   const [pilotModel, fronts] = useLoader(GLTFLoader, [
     '/rally/driver.glb',
@@ -124,8 +124,9 @@ export default function Scene({
     list.forEach((m, i) => {
       root.add(m.group);
       if (i === r.drivers.length) return;
+      const cSpec = chassis(r.drivers[i].id);
       const shadow = new T.Mesh(
-        new T.PlaneGeometry(2.95, 5.35),
+        new T.PlaneGeometry(cSpec.width * 2.95, (cSpec.front + cSpec.rear + 2.05) * 1.12),
         new T.MeshBasicMaterial({
           map: soft,
           color: '#0d0910',
@@ -235,6 +236,7 @@ export default function Scene({
       lookingBack: false,
       carry: 0,
       cabinTime: 0,
+      frameSeconds: 1 / 60,
       ui: 0,
     };
   }, [r, player, assets, pilotModel, session.garage, session.ghost.length, session.custom, profile, world, track, noonSky, eveningSky]);
@@ -243,6 +245,10 @@ export default function Scene({
   }, [session, r.paused, player.finish]);
   useEffect(
     () => () => {
+      world.userData.windowLevels?.forEach((pane: T.BufferGeometry, frame: T.BufferGeometry) => {
+        pane.dispose();
+        frame.dispose();
+      });
       world.traverse((m) => {
         if (m instanceof T.Mesh || m instanceof T.LineSegments) {
           m.customDepthMaterial?.dispose();
@@ -286,7 +292,8 @@ export default function Scene({
     const running = !session.garage && !r.paused && !player.finish;
     camera.layers.enable(1);
     if (running && r.time > 0) {
-      const next = adapt(delta, viewport.dpr);
+      scene.frameSeconds += (Math.min(delta, .15) - scene.frameSeconds) * .1;
+      const next = adapt(delta, viewport.dpr, player.district);
       if (next !== viewport.dpr) setResolution(next);
     }
     const dt = running ? Math.min(0.15, delta) : 0;
@@ -340,8 +347,9 @@ export default function Scene({
         : grade * Math.sin(relative);
       group.rotation.set(pitch, Math.PI - yaw, bank, 'YXZ');
       // Visibly articulate body pitch (brake dive / throttle squat) and cornering body roll
-      body.rotation.set(-(v?.pitch ?? 0) * 1.65, 0, (v?.roll ?? 0) * 1.78);
-      body.position.y = (v?.drive.heave ?? 0) * 1.25;
+      const district = v?.district ?? 0;
+      body.rotation.set(-(v?.pitch ?? 0) * (1.65 - .5 * district), 0, (v?.roll ?? 0) * (1.78 - .6 * district));
+      body.position.y = (v?.drive.heave ?? 0) * (1.25 - .25 * district);
       if (v) list[i].mud.value = v.mud;
       const radius = chassis(v?.id ?? player.id).radius;
       for (const [k, w] of wheels.entries()) {
@@ -453,6 +461,7 @@ export default function Scene({
       r.weather.sky.rain,
       r.weather.sky.daylight,
       worldScene.fog instanceof T.Fog ? worldScene.fog.far : 147,
+      player.district,
     );
     scene.air.beams.forEach((beam, side) => {
       if (dark || broken(player.damage, side)) beam.intensity = 0;
@@ -539,12 +548,15 @@ export default function Scene({
       look.sub(p);
       pos.y += 0.08 - grade * 3.8;
       look.y += 0.18 + grade * 4.6;
-      const lead = T.MathUtils.clamp(player.spin * 1.28 + player.side * 0.15, -2.05, 2.05) * speed;
+      const response = chaseResponse(player, dt);
+      const { lead } = response;
+      pos.y += player.district * (.14 + .22 * speed + player.drive.heave * .38 + player.pitch * .8);
+      pos.addScaledVector(dir, -.35 * speed * player.district * direction);
       look.addScaledVector(right, lead * direction);
       pos.addScaledVector(right, -lead * 0.48);
       if (scene.follow && scene.lookingBack === lookingBack && dt) {
-        scene.chaseArm.lerp(pos, 1 - Math.exp(-dt * 8.2));
-        scene.chaseTarget.lerp(look, 1 - Math.exp(-dt * 11.8));
+        scene.chaseArm.lerp(pos, response.arm);
+        scene.chaseTarget.lerp(look, response.target);
       } else {
         scene.chaseArm.copy(pos);
         scene.chaseTarget.copy(look);
@@ -591,7 +603,8 @@ export default function Scene({
       interior.views.render(gl, worldScene, list[0].group, r.time);
     } else {
       camera.lookAt(look);
-      if (!hood && !bumper) scene.reflections?.update(gl, worldScene, list[0].group, r.time);
+      if (!hood && !bumper) scene.reflections?.update(gl, worldScene, list[0].group, r.time,
+        player.district * Math.min(.32, scene.frameSeconds * 2.5));
     }
     if (running) {
       scene.ui += dt;

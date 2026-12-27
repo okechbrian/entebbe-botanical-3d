@@ -4,6 +4,7 @@ import { btsDrive, btsRatios, runningGear, selectGear, suspension } from './polo
 import { climate, tickWeather } from './weather';
 import { intact, strike } from './damage';
 import { depth } from './surface';
+import { contactSurface, drivingWeight, lateralGrip, rideSetup, steeringRate } from './kitooroDrive';
 import data from '@/data/gardens-gis.json';
 import { CatmullRomCurve3, Vector3, MathUtils } from 'three';
 
@@ -342,6 +343,11 @@ export function vehicle(track: Track, id: number, lane = 0, d = 0) {
     mud: 0,
     damage: intact(),
     water: [0, 0, 0, 0],
+    district: 0,
+    earth: [0, 0, 0, 0],
+    bumps: [0, 0, 0, 0],
+    scrub: [0, 0, 0, 0],
+    skid: 0,
     roll: 0,
     pitch: 0,
     slip: 0,
@@ -527,7 +533,10 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     c = Math.cos(v.yaw);
   const forward = -s * v.vx + c * v.vz,
     side = -c * v.vx - s * v.vz;
-  v.steering += clamp(input.steer - v.steering, -step * 4.3, step * 4.3);
+  const local = v.district = drivingWeight(t, v);
+  const setup = rideSetup(v.id);
+  const rack = MathUtils.lerp(4.3, steeringRate(input.steer, v.steering, v.speed), local);
+  v.steering += clamp(input.steer - v.steering, -step * rack, step * rack);
   const damage = v.damage;
   v.lock =
     steerLimit(Math.abs(forward)) * (v.steering * (1 - 0.13 * damage.front) + 0.085 * damage.alignment);
@@ -561,20 +570,34 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     moment = 0,
     slip = 0;
   let loose = 0;
+  // The rendered origin sits midway between the axles. A front-heavy
+  // chassis yaws about a point ahead of that origin, even under braking.
+  const centre = local * (setup.front - .5) * (spec.front + spec.rear);
   // Bicycle model with combined longitudinal and lateral grip at each axle.
   for (const front of [true, false]) {
     const z = front ? spec.front : -spec.rear;
     const steer = front ? v.lock : 0,
       cs = Math.cos(steer),
       sn = Math.sin(steer);
-    const lateral = side + v.spin * z,
+    const lateral = side + v.spin * (z - centre),
       across = lateral * cs - forward * sn,
       along = forward * cs + lateral * sn;
     const lane = v.lane + Math.sin(relative) * z;
     const axle = v.d + Math.cos(relative) * z;
     const k = front ? 0 : 1;
+    let roadGrip = 0;
     for (const side of [-1, 1]) {
-      v.water[k + side + 1] = t.city ? 0 : depth(
+      const wheel = k + side + 1;
+      if (local > 0) {
+        const lateralOffset = side * spec.halfTrack;
+        const contact = contactSurface(v.x - s*z - c*lateralOffset, v.z + c*z - s*lateralOffset, wet);
+        roadGrip += contact.grip * .5;
+        v.earth[wheel] = contact.earth * local;
+        v.bumps[wheel] = contact.bump;
+      } else {
+        v.earth[wheel] = v.bumps[wheel] = 0;
+      }
+      v.water[wheel] = t.city ? 0 : depth(
         t,
         axle - side * spec.halfTrack * Math.sin(relative),
         lane + side * spec.halfTrack * Math.cos(relative),
@@ -584,17 +607,21 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     const water = (v.water[k] + v.water[k + 2]) * 0.5;
     const distance = v.speed * step;
     if (!v.street?.paved) v.mud += (1 - v.mud) * distance * wet * (0.0035 + 0.017 * water + 0.005 * v.slip);
-    const grip =
+    const legacyGrip =
       (surface(lane - spec.halfTrack * Math.cos(relative)) +
         surface(lane + spec.halfTrack * Math.cos(relative))) *
       0.5;
+    const grip = MathUtils.lerp(legacyGrip, roadGrip, local);
+    const earth = (v.earth[k] + v.earth[k + 2]) * .5;
     // Rolling resistance follows the same four contact patches as grip.
     loose += (1 - grip) * .5;
-    const frontLoad = polo ? clamp(0.61 + v.pitch * 3.65, 0.39, 0.83) : 0.51 + v.pitch * 1.55;
+    const originalLoad = polo ? clamp(0.61 + v.pitch * 3.65, 0.39, 0.83) : 0.51 + v.pitch * 1.55;
+    const transfer = v.pitch * setup.height / (.005 * 9.81 * (spec.front + spec.rear));
+    const frontLoad = MathUtils.lerp(originalLoad, clamp(setup.front + transfer, .31, .82), local);
     const load = front ? frontLoad : 1 - frontLoad;
     const suspension = 1 - (front ? 0.19 * damage.front : 0.26 * damage.rear);
     const capacity =
-      (polo ? (gravel ? 8.38 : 11.65) : 10.8 * car.grip) *
+      (polo ? (gravel ? 8.38 + local * 3.27 : 11.65) : 10.8 * car.grip) *
       load *
       grip *
       suspension *
@@ -604,18 +631,24 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
     const demand = locked
       ? -clamp(along / step, -capacity, capacity)
       : engine * (front ? spec.frontDrive : 1 - spec.frontDrive) -
-        brake * (polo ? load : front ? 0.6 : 0.4);
+        brake * MathUtils.lerp(polo ? load : front ? 0.6 : 0.4, load, local);
     const traction = clamp(demand, -capacity * 0.87, capacity * 0.87);
     const angle = Math.atan2(across, Math.max(3, Math.abs(along)));
+    // Cornering stiffness grows more slowly than normal load. An unloaded
+    // rear tyre still responds to small slip angles before reaching its limit.
+    const response = local ? lateralGrip(angle * Math.sqrt(.5 / load), earth, wet) : 0;
     const corner =
-      -Math.tanh(angle * 8) *
+      -MathUtils.lerp(Math.tanh(angle * 8), response, local) *
       Math.sqrt(Math.max(0, capacity ** 2 - traction ** 2)) *
       (locked ? 0.09 : 1);
     const force = corner * cs + traction * sn;
     ax += traction * cs - corner * sn;
     ay += force;
-    moment += force * z;
-    slip = Math.max(slip, locked ? 1 : Math.abs(angle) * 2.6);
+    moment += force * (z - centre);
+    const scrub = locked ? 1 : Math.max(Math.abs(angle) * 2.6,
+      local * MathUtils.smoothstep(Math.abs(demand) / Math.max(.01, capacity), .83, 1.45));
+    v.scrub[k] = v.scrub[k + 2] = Math.min(1, scrub);
+    slip = Math.max(slip, scrub);
   }
   const drag = polo
     ? ((gravel ? 0.245 : 0.128) + 0.00035 * forward ** 2 + 1.15 * loose) *
@@ -631,7 +664,8 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
   ax -= moving*9.81*grade/Math.sqrt(1+grade*grade);
   v.vx += (-s * ax - c * ay) * step;
   v.vz += (c * ax - s * ay) * step;
-  v.spin = clamp(v.spin + step * (moment / 1.68 - v.spin * 0.46), -3.9, 3.9);
+  const inertia = MathUtils.lerp(1.68, .25 * (spec.front + spec.rear) ** 2, local);
+  v.spin = clamp(v.spin + step * (moment / inertia - v.spin * 0.46), -3.9, 3.9);
   v.yaw += v.spin * step;
   v.x += v.vx * step;
   v.z += v.vz * step;
@@ -647,6 +681,7 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
   }
   suspension(v, sprungAx, ay, step, gravel, spec.front, spec.rear, spec.halfTrack);
   v.slip = clamp(slip, 0, 1);
+  v.skid += (v.slip - v.skid) * step * (v.slip > v.skid ? 24 : 9);
   v.impact = Math.max(0, v.impact - step);
 }
 

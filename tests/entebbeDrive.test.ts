@@ -136,6 +136,31 @@ describe('Entebbe Free Drive', () => {
         expect(finishes.has(name), name).toBe(true);
       const frame = gardenFrame(world);
       const origin = new T.Vector3();
+      const view = new T.PerspectiveCamera(62, 16 / 9, .1, 1200);
+      const frustum = new T.Frustum();
+      const cost = (district: number) => {
+        let triangles = 0, draws = 0;
+        for (const d of [12, 110, 220, 330, 445, 499]) {
+          const p = track.at(d), h = track.heading(d);
+          view.position.set(p.x - 6 * Math.sin(h), p.y + 2.7, p.z - 6 * Math.cos(h));
+          view.lookAt(p.x + 13 * Math.sin(h), p.y + .9, p.z + 13 * Math.cos(h));
+          view.updateMatrixWorld();
+          frustum.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse));
+          frame(new T.Vector3(p.x, p.y, p.z), 2, 0, 1, 420, district);
+          for (const m of world.children) {
+            if (!(m instanceof T.Mesh) || !m.visible || !frustum.intersectsObject(m)) continue;
+            draws++;
+            triangles += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3 *
+              (m instanceof T.InstancedMesh ? m.count : 1);
+          }
+        }
+        return { triangles, draws };
+      };
+      world.updateMatrixWorld();
+      const full = cost(0), optimized = cost(1);
+      expect(optimized.triangles).toBeLessThan(full.triangles * .83);
+      expect(optimized.draws).toBeLessThan(full.draws);
+      expect(cost(0)).toEqual(full);
       frame(origin, 0, 0, 1, 350);
       expect(world.userData.spill.opacity).toBe(0);
       const dry = world.userData.roofMaterials[0].roughness;

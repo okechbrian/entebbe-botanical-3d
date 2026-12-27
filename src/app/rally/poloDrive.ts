@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import { rideSetup } from './kitooroDrive';
 import type { Driver, Input } from './race';
 
 const { clamp, smoothstep } = MathUtils;
@@ -187,17 +188,26 @@ export function suspension(v: Driver, ax: number, ay: number, dt: number, gravel
   for (let i = 0; i < 4; i++) {
     const z = v.travel + (i % 2 ? -rear : front),
       s = i < 2 ? -1 : 1;
-    p.road[i] = gravel
+    const texture = gravel
       ? 0.009 * Math.sin(1.82 * z + s * 0.6) + 0.005 * Math.sin(4.3 * z + s) + 0.003 * Math.sin(9.2 * z)
       : .0025*Math.sin(1.26*z+s*.4) + .0016*Math.sin(3.8*z+s);
+    p.road[i] = MathUtils.lerp(texture, v.bumps[i], v.district);
   }
   const [fl, rl, fr, rr] = p.road;
   const damping = 1 - 0.31 * (v.damage.front + v.damage.rear);
   const pitch = -ax * 0.005 + (rl + rr - fl - fr) / (2*(front+rear));
-  const roll = ay * 0.009 + (fr + rr - fl - rl) / (4*halfTrack);
-  p.pitchRate += ((pitch - v.pitch) * 94 - 13 * damping * p.pitchRate) * dt;
-  p.rollRate += ((roll - v.roll) * 81 - 11 * damping * p.rollRate) * dt;
-  p.heaveRate += (((fl + fr + rl + rr) * 0.25 - p.heave) * 72 - 10 * damping * p.heaveRate) * dt;
+  const setup = rideSetup(v.id);
+  const tune = (base: number, local: number) => MathUtils.lerp(base, local, v.district);
+  const roll = ay * tune(.009, .012 * setup.height) + (fr + rr - fl - rl) / (4*halfTrack);
+  const spring = setup.spring;
+  const damper = setup.damping;
+  const heave = (fl + fr + rl + rr) * .25;
+  p.pitchRate += ((pitch - v.pitch) * tune(94, spring) - tune(13, damper) * damping * p.pitchRate) * dt;
+  p.rollRate += ((roll - v.roll) * tune(81, spring * .87) - tune(11, damper * .87) * damping * p.rollRate) * dt;
+  // Rebound is more tightly controlled than compression.
+  const rebound = p.heaveRate < 0 ? 1.12 : .84;
+  p.heaveRate += ((heave - p.heave) * tune(72, spring * .91) -
+    tune(10, damper * rebound) * damping * p.heaveRate) * dt;
   v.pitch += p.pitchRate * dt;
   v.roll += p.rollRate * dt;
   p.heave += p.heaveRate * dt;

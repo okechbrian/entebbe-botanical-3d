@@ -731,9 +731,11 @@ export function boardVisibility(world: T.Group) {
 // Cache the batch list once. Use the distance to the near edge of each cell.
 export function gardenFrame(world: T.Group) {
   const batches = world.children.filter((m): m is T.InstancedMesh => m instanceof T.InstancedMesh);
+  const panes: Map<T.BufferGeometry, T.BufferGeometry> | undefined = world.userData.windowLevels;
+  const buildings = panes ? world.children.filter(m => m.userData.cityBounds && !(m instanceof T.InstancedMesh)) : [];
   const wind: Wind = world.userData.wind;
   const lamps: T.MeshLambertMaterial = world.userData.lamps;
-  return (center: T.Vector3, time: number, rain: number, daylight: number, far: number) => {
+  return (center: T.Vector3, time: number, rain: number, daylight: number, far: number, district = 0) => {
     if (world.userData.roofMaterials) {
       for (const roof of world.userData.roofMaterials) roof.roughness = 0.71 - rain * 0.39;
     }
@@ -741,7 +743,23 @@ export function gardenFrame(world: T.Group) {
     wind.strength.value = 0.79 + rain * 0.82 + 0.18 * Math.sin(time * 0.72);
     world.userData.spill.opacity = 0.61 * (1 - daylight) + 0.09 * rain;
     lamps.emissiveIntensity = 0.02 + 2.8 * (1 - daylight) + 0.32 * rain;
+    for (const mesh of buildings) {
+      mesh.visible = !district || mesh.userData.cityBounds.distanceToPoint(center) < far + 15;
+    }
     for (const mesh of batches) {
+      if (district && mesh.userData.cityBounds) {
+        const distance = mesh.userData.cityBounds.distanceToPoint(center);
+        mesh.visible = distance < Math.min(mesh.userData.range, far + 12) &&
+          (mesh.name !== 'lamp-pool' || world.userData.spill.opacity > .01);
+        const frame = mesh.userData.frame;
+        if (frame) {
+          // Hysteresis prevents flicker when reversing at the detail boundary.
+          const threshold = mesh.geometry === frame ? 74 : 64;
+          mesh.geometry = distance > threshold ? panes!.get(frame)! : frame;
+        }
+        continue;
+      }
+      if (mesh.userData.frame) mesh.geometry = mesh.userData.frame;
       const sphere = mesh.boundingSphere!;
       const radius = sphere.radius + Math.min(mesh.userData.range, far + 9);
       mesh.visible =
