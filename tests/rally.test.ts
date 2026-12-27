@@ -25,13 +25,14 @@ import {
 
 const throttle = { gas: true, brake: false, steer: 0, slide: false };
 describe('Red Earth Rally', () => {
-  it('moves the Polo lever across neutral before engaging a different gate', () => {
-    expect(gate(0)).toEqual({ x: -2, z: -1 });
-    expect(gate(5)).toEqual({ x: 1, z: -1 });
-    expect(selector(2, 3, 0)).toEqual(gate(2));
-    expect(selector(2, 3, 0.19).z).toBe(0);
-    expect(selector(2, 3, 0.29)).toEqual(gate(3));
-    expect(selector(5, 4, 0.3)).toEqual(gate(4));
+  it('moves the Polo Tiptronic selector along PRNDS and pulses in the +/- manual gate', () => {
+    expect(gate(0, false)).toEqual({ x: -0.7, z: -0.95 }); // Reverse
+    expect(gate(-1, false)).toEqual({ x: -0.7, z: -0.35 }); // Neutral
+    expect(gate(1, false)).toEqual({ x: -0.7, z: 0.35 }); // Drive
+    expect(gate(3, true)).toEqual({ x: 0.7, z: 0.35 }); // Tiptronic +/- gate
+    expect(selector(2, 3, 0.14, true).z).toBeLessThan(gate(3, true).z); // Forward pulse on +
+    expect(selector(5, 4, 0.14, true).z).toBeGreaterThan(gate(4, true).z); // Back pulse on -
+    expect(selector(5, 4, 0.3, true)).toEqual(gate(4, true)); // Springs back to center
   });
   it('keeps the BTS four-cylinder firing frequency coupled to engine speed', () => {
     expect(btsSound(3000, 1, 2).firing).toBe(100);
@@ -53,11 +54,18 @@ describe('Red Earth Rally', () => {
     expect(r.player.instruments).toEqual(g);
   });
 
-  it('fits the Polo shell to its wheelbase and five-speed front-drive chassis', async () => {
+  it('fits the Polo shell to its wheelbase and six-speed front-drive automatic chassis', async () => {
     const bytes = readFileSync('public/rally/polo-9n3.glb');
     const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
     vi.stubGlobal('document', {
-      createElement: () => ({ getContext: () => ({ fillRect: vi.fn(), fillText: vi.fn() }) }),
+      createElement: () => ({
+        getContext: () => ({
+          clearRect: vi.fn(),
+          fillRect: vi.fn(),
+          fillText: vi.fn(),
+          createLinearGradient: () => ({ addColorStop: vi.fn() }),
+        }),
+      }),
     });
     try {
       const car = model(poloId, false, scene);
@@ -93,7 +101,7 @@ describe('Red Earth Rally', () => {
       vi.unstubAllGlobals();
     }
     const v = vehicle(course('Stage'), poloId);
-    v.gear = 5;
+    v.gear = 6;
     expect(shift(v, 1)).toBe(false);
     expect(chassis(v.id).frontDrive).toBe(1);
   });

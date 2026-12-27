@@ -68,11 +68,16 @@ export function model(id: number, ghost: boolean, asset: T.Group) {
     lamp.emissive.setHex(0xff7300);
     lamp.emissiveIntensity = 0;
   }
-  // Batch rigid parts by finish while keeping the suspension and wheels independent.
+  // Batch rigid parts by finish while keeping the suspension, wheels, and transparent decals independent.
   for (const node of [body, ...wheels]) {
     const sets = new Map<T.Material, T.BufferGeometry[]>();
     for (const child of [...node.children]) {
       if (!(child instanceof T.Mesh)) continue;
+      if (child.material instanceof T.MeshStandardMaterial && child.material.map && child.material.transparent) {
+        child.castShadow = false;
+        child.receiveShadow = false;
+        continue;
+      }
       child.updateMatrix();
       const g = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry;
       if (g !== child.geometry) child.geometry.dispose();

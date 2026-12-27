@@ -46,7 +46,7 @@ describe('Polo key, switches and cluster', () => {
     expect(r.time).toBeGreaterThan(-3);
     expect(warnings(v, false)).toMatchObject({ battery: false, oil: false, epc: false });
   });
-  it('cuts power, preserves the key on recovery and requires clutch or neutral in manual', () => {
+  it('cuts power, preserves the key on recovery and starts cleanly as an automatic', () => {
     const r = race(track, poloId);
     r.time = 1;
     const v = r.player;
@@ -58,13 +58,10 @@ describe('Polo key, switches and cluster', () => {
     expect(v.speed).toBe(0);
     expect(v.rpm).toBe(0);
     operate(v, 'ignition');
+    expect(v.electric.key).toBe('on');
     operate(v, 'ignition');
-    expect(v.electric.key).toBe('on');
-    operate(v, 'ignition', true);
-    tick(r, idle);
-    expect(v.electric.key).toBe('on');
-    operate(v, 'ignition', true);
-    for (let i = 0; i < 100; i++) tick(r, { ...idle, clutch: true });
+    expect(v.electric.key).toBe('cranking');
+    for (let i = 0; i < 100; i++) tick(r, idle);
     expect(engineRuns(v)).toBe(true);
   });
   it('flashes hazards in sync with the key off and cancels a completed turn', () => {

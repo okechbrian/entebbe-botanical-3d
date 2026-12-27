@@ -4,22 +4,31 @@ import * as T from 'three';
 import type { Driver } from './race';
 import type { Climate } from './weather';
 
-export const gate = (gear: number) =>
-  gear === -1
-    ? { x: 0, z: 0 }
-    : {
-        x: gear === 0 ? -2 : Math.floor((gear - 1) / 2) - 1,
-        z: gear === 0 || gear % 2 === 1 ? -1 : 1,
-      };
+/**
+ * 2006 VW Polo 9N3 09G Tiptronic Automatic selector positions:
+ * Left track (x = -0.7): R (z = -0.95), N (z = -0.35), D (z = 0.35)
+ * Right track (x = +0.7): Tiptronic +/- sequential gate (springs back to z = 0.35 after each +/- nudge)
+ */
+export const gate = (gear: number, manual = false) => {
+  if (gear === 0) return { x: -0.7, z: -0.95 }; // Reverse
+  if (gear === -1) return { x: -0.7, z: -0.35 }; // Neutral
+  if (manual) return { x: 0.7, z: 0.35 }; // Tiptronic +/- gate center
+  return { x: -0.7, z: 0.35 }; // Drive (D)
+};
 
-// A change passes through the neutral crossbar before entering the next slot.
-export function selector(from: number, to: number, elapsed: number) {
-  const a = gate(from),
-    b = gate(to),
+export function selector(from: number, to: number, elapsed: number, manual = false) {
+  const a = gate(from, manual),
+    b = gate(to, manual),
     smooth = T.MathUtils.smoothstep;
+  // In Tiptronic manual mode, pulse the lever forward (+) on upshift or back (-) on downshift, then spring back.
+  if (manual && from > 0 && to > 0 && from !== to) {
+    const dir = to > from ? -1 : 1; // forward = +, backward = -
+    const pulse = smooth(elapsed, 0.04, 0.14) * (1 - smooth(elapsed, 0.16, 0.28));
+    return { x: b.x, z: b.z + dir * 0.62 * pulse };
+  }
   return {
-    x: T.MathUtils.lerp(a.x, b.x, smooth(elapsed, 0.155, 0.218)),
-    z: a.z * (1 - smooth(elapsed, 0.114, 0.16)) + b.z * smooth(elapsed, 0.212, 0.268),
+    x: T.MathUtils.lerp(a.x, b.x, smooth(elapsed, 0.08, 0.22)),
+    z: T.MathUtils.lerp(a.z, b.z, smooth(elapsed, 0.06, 0.24)),
   };
 }
 
@@ -32,6 +41,7 @@ export function instruments() {
   map.minFilter = T.LinearFilter;
   map.generateMipmaps = false;
   map.colorSpace = T.SRGBColorSpace;
+
   function text(label: string, x: number, y: number, size: number, color: string) {
     ctx.fillStyle = color;
     ctx.font = 'bold ' + size + 'px Arial';
@@ -39,6 +49,7 @@ export function instruments() {
     ctx.textBaseline = 'middle';
     ctx.fillText(label, x, y);
   }
+
   const line = (x: number, y: number, x2: number, y2: number, width: number, color: string) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
@@ -47,12 +58,14 @@ export function instruments() {
     ctx.lineTo(x2, y2);
     ctx.stroke();
   };
+
   function circle(x: number, y: number, r: number, color: string) {
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
+
   function dial(
     x: number,
     y: number,
@@ -63,7 +76,7 @@ export function instruments() {
     night: boolean,
   ) {
     const mini = r < 100,
-      ink = night ? '#729aff' : '#e1e8f1';
+      ink = night ? '#6f9bff' : '#e1e8f1';
     const angle = (t: number) => Math.PI * (mini ? 1.12 + t * 0.76 : 0.768 + t * 1.464);
     const divisions = (labels.length - 1) * (mini ? 3 : 5);
     ctx.save();
@@ -97,13 +110,14 @@ export function instruments() {
     });
     text(unit, 0, mini ? 32 : 55, mini ? 16 : 18, ink);
     ctx.shadowColor = '#fc2316';
-    ctx.shadowBlur = night ? 9 : 3;
+    ctx.shadowBlur = night ? 10 : 3;
     mark(angle(T.MathUtils.clamp(fraction, 0, 1)), -r * 0.15, r - 17, mini ? 4 : 6, '#ff332a');
     ctx.shadowBlur = 0;
     circle(0, 0, mini ? 8 : 18, '#4d525b');
     circle(0, 0, mini ? 6 : 14, '#161820');
     ctx.restore();
   }
+
   let prev = '';
   function update(v: Driver, w: Climate) {
     const rpm = Math.round(v.rpm / 25) * 25,
@@ -130,6 +144,7 @@ export function instruments() {
     ].join(':');
     if (key === prev) return;
     prev = key;
+
     ctx.fillStyle = '#070911';
     ctx.fillRect(0, 0, 1080, 396);
     dial(
@@ -152,19 +167,53 @@ export function instruments() {
     );
     dial(459, 105, 76, (temp - 50) / 80, ['50', '90', '130'], '°C', night);
     dial(621, 105, 76, v.instruments.fuel, ['0', '½', '1'], 'FUEL', night);
+
+    // Authentic 2006 VW 9N3 Red Dot-Matrix Center MFD
     const red = '#ff4937';
-    ctx.fillStyle = '#30090d';
-    ctx.fillRect(405, 190, 270, 150);
-    text(gear === 'R' || gear === 'N' ? gear : (v.manual ? 'M' : 'A') + gear, 470, 239, 53, red);
-    text(String(speed), 598, 239, 58, red);
-    text('km/h', 598, 280, 21, red);
-    text('TRIP  ' + trip + ' km', 540, 317, 23, red);
+    const dimRed = '#7b1a18';
+    ctx.fillStyle = '#29070b';
+    ctx.fillRect(405, 186, 270, 156);
+
+    // Top row: P R N D S in Auto mode, or 6 5 4 3 2 1 in Tiptronic manual mode
+    if (v.manual && gear !== 'R' && gear !== 'N') {
+      const slots = ['6', '5', '4', '3', '2', '1'];
+      slots.forEach((lbl, idx) => {
+        const sx = 428 + idx * 44;
+        const active = lbl === gear;
+        if (active) {
+          ctx.fillStyle = red;
+          ctx.fillRect(sx - 15, 195, 30, 30);
+        }
+        text(lbl, sx, 211, 22, active ? '#1e0406' : dimRed);
+      });
+    } else {
+      const slots = ['P', 'R', 'N', 'D', 'S'];
+      const activeSlot = gear === 'R' ? 'R' : gear === 'N' ? 'N' : 'D';
+      slots.forEach((lbl, idx) => {
+        const sx = 434 + idx * 53;
+        const active = lbl === activeSlot;
+        if (active) {
+          ctx.fillStyle = red;
+          ctx.fillRect(sx - 17, 195, 34, 30);
+        }
+        text(lbl, sx, 211, 23, active ? '#1e0406' : dimRed);
+      });
+    }
+
+    // Active gear + digital speed & trip odometer
+    const gearText = gear === 'R' || gear === 'N' ? gear : (v.manual ? 'M' : 'D') + gear;
+    text(gearText, 468, 266, 46, red);
+    text(String(speed), 594, 264, 52, red);
+    text('km/h', 594, 297, 19, red);
+    text('TRIP  ' + trip + ' km', 540, 326, 20, red);
+
     text(w.sky.time, 198, 294, 28, red);
     text('km  ' + Math.floor(v.instruments.distance / 1000), 882, 294, 23, red);
-    // The parking brake warning is independent of the service brake lamps.
-    if (lamps.brake) text('(!)', 430, 361, 34, red);
-    if (lamps.epc) text('EPC', 534, 361, 26, '#ffac2e');
-    if (lamps.high) text('≡D', 634, 361, 26, '#578eff');
+
+    // Warning telltales
+    if (lamps.brake) text('(!)', 430, 366, 34, red);
+    if (lamps.epc) text('EPC', 534, 366, 26, '#ffac2e');
+    if (lamps.high) text('≡D', 634, 366, 26, '#578eff');
     if (lamps.battery) {
       ctx.strokeStyle = red;
       ctx.lineWidth = 5;
@@ -183,12 +232,14 @@ export function instruments() {
     }
     if (lamps.fuel) text('FUEL', 882, 236, 23, '#ffb237');
     if (lamps.coolant) text('TEMP', 198, 236, 23, red);
+
     if (v.electric.key === 'off') {
       ctx.fillStyle = 'rgba(0,0,0,.84)';
       ctx.fillRect(0, 0, 1080, 396);
       ctx.fillStyle = '#090b0e';
-      ctx.fillRect(401, 186, 278, 160);
+      ctx.fillRect(401, 182, 278, 164);
     }
+
     for (const side of [-1, 1]) {
       if (!(side < 0 ? lamps.left : lamps.right)) continue;
       ctx.save();

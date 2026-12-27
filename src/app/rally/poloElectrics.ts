@@ -1,6 +1,7 @@
 import type { Driver, Input } from './race';
 export type KeyPosition = 'off' | 'on' | 'cranking' | 'running';
 export type Switch = 'ignition' | 'left' | 'right' | 'hazard';
+
 export function electrics() {
   return {
     key: 'running' as KeyPosition,
@@ -18,12 +19,14 @@ export function electrics() {
 export function engineRuns(v: Driver) {
   return v.electric.key === 'running' && !v.drive.stalled;
 }
+
 export function keyAction(v: Driver) {
   const e = v.electric;
   if (e.key === 'off') return 'Ignition';
   if (e.key === 'cranking') return 'Starting';
   return engineRuns(v) ? 'Stop engine' : 'Start engine';
 }
+
 export function park(v: Driver) {
   Object.assign(v.electric, {
     key: 'off',
@@ -37,16 +40,19 @@ export function park(v: Driver) {
   v.drive.stalled = false;
   v.drive.timer = 0;
 }
-export function operate(v: Driver, control: Switch, clutch = false) {
+
+/**
+ * 2006 Polo 9N3 6AT ignition & exterior lighting switches.
+ * Turning from 'on' to 'cranking' starts the BTS 1.6 engine cleanly with no clutch pedal required.
+ */
+export function operate(v: Driver, control: Switch, _clutch = false) {
   const e = v.electric;
   if (control === 'ignition') {
     if (e.key === 'off') {
       e.key = 'on';
       e.check = 1.6;
-    } else if (engineRuns(v) || e.key === 'cranking') park(v);
-    else if (v.manual && v.gear !== 0 && !clutch) {
-      v.drive.notice = 'Hold clutch';
-      v.drive.timer = 1.3;
+    } else if (engineRuns(v) || e.key === 'cranking') {
+      park(v);
     } else {
       e.key = 'cranking';
       e.starter = 0.72;
@@ -62,10 +68,12 @@ export function operate(v: Driver, control: Switch, clutch = false) {
   }
   e.phase = 0;
 }
+
 export function flashes(v: Driver, side: number) {
   const e = v.electric;
   return (e.hazard || e.side === side) && e.phase < 0.345;
 }
+
 export function electricalStep(v: Driver, input: Input, dt: number) {
   const e = v.electric;
   e.horn = !!input.horn && e.key !== 'off';
@@ -80,23 +88,16 @@ export function electricalStep(v: Driver, input: Input, dt: number) {
     }
   }
   if (e.key === 'cranking') {
-    if (v.manual && v.gear !== 0 && !input.clutch) {
-      e.key = 'on';
-      e.starter = 0;
-      v.rpm = 0;
-      v.drive.notice = 'Hold clutch';
-      v.drive.timer = 1.3;
-      return;
-    }
     e.starter = Math.max(0, e.starter - dt);
     v.rpm = 240 + 36 * Math.sin(e.starter * 47);
     if (!e.starter) {
       e.key = 'running';
       v.drive.stalled = false;
-      v.rpm = 1160;
+      v.rpm = 1120;
     }
   }
 }
+
 export function warnings(v: Driver, high: boolean) {
   const e = v.electric,
     on = e.key !== 'off',

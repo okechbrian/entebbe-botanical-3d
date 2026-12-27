@@ -36,7 +36,7 @@ export const cars = [
   },
   {
     name: 'VW Polo 1.6',
-    type: '2006 · BTS 16V · 105 PS',
+    type: '2006 · 1.6 BTS · 6AT Tiptronic',
     paint: '#10121a',
     stripe: '#aab5c0',
     power: 6.3,

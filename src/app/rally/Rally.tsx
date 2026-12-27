@@ -292,7 +292,7 @@ export default function Rally({ exit }: { exit?: () => void }) {
           )}
           {polo && (
             <p className="text-[11px] text-emerald-100/75">
-              VW Polo Manual: Tap A/M, hold Clutch (Shift) and shift with Q/E or −/+. Press I for ignition.
+              VW Polo 6AT Tiptronic: Drive (D) shifts automatically across 6 gears, or tap M / Q / E for clutchless Tiptronic +/−. Press I for ignition.
             </p>
           )}
         </div>
@@ -385,10 +385,11 @@ export default function Rally({ exit }: { exit?: () => void }) {
             {controlsOpen && (
               <div className="rr-controls-sheet">
                 <span>
-                  WASD / arrows · {polo ? 'Shift clutch · Auto brake to reverse' : 'Hold brake to reverse'} ·
-                  Space handbrake · R recover
+                  WASD / arrows · Hold brake to reverse · Space handbrake · R recover
                 </span>
-                <span>C camera · Q / E shift · M auto / manual · V wipers · L lights</span>
+                <span>
+                  C camera · Q / E {polo ? 'Tiptronic +/−' : 'shift'} · M {polo ? 'D / Tiptronic' : 'auto / manual'} · V wipers · L lights
+                </span>
                 {polo && <span>I ignition · Z / X indicators · B hazards · H horn</span>}
               </div>
             )}
@@ -542,10 +543,8 @@ export default function Rally({ exit }: { exit?: () => void }) {
               )
             ) : r.time < 0.7 ? (
               <b>{r.time < 0 ? Math.ceil(-r.time) : 'GO!'}</b>
-            ) : polo && player.drive.stalled ? (
-              'Stalled · clutch + I'
             ) : polo && player.manual && player.gear === 0 ? (
-              'Clutch + ↑ gear'
+              'Neutral · Tap + for D1'
             ) : r.reset ? (
               'Recovered +5 s'
             ) : r.hit ? (
@@ -564,14 +563,6 @@ export default function Rally({ exit }: { exit?: () => void }) {
               'Straight'
             )}
           </div>
-          {polo && (
-            <div
-              className="rr-clutch"
-              style={{ '--bite': player.drive.pedal * 100 + '%' } as React.CSSProperties}
-            >
-              {pedal('ShiftLeft', 'Clutch', 'Clutch')}
-            </div>
-          )}
           <div className="rr-gears">
             <button aria-label="Shift down" onClick={() => gear(-1)}>
               −
@@ -584,12 +575,14 @@ export default function Rally({ exit }: { exit?: () => void }) {
                 refresh();
               }}
             >
-              {player.manual ? 'M' : 'A'}{' '}
               {polo
-                ? gearLabel(player)
-                : player.reverse > 0.32 || player.forward < -0.65
+                ? player.gear < 0 || player.reverse > 0.32
                   ? 'R'
-                  : player.gear}
+                  : player.gear === 0
+                    ? 'N'
+                    : (player.manual ? 'M' : 'D') + gearLabel(player)
+                : (player.manual ? 'M ' : 'A ') +
+                  (player.reverse > 0.32 || player.forward < -0.65 ? 'R' : player.gear)}
             </button>
             <button aria-label="Shift up" onClick={() => gear(1)}>
               +
