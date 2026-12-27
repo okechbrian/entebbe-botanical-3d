@@ -1,4 +1,4 @@
-import { elevation } from './relief';
+import { elevation, reliefEnd } from './relief';
 import * as T from 'three';
 import { local, places, type Fixture, type Site } from './streetscape';
 
@@ -89,6 +89,7 @@ export function lettering() {
 
 export function streetArt(
   fixtures: Fixture[],
+  marketFront: (Site & { width: number; roof: number })[],
   add: Add,
   kit: T.Object3D,
   sign: (s: Site, y: number, w: number, h: number, label: string) => void,
@@ -100,7 +101,11 @@ export function streetArt(
   });
   const pieces = new Map<string, T.BufferGeometry>();
   kit.traverse((obj) => {
-    if (obj instanceof T.Mesh) pieces.set(obj.name, obj.geometry.clone());
+    if (obj instanceof T.Mesh) {
+      const geometry = obj.geometry.clone();
+      geometry.name = obj.name;
+      pieces.set(obj.name, geometry);
+    }
   });
   const tank = new T.CylinderGeometry(0.46, 0.49, 1, 18);
   const pipe = new T.CylinderGeometry(0.5, 0.5, 1, 7);
@@ -154,6 +159,7 @@ export function streetArt(
     const { part, label, goods } = build(s);
     const k = Math.abs(s.variant),
       paint = colours[k % colours.length];
+    const central = s.z >= reliefEnd && s.z <= 8;
     function detail(name: string, x: number, y: number, z: number) {
       const geometry = pieces.get(name);
       if (!geometry) throw new Error('Missing facade ' + name);
@@ -187,6 +193,15 @@ export function streetArt(
         for (const x of [-5.3, -1.8, 1.8, 5.3]) {
           part(x, 1, 0, 0.31, 2.16, 0.32, plaster);
           part(x, 2.1, 0, 0.44, 0.15, 0.44, 0x62574b);
+        }
+        if (central) {
+          detail('CompoundGate', 3.55, 0, 0);
+          for (const x of [-3.55, 0]) {
+            part(x, 1.49, .115, 2.94, .38, .036, 0x45382b);
+            for (let n = -5; n <= 5; n++)
+              part(x + n * .27, 1.49, .155, .094, .39, .12, plaster);
+          }
+          break;
         }
         part(3.55, 1, 0, 3.3, 2, 0.13, paint);
         for (let j = 0; j < 11; j++) part(2.04 + j * 0.3, 1, 0.09, 0.035, 2, 0.05, charcoal);
@@ -315,8 +330,20 @@ export function streetArt(
         }
 
         part(0, 1.28, 2.01, 7.28, 2.63, 0.09, paint);
-        detail(k % 3 === 0 ? 'Kiosk' : 'Glazier', -1.7, 0, 2.055);
-        detail(k % 4 === 1 ? 'Glazier' : k % 4 === 3 ? 'Kiosk' : 'Shutter', 1.7, 0, 2.055);
+        if (central) {
+          const trade = ['CashWindow', 'Duka', 'Produce', 'Workshop',
+            'Glazier', 'Glazier', 'Duka', 'Workshop'][k % signs.length];
+          const side = k % 3 === 1 ? 1 : -1;
+          detail(trade, side * 1.7, 0, 2.055);
+          detail(k % 3 === 0 ? 'Shutter' : 'Glazier', -side * 1.7, 0, 2.055);
+          if (trade !== 'Glazier') {
+            if (!arcade && k % 3 !== 0) detail('Sunshade', side * 1.7, 0, 2.055);
+            else part(side * 1.7, 2.45, 2.64, 3.3, .092, 1.27, paint, undefined, .13);
+          }
+        } else {
+          detail(k % 3 === 0 ? 'Kiosk' : 'Glazier', -1.7, 0, 2.055);
+          detail(k % 4 === 1 ? 'Glazier' : k % 4 === 3 ? 'Kiosk' : 'Shutter', 1.7, 0, 2.055);
+        }
         part(0, 2.86, 2.06, parapet ? 5.85 : 7.15, 0.78, 0.17, white);
         label(2.16, 2.86, parapet ? 5.73 : 6.98, 0.73, signs[k % 8]);
         break;
@@ -370,16 +397,40 @@ export function streetArt(
     stop.part(0, 2.56, 0, 2.8, 0.66, 0.08, white);
     stop.label(0.048, 2.56, 2.73, 0.59, word);
   }
-  const market = build({ x: 49, z: -244, yaw: 0.085 });
-  market.part(0, 4.25, 0, 30, 0.28, 5, 0x9e462a);
-  market.part(0, 6.9, -0.55, 30, 0.24, 4, 0xb24b31);
-  for (let i = -14; i <= 14; i += 4) {
-    market.part(i, 3.45, 1.48, 0.36, 7, 0.36, 0xf3d29c);
-    market.part(i, 5.2, 1.44, 4, 0.12, 0.12, charcoal);
-    market.goods(i, 2.3);
+  // Step the counters with the street but keep the roofline level. The
+  // land rises behind the market, so the apron extends down to the verge.
+  for (const edge of marketFront) {
+    const count = Math.max(1, Math.round(edge.width / 3.6));
+    const span = edge.width / count;
+    const front = build(edge);
+    const entrance = edge.x > 34 && edge.x < 49;
+    const base = elevation(edge.z);
+    const top = edge.roof - .55;
+    for (let j = 0; j < count; j++) {
+      const x = (j + .5) * span - edge.width / 2;
+      const p = local(edge, x, .015);
+      const height = top - elevation(p.z);
+      const portal = entrance && j === Math.floor(count / 2);
+      const fill = portal ? 'MarketEntry' : ['Produce', 'Shutter', 'Workshop', 'Duka', 'CashWindow'][j % 5];
+      add(p.x, 0, p.z, span / 3.6, height / 7.31, 1, edge.yaw, 0xffffff,
+        finish, pieces.get('MarketGallery')!);
+      const soffit = height * 3.51 / 7.31;
+      add(p.x, 0, p.z, span / 3.55, portal ? soffit / 3.5 : 1.16, 1,
+        edge.yaw, 0xffffff, finish, pieces.get(fill)!);
+      if (!portal) {
+        const vent = elevation(p.z) - base + (soffit + 3.02) / 2;
+        front.part(x, vent, .09, span * .78, soffit - 3.02, .12, charcoal);
+        for (let n = -4; n <= 4; n++)
+          front.part(x + span * n * .085, vent, .19, .09, soffit - 3, .17, 0xd9ba94);
+      }
+      front.part(x, elevation(p.z) - base - .12, .95, span, .55, 2.24, 0x948678);
+    }
+    if (entrance) {
+      const h = top - base - 1.55;
+      front.part(0, h, 1.76, edge.width * .92, 1.52, .2, white);
+      front.label(1.88, h, edge.width * .9, 1.38, places[0].name);
+    }
   }
-  market.part(0, 5.86, 1.71, 19, 1.59, 0.32, white);
-  market.label(1.91, 5.86, 18.65, 1.4, places[0].name);
   // Addresses are from the local extract. Set the boards on their visible road sides.
   const boards: [number, number, number, number, number][] = [
     [-70, -176, -2.06, 6.3, 12],

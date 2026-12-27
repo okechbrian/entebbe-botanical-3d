@@ -12,7 +12,7 @@ describe('Rally loading screen', () => {
   });
 
   it('distinguishes a car swap from launching a drive', () => {
-    const car = 'Ember GT';
+    const car = 'Subaru Forester XT';
     const swap = renderToStaticMarkup(createElement(RallyLoading, { car, preview: true }));
     expect(swap).toContain('data-preview="true"');
     expect(swap).toContain(car);

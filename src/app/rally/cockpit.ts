@@ -16,7 +16,7 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
     cluster = new T.Group(),
     stick = new T.Group();
   const black = '#14171d',
-    metal = '#696e79',
+    metal = id === 1 || id === 3 || id === 5 ? '#7c5c3e' : '#696e79',
     accent = cars[id].stripe;
   function mesh(
     geo: T.BufferGeometry,
@@ -58,19 +58,10 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
   const pillars: T.Mesh[] = [];
   for (const side of [-1, 1]) {
     const post = box(0.086, 1.5, 0.12, black, 0, 0.13, -0.87);
-    post.rotation.z = -side * 0.36;
+    post.rotation.z = -side * (id === 4 ? 0.18 : 0.36);
     pillars.push(post);
-    const cage = mesh(
-      new T.CylinderGeometry(0.023, 0.023, 1.37, 12),
-      cars[id].paint,
-      -side * 0.04,
-      0,
-      0.054,
-      post,
-    );
-    mesh(new T.CylinderGeometry(0.026, 0.026, 0.29, 12), '#292d33', 0, 0.195, 0, cage);
     switchBank(root, side);
-    if (id === 1) {
+    if (id === 2) {
       const vent = mesh(
         new T.CylinderGeometry(0.047, 0.047, 0.04, 32),
         black,
@@ -85,7 +76,7 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
     } else {
       const vent = box(0.17, 0.085, 0.04, black, side * 0.35, -0.212, -0.638);
       for (let n = -2; n <= 2; n++) box(0.146, 0.003, 0.012, metal, 0, 0.012 * n, 0.024, vent);
-      if (id === 2)
+      if (id === 3 || id === 5)
         for (const x of [-0.044, 0.044]) box(0.004, 0.071, 0.01, '#515960', x, 0, 0.029, vent);
     }
     for (let n = 0; n < 3; n++) {
@@ -98,7 +89,7 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
   root.add(cluster, wheel, stick);
   cluster.position.set(0, -0.111, -0.676);
   box(0.444, 0.159, 0.112, black, 0, 0, 0, cluster);
-  brow(cluster, 0.234, 0.088, [0.012, 0.048, 0.028][id], 0.089);
+  brow(cluster, 0.234, 0.088, [0.016, 0.022, 0.038, 0.028, 0.018, 0.032][id] ?? 0.024, 0.089);
   box(0.16, 0.067, 0.092, black, 0, -0.102, 0.042, cluster);
   for (const side of [-1, 1]) {
     box(0.115, 0.015, 0.019, black, side * 0.119, -0.104, 0.066, cluster).rotation.z = side * 0.13;

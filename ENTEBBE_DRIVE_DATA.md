@@ -39,7 +39,7 @@ M, T and JK on the rotating map indicate the market, taxi park and JK Supermarke
 
 The market arcade, taxi stands and road-facing signs are original approximations. The trade signs along Kiwafu Road describe typical services. Their positions, compound walls, cable spans and drainage are generated in available space and require field review. Free Drive omits parked vehicles and motorcycles, including their collision barriers. The taxi park remains a landmark.
 
-Run `python scripts/entebbe_facades.py` with Blender 5.3 bpy to regenerate `public/rally/entebbe-fronts.glb`. Its five original mesh modules include vertex colours. Three.js instances these at approximate locations on mapped buildings and along the street.
+Run `python scripts/entebbe_facades.py` with Blender 5.3 bpy to regenerate `public/rally/entebbe-fronts.glb`. Its 15 original modules use vertex colours. The opening 500 m uses shop counters, steel grilles, folding doors, shade hoods, ventilated windows, porches and compound gates. Three.js fits an arcade and a pedestrian entrance to the market approach off Nyondo Road. The mix of stalls and lock-ups follows the [municipal market description](https://entebbe.go.ug/kitooro-market/). The frontage, finishes and individual trades are illustrative.
 
 ## Kitooro elevation study
 

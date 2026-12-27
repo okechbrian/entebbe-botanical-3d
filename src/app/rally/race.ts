@@ -9,33 +9,6 @@ import { CatmullRomCurve3, Vector3, MathUtils } from 'three';
 
 export const cars = [
   {
-    name: 'Cobalt RS',
-    type: 'Turbo saloon',
-    paint: '#124bdb',
-    stripe: '#ffda32',
-    power: 10,
-    grip: 1,
-    limit: 43,
-  },
-  {
-    name: 'Ember GT',
-    type: 'Lightweight coupé',
-    paint: '#e93321',
-    stripe: '#fff4da',
-    power: 9,
-    grip: 1.18,
-    limit: 41,
-  },
-  {
-    name: 'Ivory 16V',
-    type: 'Long-range GT',
-    paint: '#fff8dc',
-    stripe: '#058469',
-    power: 8.6,
-    grip: 1.06,
-    limit: 48,
-  },
-  {
     name: 'VW Polo 1.6',
     type: '2006 · 1.6 BTS · 6AT Tiptronic',
     paint: '#c2c9d1',
@@ -44,33 +17,219 @@ export const cars = [
     grip: 1.09,
     limit: 53.3,
   },
+  {
+    name: 'Toyota Premio 1.8X',
+    type: '2008 · 1.8 VVT-i · FWD Saloon',
+    paint: '#eceee8',
+    stripe: '#c8ced6',
+    power: 7.8,
+    grip: 1.07,
+    limit: 46.5,
+  },
+  {
+    name: 'Subaru Forester XT',
+    type: '2005 · 2.0 Turbo · Symmetrical AWD',
+    paint: '#1646a8',
+    stripe: '#232933',
+    power: 9.8,
+    grip: 1.16,
+    limit: 49.5,
+  },
+  {
+    name: 'Toyota Harrier 240G',
+    type: '2006 · 2.4 VVT-i · AWD Crossover',
+    paint: '#f0f1ec',
+    stripe: '#b8b4a6',
+    power: 8.6,
+    grip: 1.11,
+    limit: 47.0,
+  },
+  {
+    name: 'Toyota HiAce Drone',
+    type: '2010 · 3.0 D-4D · RWD Commuter / Taxi',
+    paint: '#f2f3ee',
+    stripe: '#1152a8',
+    power: 7.4,
+    grip: 1.02,
+    limit: 42.5,
+  },
+  {
+    name: 'Land Cruiser Prado TX',
+    type: '2007 · 3.0 D-4D · Full-Time 4WD',
+    paint: '#c9cfd4',
+    stripe: '#5c636b',
+    power: 8.9,
+    grip: 1.18,
+    limit: 45.5,
+  },
 ];
-const rallySpec = {
-  front: 1.36,
-  rear: 1.32,
-  halfTrack: 0.91,
-  radius: 0.386,
-  contact: 1.18,
-  width: 1.015,
-  ratios: [0, 21, 14.2, 10.6, 8.25, 6.65, 5.55],
-  frontDrive: 0.49,
-  shiftAt: 6650,
-  redline: 7700,
+
+export type ChassisSpec = {
+  front: number;
+  rear: number;
+  halfTrack: number;
+  radius: number;
+  contact: number;
+  width: number;
+  ratios: number[];
+  frontDrive: number;
+  shiftAt: number;
+  redline: number;
+  roughFactor: number;
+  chaseDist: number;
+  chaseHeight: number;
+  lookHeight: number;
+  hoodY: number;
+  hoodZ: number;
+  bumperZ: number;
+  garageLerp: number;
+  garageY: number;
+  beam: [number, number, number];
 };
-const poloSpec = {
-  front: 1.227,
-  rear: 1.227,
-  halfTrack: 0.72,
-  radius: 0.298,
-  contact: 1.1,
-  width: 0.84,
-  ratios: btsRatios,
-  frontDrive: 1,
-  shiftAt: 5900,
-  redline: 6500,
-};
-export const poloId = 3;
-export const chassis = (id: number) => (id === poloId ? poloSpec : rallySpec);
+
+const CHASSIS_SPECS: ChassisSpec[] = [
+  // 0: 2006 VW Polo 1.6 (9N3) — FWD 6AT
+  {
+    front: 1.227,
+    rear: 1.227,
+    halfTrack: 0.72,
+    radius: 0.298,
+    contact: 1.1,
+    width: 0.84,
+    ratios: btsRatios,
+    frontDrive: 1,
+    shiftAt: 5900,
+    redline: 6500,
+    roughFactor: 1.0,
+    chaseDist: -5.35,
+    chaseHeight: 1.72,
+    lookHeight: 0.88,
+    hoodY: 1.28,
+    hoodZ: 0.48,
+    bumperZ: 2.08,
+    garageLerp: 0.22,
+    garageY: 1.55,
+    beam: [0.55, 0.67, -2.02],
+  },
+  // 1: Toyota Premio 1.8X (NZT260) — FWD
+  {
+    front: 1.35,
+    rear: 1.35,
+    halfTrack: 0.77,
+    radius: 0.312,
+    contact: 1.22,
+    width: 0.87,
+    ratios: [0, 17.5, 11.8, 8.9, 6.9, 5.5, 4.6],
+    frontDrive: 1.0,
+    shiftAt: 6000,
+    redline: 6600,
+    roughFactor: 1.02,
+    chaseDist: -5.75,
+    chaseHeight: 1.80,
+    lookHeight: 0.92,
+    hoodY: 1.28,
+    hoodZ: 0.56,
+    bumperZ: 2.34,
+    garageLerp: 0.12,
+    garageY: 1.62,
+    beam: [0.62, 0.72, -2.28],
+  },
+  // 2: Subaru Forester XT (SG5) — Symmetrical AWD Turbo
+  {
+    front: 1.265,
+    rear: 1.26,
+    halfTrack: 0.79,
+    radius: 0.334,
+    contact: 1.18,
+    width: 0.89,
+    ratios: [0, 18.8, 12.6, 9.4, 7.3, 5.8, 4.9],
+    frontDrive: 0.48,
+    shiftAt: 6450,
+    redline: 7200,
+    roughFactor: 0.78,
+    chaseDist: -5.75,
+    chaseHeight: 1.92,
+    lookHeight: 0.98,
+    hoodY: 1.38,
+    hoodZ: 0.52,
+    bumperZ: 2.22,
+    garageLerp: 0.12,
+    garageY: 1.68,
+    beam: [0.64, 0.78, -2.18],
+  },
+  // 3: Toyota Harrier 240G (XU30 "Kawundo") — AWD Crossover
+  {
+    front: 1.358,
+    rear: 1.357,
+    halfTrack: 0.84,
+    radius: 0.358,
+    contact: 1.26,
+    width: 0.94,
+    ratios: [0, 18.2, 12.1, 9.1, 7.1, 5.7, 4.8],
+    frontDrive: 0.56,
+    shiftAt: 5900,
+    redline: 6500,
+    roughFactor: 0.84,
+    chaseDist: -6.05,
+    chaseHeight: 2.02,
+    lookHeight: 1.04,
+    hoodY: 1.48,
+    hoodZ: 0.56,
+    bumperZ: 2.36,
+    garageLerp: 0.08,
+    garageY: 1.76,
+    beam: [0.68, 0.84, -2.32],
+  },
+  // 4: Toyota HiAce H200 ("Drone" / Matatu Taxi) — RWD Cab-Over Van
+  {
+    front: 1.32,
+    rear: 1.25,
+    halfTrack: 0.785,
+    radius: 0.338,
+    contact: 1.25,
+    width: 0.88,
+    ratios: [0, 19.6, 13.0, 9.6, 7.4, 5.9, 4.9],
+    frontDrive: 0.0,
+    shiftAt: 4400,
+    redline: 5000,
+    roughFactor: 0.96,
+    chaseDist: -6.35,
+    chaseHeight: 2.34,
+    lookHeight: 1.22,
+    hoodY: 1.72,
+    hoodZ: 1.56,
+    bumperZ: 2.28,
+    garageLerp: 0.05,
+    garageY: 1.92,
+    beam: [0.64, 0.90, -2.25],
+  },
+  // 5: Toyota Land Cruiser Prado TX (J120) — Full-Time 4WD
+  {
+    front: 1.395,
+    rear: 1.395,
+    halfTrack: 0.855,
+    radius: 0.388,
+    contact: 1.3,
+    width: 0.96,
+    ratios: [0, 20.4, 13.6, 10.1, 7.8, 6.2, 5.2],
+    frontDrive: 0.45,
+    shiftAt: 4500,
+    redline: 5100,
+    roughFactor: 0.66,
+    chaseDist: -6.35,
+    chaseHeight: 2.24,
+    lookHeight: 1.14,
+    hoodY: 1.62,
+    hoodZ: 0.58,
+    bumperZ: 2.34,
+    garageLerp: 0.06,
+    garageY: 1.88,
+    beam: [0.69, 0.94, -2.30],
+  },
+];
+
+export const poloId = 0;
+export const chassis = (id: number) => CHASSIS_SPECS[id] ?? CHASSIS_SPECS[1];
 export type Mode = 'Stage' | 'Circuit';
 const routes = {
   Stage: [22, 23, 21, 20, 19, 6, 8, 7, 3, 2, 1, 0, 9, 10, 17, 11, 14, 13, 12, 31],
@@ -461,7 +620,7 @@ function drive(t: Track, v: Driver, input: Input, wet: number) {
   const drag = polo
     ? ((gravel ? 0.245 : 0.128) + 0.00035 * forward ** 2 + 1.15 * loose) *
       clamp(forward * 4, -1, 1)
-    : (0.58 + forward ** 2 * 0.0019 + 1.75 * loose) * clamp(forward * 3, -1, 1);
+    : (0.58 + forward ** 2 * 0.0019 + 1.75 * spec.roughFactor * loose) * clamp(forward * 3, -1, 1);
   ax -= drag;
   // Resolve gravity along the actual heading, including reverse travel.
   // Tyres hold the cross slope at rest. Gravity does not pitch the springs.

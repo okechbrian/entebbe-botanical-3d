@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { shadowAnchor } from './kitooroLight';
 import { beamLevel, type Climate } from './weather';
 
 /**
@@ -314,6 +315,7 @@ void main() {
   }));
   const splashObj = new T.Object3D();
   const shadowFocus = new T.Vector3();
+  const stabilize = shadowAnchor();
 
   const beams = [-1, 1].map((side) => {
     const beam = new T.SpotLight('#ffedc8', 0, 65, 0.36, 0.88, 1.28);
@@ -341,7 +343,7 @@ void main() {
     sun: T.DirectionalLight,
     road: T.MeshStandardMaterial,
     velocity?: { x: number; z: number },
-    options?: { forward?: T.Vector3; shelter?: { active: boolean; yaw: number } },
+    options?: { forward?: T.Vector3; district?: number; shelter?: { active: boolean; yaw: number } },
   ) {
     const a = w.sky;
     const d = a.daylight,
@@ -391,10 +393,18 @@ void main() {
       .lerp(warm, Math.max(a.twilight, d * (1 - elev) * 0.42) * (1 - clouds * 0.75));
     const direct = T.MathUtils.smoothstep(Math.abs(elev), 0, 0.23);
     sun.intensity = (0.42 + 3.65 * d) * (1 - 0.7 * clouds) * direct + flash * 0.55;
+    const district = options?.district ?? 0;
+    const clear = district * d * (1 - clouds);
+    // Reduce flat image-based fill on sunny streets while keeping soft
+    // sky illumination under awnings and diffuse light in overcast weather.
+    scene.environmentIntensity *= 1 - 0.23 * clear;
+    sun.intensity *= 1 + clear * 0.12 - district * clouds * 0.34;
+    sun.color.lerp(warm, clear * 0.16 * (1 - elev));
 
     // Focus shadow frustum 16 m ahead of the car so near & mid-distance track receive crisp shadows
     shadowFocus.copy(center);
     if (options?.forward) shadowFocus.addScaledVector(options.forward, 16);
+    if (district > 0) stabilize(shadowFocus, direction, sun);
     sun.position.copy(shadowFocus).addScaledVector(direction, 54);
     sun.target.position.copy(shadowFocus);
     sun.target.updateMatrixWorld();
@@ -403,6 +413,14 @@ void main() {
     // Warm light reflected by soil under the eaves, cooler diffuse sky above.
     ambient.groundColor.copy(nightGround).lerp(bounced, d * (0.78 - 0.34 * clouds));
     ambient.intensity = 0.3 + 0.74 * d + 0.42 * clouds * (0.3 + 0.7 * d) + flash * 0.25;
+    ambient.color.lerp(blue, clear * 0.32);
+    ambient.groundColor.lerp(bounced, clear * 0.26);
+    // Overcast sky maps are dark. Keep a broad, cool daylight source on
+    // vertical surfaces without brightening the night or direct highlights.
+    const cloudFill = district * clouds * d;
+    ambient.color.lerp(blue, cloudFill * 0.45);
+    ambient.groundColor.lerp(bounced, cloudFill * 0.38);
+    ambient.intensity *= 1 + cloudFill * 0.52;
 
     const lampPower = beamLevel(w);
     beams.forEach((b, i) => {

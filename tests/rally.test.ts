@@ -116,8 +116,8 @@ describe('Red Earth Rally', () => {
   it('ignores parking taps but damages both cars on a high speed rear end impact', () => {
     const t = course('Stage');
     for (const speed of [2, 28]) {
-      const a = Object.assign(vehicle(t, 0), { x: 0, z: 0, yaw: 0, vz: speed });
-      const b = Object.assign(vehicle(t, 1), { x: 0, z: 4.3, yaw: 0 });
+      const a = Object.assign(vehicle(t, 3), { x: 0, z: 0, yaw: 0, vz: speed });
+      const b = Object.assign(vehicle(t, 5), { x: 0, z: 4.3, yaw: 0 });
       collide(a, b);
       expect(a.damage.engine > 0).toBe(speed > 2);
       expect(b.damage.rear > 0).toBe(speed > 2);
@@ -125,7 +125,7 @@ describe('Red Earth Rally', () => {
       expect(a.damage.glass[0] > 0).toBe(speed > 2);
     }
   });
-  it.each([0, 1, 2])('car %i takes visible and mechanical damage on the right front', async (id) => {
+  it.each([1, 2, 3, 4, 5])('car %i takes visible and mechanical damage on the right front', async (id) => {
     const bytes = readFileSync('public' + carAssets[id]);
     const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
     const track = course('Stage');
@@ -139,9 +139,16 @@ describe('Red Earth Rally', () => {
     expect(broken(v.damage, 0)).toBe(false);
     expect(broken(v.damage, 1)).toBe(true);
     expect(v.damage.glass).toEqual([0, 1]);
-    // Only the number plate and race decals require a DOM canvas.
+    // Only the number plate and model badges require a DOM canvas.
     vi.stubGlobal('document', {
-      createElement: () => ({ getContext: () => ({ fillRect: vi.fn(), fillText: vi.fn() }) }),
+      createElement: () => ({
+        getContext: () => ({
+          clearRect: vi.fn(),
+          fillRect: vi.fn(),
+          fillText: vi.fn(),
+          createLinearGradient: () => ({ addColorStop: vi.fn() }),
+        }),
+      }),
     });
     let car: ReturnType<typeof model>;
     try {
@@ -177,7 +184,7 @@ describe('Red Earth Rally', () => {
   });
   it('a head-on barrier hit breaks lamps and survives pause', () => {
     const track = course('Stage');
-    const r = race(track, 0);
+    const r = race(track, 5);
     r.time = 1;
     const v = r.player;
     const x = v.x - 2.4 * Math.sin(v.yaw),
@@ -203,10 +210,10 @@ describe('Red Earth Rally', () => {
   });
   it('splashes at the right front wheel and keeps accumulated mud through pause and recovery', () => {
     const track = course('Stage');
-    const wet = race(track, 0, 1);
+    const wet = race(track, 1, 1);
     wet.time = 0;
-    const d = track.length / Math.round(track.length / 19) / 2 - 1.36;
-    Object.assign(wet.player, vehicle(track, 0, 0, d), { speed: 12, vz: 12 });
+    const d = track.length / Math.round(track.length / 19) / 2 - chassis(1).front;
+    Object.assign(wet.player, vehicle(track, 1, 0, d), { speed: 12, vz: 12 });
     tick(wet, throttle);
     expect(wet.player.water[2]).toBe(1);
     expect(wet.player.water[0]).toBe(0);
@@ -244,7 +251,7 @@ describe('Red Earth Rally', () => {
     });
   }
   it('counts down, pauses every vehicle and applies braking', () => {
-    const r = race(course('Circuit'), 0);
+    const r = race(course('Circuit'), 2);
     for (let i = 0; i < 300; i++) tick(r, throttle);
     expect(r.player.d).toBe(0);
     for (let i = 0; i < 200; i++) tick(r, throttle);
@@ -270,9 +277,9 @@ describe('Red Earth Rally', () => {
 describe('gravel and weight transfer', () => {
   const road = course('Stage');
   function drive(lane = 0) {
-    const r = race(road, 0);
+    const r = race(road, 2);
     r.time = 1;
-    Object.assign(r.player, vehicle(road, 0, lane));
+    Object.assign(r.player, vehicle(road, 2, lane));
     r.player.vx = -Math.sin(r.player.yaw) * 19;
     r.player.vz = Math.cos(r.player.yaw) * 19;
     r.player.speed = 19;
@@ -340,8 +347,8 @@ describe('unassisted driving', () => {
     expect(r.penalty).toBe(5);
   });
   it('exchanges momentum and spins a car on an offset hit', () => {
-    const a = vehicle(track, 1),
-      b = vehicle(track, 2);
+    const a = vehicle(track, 3),
+      b = vehicle(track, 5);
     Object.assign(a, { x: 0, z: 0, yaw: 0, vz: 15 });
     Object.assign(b, { x: 1, z: 3.9, yaw: 0 });
     collide(a, b);
@@ -354,7 +361,7 @@ describe('unassisted driving', () => {
 describe('rally transmission', () => {
   const road = course('Stage');
   it('cuts torque during an upshift and drops revs on engagement', () => {
-    const v = vehicle(road, 0);
+    const v = vehicle(road, 2);
     v.forward = 12;
     v.manual = true;
     for (let i = 0; i < 70; i++) transmission(v, 12, true, false);

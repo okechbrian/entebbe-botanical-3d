@@ -1,18 +1,22 @@
 import { coat } from './mud';
 import { crumple } from './dents';
 import * as T from 'three';
-import { fitBody, raceNumbers } from './vehicleBody';
+import { fitBody } from './vehicleBody';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { poloTrim } from './polo';
+import { ugandaTrim } from './ugandaTrim';
 import { cars, chassis, poloId } from './race';
 import type { CarCustomization } from './customization';
 
 export const carAssets = [
-  '/rally/cobalt.glb',
-  '/rally/ember.glb',
-  '/rally/ivory.glb',
   '/rally/polo-9n3.glb',
+  '/rally/premio-t260.glb',
+  '/rally/forester-sg5.glb',
+  '/rally/harrier-xu30.glb',
+  '/rally/hiace-h200.glb',
+  '/rally/prado-j120.glb',
 ];
+
 export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCustomization) {
   const paint = custom?.paint ?? cars[id].paint;
   const { stripe } = cars[id],
@@ -49,9 +53,9 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
   const lights: T.MeshStandardMaterial[] = [];
   const spec = chassis(id);
   const kit = { part, paint, lights, ghost, plate: custom?.plate };
-  const mount = fitBody(asset, kit, id, stripe, custom);
+  const mount = fitBody(asset, kit, id, stripe, custom, spec.front);
   if (id === poloId) poloTrim(kit);
-  else raceNumbers(id, part, custom?.plate);
+  else ugandaTrim(id, kit);
   for (const side of [-1, 1])
     for (const z of [-spec.front, spec.rear]) {
       const wheel = new T.Group();
@@ -65,7 +69,7 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
   for (const bulb of [left[0], right[0]]) bulb.emissive.set('#fff1b9').multiplyScalar(3);
   material('#ff4134').emissive.set('#ff2005');
   lights.push(material('#ff4134'));
-  const signals = id === poloId ? [material('#a54c09'), material('#a54c0a')] : [];
+  const signals = [material('#a54c09'), material('#a54c0a')];
   for (const lamp of signals) {
     lamp.emissive.setHex(0xff7300);
     lamp.emissiveIntensity = 0;

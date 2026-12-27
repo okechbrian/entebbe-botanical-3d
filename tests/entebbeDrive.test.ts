@@ -9,12 +9,37 @@ import * as T from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { locate, streets, spine, roadHeight, roadGrade } from '@/app/rally/city';
 import { clearChase } from '@/app/rally/chase';
+import { districtLight, shadowAnchor } from '@/app/rally/kitooroLight';
 import { course, race, recover, step, tick, vehicle } from '@/app/rally/race';
 
 const track = course('Free Drive');
 const input = { gas: true, brake: false, slide: false, steer: 0 };
 
 describe('Entebbe Free Drive', () => {
+  it('fades the Kitooro lighting on approach to 500 m and on side roads', () => {
+    const strength = (d: number) => {
+      const p = track.at(d);
+      return districtLight(p.x, p.z);
+    };
+    for (let d = 0; d <= 450; d += 10) expect(strength(d)).toBe(1);
+    expect(strength(475)).toBeGreaterThan(strength(490));
+    expect(strength(500)).toBe(0);
+    expect(districtLight(125, -100)).toBe(0);
+  });
+
+  it('keeps the shadow projection still for sub-texel movement at low sun', () => {
+    const anchor = shadowAnchor();
+    const sun = new T.DirectionalLight();
+    const direction = new T.Vector3(1, 0.12, -0.3).normalize();
+    const right = new T.Vector3(direction.z, 0, -direction.x).normalize();
+    const step = (sun.shadow.camera.right - sun.shadow.camera.left) / sun.shadow.mapSize.x;
+    for (const shift of [0.1, 0.42, 0.9, 1.2]) {
+      const focus = right.clone().multiplyScalar(step * shift).addScaledVector(direction, 4);
+      anchor(focus, direction, sun);
+      expect(focus.dot(right)).toBeCloseTo(Math.round(shift) * step, 7);
+      expect(focus.dot(direction)).toBeCloseTo(4, 7);
+    }
+  });
   it('keeps each direction sign clear of traffic along its full width', () => {
     for (const [x, z, yaw] of directionSigns) {
       for (const offset of [-1.4, 0, 1.4]) {
@@ -43,7 +68,9 @@ describe('Entebbe Free Drive', () => {
     expect(kinds).not.toContain('boda');
     const file = readFileSync('public/rally/entebbe-fronts.glb');
     const kit = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '');
-    for (const name of ['Casement', 'Inlet', 'Glazier', 'Shutter', 'Kiosk']) {
+    const additions = ['Duka', 'Produce', 'CashWindow', 'Workshop', 'Sunshade',
+      'CompoundGate', 'Porch', 'VentWindow', 'MarketGallery', 'MarketEntry'];
+    for (const name of ['Casement', 'Inlet', 'Glazier', 'Shutter', 'Kiosk', ...additions]) {
       const mesh = kit.scene.getObjectByName(name) as T.Mesh;
       expect(mesh.geometry.getAttribute('color').count).toBe(
         mesh.geometry.getAttribute('position').count,
@@ -70,6 +97,14 @@ describe('Entebbe Free Drive', () => {
       expect(road.material.normalMap?.colorSpace).toBe(T.NoColorSpace);
       expect(road.material.map?.colorSpace).toBe(T.SRGBColorSpace);
       expect(road.material.userData.wet.value).toBe(0);
+      const walls = world.children.filter((m): m is T.Mesh =>
+        m instanceof T.Mesh && m.geometry.hasAttribute('wallEnds'));
+      expect(walls.length).toBeGreaterThan(0);
+      for (const wall of walls) {
+        const ends = wall.geometry.getAttribute('wallEnds');
+        expect(ends.count).toBe(wall.geometry.getAttribute('position').count);
+        expect(ends.array.every(Number.isFinite)).toBe(true);
+      }
       const cross = road.geometry.getAttribute('acrossRoad');
       expect(cross.count).toBe(road.geometry.getAttribute('position').count);
       expect(cross.getX(0)).toBe(-1);
@@ -109,6 +144,25 @@ describe('Entebbe Free Drive', () => {
       expect(world.userData.spill.opacity).toBeGreaterThan(0.5);
       expect(world.children.some((m) => m.name === 'lamp-pool' && m.visible)).toBe(true);
       expect(labels).toContain('KITOORO MARKET');
+      for (const name of additions) {
+        const instances = world.children.filter((m): m is T.InstancedMesh =>
+          m instanceof T.InstancedMesh && m.name === name);
+        expect(instances.length, name).toBeGreaterThan(0);
+        for (const mesh of instances) {
+          expect(mesh.castShadow && mesh.receiveShadow).toBe(true);
+          mesh.geometry.computeBoundingBox();
+          const bounds = mesh.geometry.boundingBox!;
+          for (let i = 0; i < mesh.count; i++) {
+            const pose = new T.Matrix4();
+            mesh.getMatrixAt(i, pose);
+            for (const x of [bounds.min.x, 0, bounds.max.x]) {
+              const p = new T.Vector3(x, 0, bounds.max.z).applyMatrix4(pose);
+              const hit = locate(p.x, p.z);
+              expect(Math.abs(hit.lane), name).toBeGreaterThan(hit.road.width / 2);
+            }
+          }
+        }
+      }
       expect(labels).toContain('JK SUPERMARKET');
       for (const m of world.children)
         if (m instanceof T.InstancedMesh) {

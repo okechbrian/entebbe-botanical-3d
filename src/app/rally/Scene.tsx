@@ -1,5 +1,6 @@
 import { roadGrade, roadHeight } from './city';
 import { clearChase } from './chase';
+import { districtLight } from './kitooroLight';
 import { flock } from './wildlife';
 import { resolutionControl, type GraphicsProfile } from './quality';
 import { vehicleReflections } from './reflections';
@@ -64,11 +65,11 @@ export default function Scene({
     { track, player } = r;
   const assets = useLoader(
     GLTFLoader,
-    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + '?v=hp6'),
+    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + '?v=ug1'),
   );
   const [pilotModel, fronts] = useLoader(GLTFLoader, [
     '/rally/driver.glb',
-    ...(track.city ? ['/rally/entebbe-fronts.glb'] : []),
+    ...(track.city ? ['/rally/entebbe-fronts.glb?v=kitooro3'] : []),
   ]);
   const loadedTextures = useLoader(T.TextureLoader, [
     '/rally/laterite.webp?v=hp4',
@@ -159,8 +160,8 @@ export default function Scene({
           }),
         );
         glow.rotation.y = Math.PI;
-        if (r.drivers[i].id === poloId) glow.position.set(0.56 * side, 0.69, -1.98);
-        else glow.position.set(0.7 * side, 0.62, -2.24);
+        const [bx, by, bz] = chassis(r.drivers[i].id).beam;
+        glow.position.set(bx * side, by, bz);
         glowMaterials.push(glow.material);
         m.body.add(glow);
       }
@@ -170,7 +171,8 @@ export default function Scene({
     interior.root.add(screen.glass);
     root.add(air.ambient, air.sky, air.streaks);
     air.beams.forEach((beam, i) => {
-      if (player.id === poloId) beam.position.set(i ? 0.55 : -0.55, 0.667, -2.06);
+      const [bx, by, bz] = chassis(player.id).beam;
+      beam.position.set(i ? bx : -bx, by - 0.02, bz - 0.04);
       list[0].group.add(beam, beam.target);
     });
     const sun = new T.DirectionalLight('#ffbc78', 3.3);
@@ -426,6 +428,7 @@ export default function Scene({
     const dir = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
     const right = new T.Vector3(-dir.z, 0, dir.x);
     const road = scene.road;
+    if (track.city) world.userData.districtWet.value = r.weather.wet;
     scene.air.update(
       r.weather,
       r.time,
@@ -439,6 +442,7 @@ export default function Scene({
       },
       {
         forward: dir,
+        district: track.city ? districtLight(p.x, p.z) : 0,
         shelter: { active: session.garage && !track.city, yaw: player.yaw },
       },
     );
@@ -466,6 +470,7 @@ export default function Scene({
 
     const menu = session.garage,
       hood = session.view === 2 && !menu;
+    const camSpec = chassis(player.id);
     const lookDist = menu ? 0 : bumper ? 20 : hood ? 15 : 13.5;
     const look = p.clone().addScaledVector(dir, lookDist);
     const aheadElevation =
@@ -473,14 +478,12 @@ export default function Scene({
         ? ((track.city ? roadHeight(look.x, look.z) : track.at(player.d + lookDist).y) - p.y) * 0.68
         : 0;
     look.y += menu
-      ? 0.8
+      ? 0.8 + (camSpec.lookHeight - 0.88) * 0.65
       : bumper
         ? 0.74 + aheadElevation
         : hood
-          ? 1.04 + aheadElevation
-          : player.id === poloId
-            ? 0.88
-            : 0.96;
+          ? camSpec.hoodY - 0.24 + aheadElevation
+          : camSpec.lookHeight;
     const portrait = camera instanceof T.PerspectiveCamera && camera.aspect < 1;
     const pos = p
       .clone()
@@ -488,36 +491,32 @@ export default function Scene({
         dir,
         menu
           ? portrait
-            ? 7
-            : 5
+            ? 7.2
+            : 5.2
           : bumper
-            ? 2.15
+            ? camSpec.bumperZ
             : hood
-              ? 0.48
-              : (player.id === poloId ? -5.35 : -5.85) - Math.min(player.speed, 36) * 0.032,
+              ? camSpec.hoodZ
+              : camSpec.chaseDist - Math.min(player.speed, 36) * 0.032,
       );
     if (menu) {
-      pos.addScaledVector(right, portrait ? 5.3 : 4.3);
+      pos.addScaledVector(right, portrait ? 5.4 : 4.4);
       if (!portrait) {
-        pos.lerp(p, player.id === poloId ? 0.22 : 0.1);
+        pos.lerp(p, camSpec.garageLerp);
         look.addScaledVector(right, player.id === poloId ? -0.47 : -0.37);
       }
       if (portrait) look.y -= 1.29;
       else look.addScaledVector(right, 2.1);
     }
     pos.y += menu
-      ? player.id === poloId && !portrait
-        ? 1.55
-        : portrait
-          ? 2.15
-          : 1.65
+      ? portrait
+        ? 2.25
+        : camSpec.garageY
       : bumper
         ? 0.54 - player.pitch * 0.35
         : hood
-          ? 1.28 - player.pitch * 0.42
-          : player.id === poloId
-            ? 1.72
-            : 1.84;
+          ? camSpec.hoodY - player.pitch * 0.42
+          : camSpec.chaseHeight;
     if (r.paused) return;
     const lookingBack = player.reverse > 0.32 || player.forward < -0.65;
     // Lift the chase view above close barriers when the car is broadside.

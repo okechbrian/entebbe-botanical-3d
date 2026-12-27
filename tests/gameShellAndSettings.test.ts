@@ -83,7 +83,7 @@ describe('game shell settings, redirects, and rally leaderboard', () => {
       id,
       name: id,
       course: 'Circuit',
-      car: 'Cobalt',
+      car: 'Subaru Forester XT',
       conditions: 'Clear',
       timeSeconds,
       penaltySeconds: 0,
@@ -119,7 +119,7 @@ describe('game shell settings, redirects, and rally leaderboard', () => {
         body: JSON.stringify({
           name: 'Test Driver',
           course: 'Circuit',
-          car: 'Cobalt',
+          car: 'Subaru Forester XT',
           conditions: 'Dry',
           timeSeconds: 88.5,
           penaltySeconds: 0,

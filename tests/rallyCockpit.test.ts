@@ -29,7 +29,7 @@ it('preserves lever travel during a rapid downshift and skips stale changes', ()
   expect(pose(0.395, 2, -1, 0).pull).toBeCloseTo(-1);
   expect(pose(5, 4, 1, 0).reach).toBe(0);
 });
-it.each([0, 1, 2, 3])('keeps the hands on the rim and grips the moving lever in car %i', async (id) => {
+it.each([0, 1, 2, 3, 4, 5])('keeps the hands on the rim and grips the moving lever in car %i', async (id) => {
   const ctx = new Proxy(
     { createLinearGradient: () => ({ addColorStop: () => {} }) },
     { get: (target, k) => Reflect.get(target, k) ?? (() => {}) },

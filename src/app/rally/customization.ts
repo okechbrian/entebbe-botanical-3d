@@ -14,28 +14,52 @@ export interface PaintSwatch {
 }
 
 export const POLO_SWATCHES: PaintSwatch[] = [
-  { name: 'Black Magic', hex: '#1c2129' },
   { name: 'Reflex Silver', hex: '#c2c9d1' },
+  { name: 'Black Magic', hex: '#1c2129' },
   { name: 'Flash Red', hex: '#c81f25' },
   { name: 'Shadow Blue', hex: '#1c3e6e' },
   { name: 'Candy White', hex: '#eaece6' },
   { name: 'Sunflower', hex: '#e2b228' },
 ];
 
-export const RALLY_SWATCHES: PaintSwatch[] = [
-  { name: 'Entebbe Blue', hex: '#124bdb' },
-  { name: 'Ember Red', hex: '#d82b1d' },
-  { name: 'Ivory Cream', hex: '#f4edd3' },
-  { name: 'Forest Green', hex: '#145338' },
-  { name: 'Graphite', hex: '#282d35' },
-  { name: 'Laterite Gold', hex: '#d88b26' },
+export const UGANDA_SWATCHES: PaintSwatch[] = [
+  { name: 'Pearl White', hex: '#f0f1ec' },
+  { name: 'Silver Metallic', hex: '#c9cfd4' },
+  { name: 'Champagne Gold', hex: '#c8beaa' },
+  { name: 'Obsidian Black', hex: '#1a1e24' },
+  { name: 'WR Blue Mica', hex: '#1646a8' },
+  { name: 'Spruce Green', hex: '#184231' },
 ];
+
+export const HIACE_SWATCHES: PaintSwatch[] = [
+  { name: 'Kampala Taxi White', hex: '#f2f3ee' },
+  { name: 'Silver Drone', hex: '#c5ccd3' },
+  { name: 'Pearl Shuttle', hex: '#eae9e2' },
+  { name: 'Obsidian Executive', hex: '#1b1f26' },
+  { name: 'Safari Sand', hex: '#c6b595' },
+  { name: 'Midnight Blue', hex: '#172e54' },
+];
+
+export function carSwatches(carId: number): PaintSwatch[] {
+  if (carId === 0) return POLO_SWATCHES;
+  if (carId === 4) return HIACE_SWATCHES;
+  return UGANDA_SWATCHES;
+}
 
 export const RIM_HEX: Record<RimTone, string> = {
   silver: '#c6ccd4',
   black: '#1c1f24',
   gold: '#e3ac42',
   white: '#edeff2',
+};
+
+const CAR_DEFAULTS: Record<number, { finish: PaintFinish; rim: RimTone; plate: string; slug: string }> = {
+  0: { finish: 'metallic', rim: 'silver', plate: 'EBB 106', slug: 'polo-9n3' },
+  1: { finish: 'gloss', rim: 'silver', plate: 'UAT 418K', slug: 'premio-t260' },
+  2: { finish: 'metallic', rim: 'gold', plate: 'UBA 555X', slug: 'forester-sg5' },
+  3: { finish: 'gloss', rim: 'silver', plate: 'UAZ 240G', slug: 'harrier-xu30' },
+  4: { finish: 'gloss', rim: 'silver', plate: 'UBH 814T', slug: 'hiace-h200' },
+  5: { finish: 'metallic', rim: 'silver', plate: 'UAM 120P', slug: 'prado-j120' },
 };
 
 export function finishMaterialParams(finish: PaintFinish) {
@@ -68,11 +92,17 @@ export function finishMaterialParams(finish: PaintFinish) {
 }
 
 export function defaultCustomization(carId: number, defaultPaint: string): CarCustomization {
+  const meta = CAR_DEFAULTS[carId] ?? {
+    finish: 'gloss' as PaintFinish,
+    rim: 'silver' as RimTone,
+    plate: `UBA 0${carId + 1}K`,
+    slug: `car-${carId}`,
+  };
   return {
-    paint: carId === 3 ? '#c2c9d1' : defaultPaint,
-    finish: carId === 3 ? 'metallic' : 'gloss',
-    rim: carId === 0 ? 'gold' : 'silver',
-    plate: carId === 3 ? 'EBB 106' : `EBB 0${carId + 1}`,
+    paint: defaultPaint,
+    finish: meta.finish,
+    rim: meta.rim,
+    plate: meta.plate,
   };
 }
 
@@ -81,7 +111,11 @@ export function sanitizePlate(raw: string, fallback: string): string {
   return clean || fallback;
 }
 
-const STORAGE_PREFIX = 'entebbe.rally.custom.v2.';
+const STORAGE_PREFIX = 'entebbe.rally.custom.v3.';
+
+function storageKey(carId: number): string {
+  return STORAGE_PREFIX + (CAR_DEFAULTS[carId]?.slug ?? carId);
+}
 
 export function loadCustomization(
   carId: number,
@@ -91,7 +125,7 @@ export function loadCustomization(
   const fallback = defaultCustomization(carId, defaultPaint);
   if (!storage) return fallback;
   try {
-    const parsed = JSON.parse(storage.getItem(STORAGE_PREFIX + carId) || 'null') as Partial<CarCustomization> | null;
+    const parsed = JSON.parse(storage.getItem(storageKey(carId)) || 'null') as Partial<CarCustomization> | null;
     if (!parsed || typeof parsed !== 'object') return fallback;
     const paint =
       typeof parsed.paint === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.paint)
@@ -120,7 +154,7 @@ export function saveCustomization(
 ): void {
   if (!storage) return;
   try {
-    storage.setItem(STORAGE_PREFIX + carId, JSON.stringify(custom));
+    storage.setItem(storageKey(carId), JSON.stringify(custom));
   } catch {
     // ignore storage quota errors
   }

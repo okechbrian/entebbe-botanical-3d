@@ -22,9 +22,9 @@ import { GameShell } from '@/components/shell/GameShell';
 import { useSettingsStore } from '@/lib/store/useSettingsStore';
 import { useGardenStore } from '@/lib/store/useGardenStore';
 import {
+  carSwatches,
+  defaultCustomization,
   loadCustomization,
-  POLO_SWATCHES,
-  RALLY_SWATCHES,
   saveCustomization,
   sanitizePlate,
   type CarCustomization,
@@ -453,7 +453,7 @@ function RallyGame({ exit }: { exit?: () => void }) {
             {customizeOpen && (
               <div className="rr-custom-panel" role="region" aria-label="Car customization">
                 <div className="rr-swatches">
-                  {(polo ? POLO_SWATCHES : RALLY_SWATCHES).map((sw) => (
+                  {carSwatches(id).map((sw) => (
                     <button
                       key={sw.hex}
                       type="button"
@@ -506,7 +506,10 @@ function RallyGame({ exit }: { exit?: () => void }) {
                     value={custom.plate}
                     onChange={(e) =>
                       updateCustom({
-                        plate: sanitizePlate(e.target.value, polo ? 'EBB 106' : `EBB 0${id + 1}`),
+                        plate: sanitizePlate(
+                          e.target.value,
+                          defaultCustomization(id, cars[id].paint).plate,
+                        ),
                       })
                     }
                   />

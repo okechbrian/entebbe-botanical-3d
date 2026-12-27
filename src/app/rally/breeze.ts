@@ -1,13 +1,15 @@
 import * as T from 'three';
 
 export type Wind = { clock: { value: number }; strength: { value: number } };
-export function breeze(material: T.Material, wind: Wind, kind: 'grass' | 'frond' | 'canopy' | 'flag') {
+export function breeze(material: T.Material, wind: Wind, kind: 'grass' | 'frond' | 'canopy' | 'flag' | 'verge' | 'feather') {
   const original = material.onBeforeCompile;
   const flex = {
     grass: '(.10*(position.y+1.))',
     frond: '(.067*position.x*position.x)',
     canopy: '(.014*(position.y+1.25))',
     flag: '(.21*position.x)',
+    verge: '(.20*max(position.y,0.)*max(position.y,0.))',
+    feather: '(.014*dot(position.xz,position.xz))',
   }[kind];
   const code = `
     vec3 base=instanceMatrix[3].xyz;

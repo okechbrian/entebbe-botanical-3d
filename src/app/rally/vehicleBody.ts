@@ -65,7 +65,7 @@ function bakeVehicleAO(geo: T.BufferGeometry, isWheel: boolean, wheelZ = 1.227) 
   geo.setAttribute('color', new T.BufferAttribute(colors, 3));
 }
 
-// The cached Blender/Python asset is immutable. Each racer gets independent dentable
+// The cached Python/Blender asset is immutable. Each vehicle gets independent dentable
 // buffers, baked AO, custom paint/finish/rims, and independent lamp materials.
 export function fitBody(
   asset: T.Group,
@@ -73,19 +73,25 @@ export function fitBody(
   id: number,
   stripe: string,
   custom?: CarCustomization,
+  wheelZ = 1.227,
 ) {
   const activePaint = custom?.paint ?? paint;
-  const activeRim = custom ? RIM_HEX[custom.rim] : id === 0 ? '#efb042' : '#c3c8d0';
+  const activeRim = custom ? RIM_HEX[custom.rim] : id === 2 ? '#e3ac42' : '#c6ccd4';
   const paintSpec = custom ? finishMaterialParams(custom.finish) : null;
+
+  // On Toyota HiAce (id = 4), keep the iconic blue Ugandan Matatu Taxi belt on white Taxi paint,
+  // and blend seamlessly into body paint when the player switches to Silver Drone / custom colors.
+  const isTaxiHiace = id === 4 && activePaint.toLowerCase() === '#f2f3ee';
+  const activeStripe = id === 4 ? (isTaxiHiace ? '#1152a8' : activePaint) : stripe;
 
   const finishes: Record<string, string> = {
     Onyx: activePaint,
     Paint: activePaint,
-    Stripe: stripe,
-    Glass: '#2e415c',
+    Stripe: activeStripe,
+    Glass: '#26384e',
     Rubber: '#0b0d11',
     Chrome: '#d7dce0',
-    Trim: '#292d32',
+    Trim: '#262a30',
     Rear: '#930316',
     Stop: '#d4161f',
     BrakeBar: '#ff4134',
@@ -124,7 +130,7 @@ export function fitBody(
       const geo = mesh.geometry.clone() as T.BufferGeometry;
       geo.applyMatrix4(mesh.matrix);
       if (!ghost && aoFinishes.has(name)) {
-        bakeVehicleAO(geo, !!wheel, id === 3 ? 1.227 : 1.34);
+        bakeVehicleAO(geo, !!wheel, wheelZ);
       }
       const item = part(geo, color, 0, 0, 0, wheel);
 
@@ -135,14 +141,14 @@ export function fitBody(
       }
 
       if (name === 'Paint' || name === 'Stripe') {
-        if (paintSpec && name === 'Paint') {
+        if (paintSpec && (name === 'Paint' || (id === 4 && !isTaxiHiace))) {
           Object.assign(mat, paintSpec);
         } else {
-          mat.metalness = 0.34;
+          mat.metalness = 0.32;
           mat.clearcoat = 1;
           mat.clearcoatRoughness = 0.085;
-          mat.roughness = 0.24;
-          mat.envMapIntensity = 1.65;
+          mat.roughness = 0.22;
+          mat.envMapIntensity = 1.75;
         }
       } else if (name === 'Onyx') {
         mat.color.set(custom ? activePaint : '#c2c9d1');
@@ -186,43 +192,4 @@ export function fitBody(
   }
   mount();
   return mount;
-}
-
-// Event markings stay crisp without baking text into the paint texture.
-export function raceNumbers(id: number, part: Kit['part'], plateText?: string) {
-  const plateLabel = plateText || 'EBB 0' + (id + 1);
-  for (const placement of ['door', 'front', 'back']) {
-    const plate = placement !== 'door';
-    const front = placement === 'front';
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = plate ? 112 : 384;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = front ? '#f7f8ef' : plate ? '#ffbf38' : '#fff8e6';
-    ctx.fillRect(0, 0, 512, canvas.height);
-    ctx.textAlign = 'center';
-    if (!plate) {
-      ctx.fillStyle = '#102c26';
-      ctx.fillRect(0, 0, 512, 82);
-      ctx.fillStyle = '#ffbf38';
-      ctx.font = 'bold 52px Arial';
-      ctx.fillText('ENTEBBE', 256, 61);
-    }
-    ctx.fillStyle = '#121920';
-    ctx.font = plate ? 'bold 88px monospace' : 'italic 900 296px Arial';
-    ctx.fillText(plate ? plateLabel : '0' + (id + 1), 256, plate ? 88 : 344, 480);
-    const map = new T.CanvasTexture(canvas);
-    map.colorSpace = T.SRGBColorSpace;
-    for (const side of plate ? [0] : [-1, 1]) {
-      const sign = part(
-        new T.PlaneGeometry(plate ? 0.52 : 0.407, plate ? 0.113 : 0.305),
-        front ? '#fffcfa' : plate ? '#fffefd' : '#fffefb',
-        side * 0.985,
-        front ? 0.479 : plate ? 0.586 : 0.613,
-        front ? -2.248 : plate ? 2.215 : -0.331,
-      );
-      sign.rotation.y = front ? Math.PI : (side * Math.PI) / 2;
-      sign.material.map = map;
-    }
-  }
 }

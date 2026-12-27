@@ -1,9 +1,10 @@
 import { elevation, slope, reliefEnd } from './relief';
 import * as T from 'three';
+import { districtFinish, districtLight } from './kitooroLight';
 import { asphaltSurface, falloff, masonry } from './streetMaterials';
 import { buildings, locate, spine, streets, roadHeight } from './city';
 import { streetArt, lettering } from './streetArt';
-import { insideLot, local } from './streetscape';
+import { insideLot, local, type Site } from './streetscape';
 import { breeze } from './breeze';
 import { cards, foliage, treeStem, barkMaterial, palmSpray, palmMaterial, tuft } from './plants';
 import { bananaLeaf } from './roadside';
@@ -183,12 +184,17 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
   });
   // World-sized plaster grain, darker foundations and shaded undersides of eaves.
   plaster.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute vec2 wallEnds; varying vec2 wallDistances;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nwallDistances=wallEnds;');
+    shader.fragmentShader = 'varying vec2 wallDistances;\n' + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <map_fragment>',
       `
       vec3 stucco=texture2D(map,vMapUv).rgb;
-      float base=1.-smoothstep(.0,.24,fract(vMapUv.y)+stucco.g*.09);
-      float eave=smoothstep(.86,1.,fract(vMapUv.y));
+      float base=1.-smoothstep(.0,.78,wallDistances.x+stucco.g*.31);
+      float eave=1.-smoothstep(.0,.65,wallDistances.y);
+      base=mix(1.-smoothstep(.0,.24,fract(vMapUv.y)+stucco.g*.09),base,districtWeight);
+      eave=mix(smoothstep(.86,1.,fract(vMapUv.y)),eave,districtWeight);
       diffuseColor.rgb*=clamp(stucco*vec3(2.22,2.49,2.7),.34,1.28);
       vec3 weather=texture2D(map,vMapUv*vec2(2.86,.38)).rgb;
       float wear=smoothstep(.09,.46,weather.g*stucco.r);
@@ -197,21 +203,22 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     );
   };
   const bays: { x: number; y: number; z: number; yaw: number; door: boolean }[] = [];
+  const marketFront: (Site & { width: number; roof: number })[] = [];
   const metal = new T.MeshStandardMaterial({
     map: texture(7),
     vertexColors: true,
     side: T.DoubleSide,
     roughness: 0.73,
   });
-  const tiles = new Map<string, { walls: Batch; roofs: Batch }>();
+  const tiles = new Map<string, { walls: Batch; roofs: Batch; ends: number[] }>();
   const cell = (x: number, z: number) => Math.floor(x / 128) + ',' + Math.floor(z / 128);
   const paint = ['#edcd94', '#da946e', '#b9c9b5', '#95c1c2', '#f6e8cb', '#bead93', '#ead8ba'];
   const roofs = ['#a84b32', '#656e71', '#865245', '#697f88', '#bfc1b7'];
   const pick = (list: string[]) => new T.Color(list[Math.floor(random() * list.length)]);
   for (const [levels, ...coords] of buildings) {
     const key = cell(coords[0], coords[1]);
-    if (!tiles.has(key)) tiles.set(key, { walls: new Batch(), roofs: new Batch() });
-    const { walls, roofs: top } = tiles.get(key)!;
+    if (!tiles.has(key)) tiles.set(key, { walls: new Batch(), roofs: new Batch(), ends: [] });
+    const { walls, roofs: top, ends } = tiles.get(key)!;
     const market = insideLot(62, -257, [levels, ...coords]);
     const height = market ? 8.6 : Math.max(levels, 1) * 3.2 + 0.3 * random();
     const tint = pick(paint),
@@ -220,6 +227,8 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     for (let i = 0; i < coords.length; i += 2)
       outline.push(new T.Vector2(coords[i], coords[i + 1]));
     const floorLevel = Math.max(...outline.map((p) => elevation(p.y)));
+    const residential = !market && outline.some(p => districtLight(p.x, p.y) > .05);
+    let entry: (typeof bays)[number] | undefined, entryDistance = Infinity;
     const h = height + floorLevel;
     const winding = T.ShapeUtils.isClockWise(outline) ? -1 : 1;
     for (let i = 0; i < coords.length; i += 2) {
@@ -228,9 +237,13 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
         u = coords[(i + 2) % coords.length],
         v = coords[(i + 3) % coords.length];
       const length = Math.hypot(u - x, v - z);
+      const yaw = Math.atan2((v - z) * winding, (x - u) * winding);
+      // Only the outward-facing approach, following the bends of the
+      // market footprint rather than spanning several walls with one box.
+      if (market && length > 10 && Math.cos(yaw) > .65 && (z + v) / 2 > -262)
+        marketFront.push({ x: (x + u) / 2, z: (z + v) / 2, yaw, width: length, roof: h });
       const count = Math.floor(length / 3.35);
       if (count && !market) {
-        const yaw = Math.atan2((v - z) * winding, (x - u) * winding);
         const near = locate((x + u) / 2, (z + v) / 2);
         const floors = Math.max(levels, 1);
         for (let j = 0; j < count; j++) {
@@ -242,11 +255,24 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
               z: z + t * (v - z),
               y: ((floor + 0.51) * height) / floors + floorLevel - elevation(z + t * (v - z)),
               yaw,
-              door,
+              door: door && !residential,
             });
+            if (residential && door) {
+              const candidate = bays[bays.length - 1];
+              const street = locate(candidate.x, candidate.z);
+              const distance = Math.abs(street.lane);
+              const facing = (street.x - candidate.x) * Math.sin(yaw) +
+                (street.z - candidate.z) * Math.cos(yaw);
+              if (facing > .5 * distance && distance < entryDistance) {
+                entryDistance = distance;
+                entry = candidate;
+              }
+            }
           }
         }
       }
+      const left = h - elevation(z), right = h - elevation(v);
+      ends.push(-0.1 - elevation(z), h + 0.1, -0.1 - elevation(v), h + 0.1, right, 0, left, 0);
       walls.quad(
         [x, -0.1, z],
         [u, -0.1, v],
@@ -258,6 +284,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       );
       top.quad([x, h - 0.14, z], [u, h - 0.14, v], [u, h + 0.18, v], [x, h + 0.18, z], roof);
     }
+    if (entry) entry.door = true;
     // Small rectangular footprints get pitched roofs and eaves. Keep the
     // mapped outline for complex polygons and large public buildings.
     const raised = outline.length === 4 && levels === 1 && !market;
@@ -288,7 +315,9 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       top.tri.push(offset + a, offset + c, offset + b);
   }
   for (const tile of tiles.values()) {
-    for (const mesh of [tile.walls.mesh(plaster), tile.roofs.mesh(metal)]) {
+    const facade = tile.walls.mesh(plaster);
+    facade.geometry.setAttribute('wallEnds', new T.Float32BufferAttribute(tile.ends, 2));
+    for (const mesh of [facade, tile.roofs.mesh(metal)]) {
       mesh.castShadow = true;
       root.add(mesh);
     }
@@ -330,6 +359,15 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     metalness: 0.48,
     envMapIntensity: 1.5,
   });
+  glazing.defines = { ...glazing.defines, USE_UV: 1 };
+  const damp = { value: 0 };
+  root.userData.districtWet = damp;
+  const grain = plaster.map!;
+  districtFinish(ground.material, 'ground', grain, damp);
+  for (const wall of [plaster, concrete, brick]) districtFinish(wall, 'render', grain, damp);
+  for (const sheet of [iron, metal]) districtFinish(sheet, 'roof', grain, damp);
+  districtFinish(glazing, 'glass', grain, damp);
+  districtFinish(solid, 'trim', grain, damp);
   const plane = new T.PlaneGeometry().rotateX(-Math.PI / 2);
   const radial = falloff();
   const occlusion = new T.MeshBasicMaterial({
@@ -380,14 +418,49 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     b.poses.push(pose);
     b.colors.push(new T.Color(color));
   }
-  const windowFrame = (kit.getObjectByName('Casement') as T.Mesh).geometry.clone();
+  function facadePiece(name: string) {
+    const mesh = kit.getObjectByName(name);
+    if (!(mesh instanceof T.Mesh)) throw new Error('Missing facade ' + name);
+    const geometry = mesh.geometry.clone();
+    geometry.name = name;
+    return geometry;
+  }
+  const windowFrame = facadePiece('Casement');
+  const porch = facadePiece('Porch'), vent = facadePiece('VentWindow');
   const enamel = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.49,
     metalness: 0.19,
   });
+  districtFinish(enamel, 'trim', grain, damp);
+  // Overlapping soft contact strips under mapped walls, including the
+  // far side of the moving shadow map. Reuse the existing instanced atlas.
+  for (const [, ...coords] of buildings) {
+    for (let i = 0; i < coords.length; i += 2) {
+      const x = coords[i], z = coords[i + 1];
+      const dx = coords[(i + 2) % coords.length] - x;
+      const dz = coords[(i + 3) % coords.length] - z;
+      const length = Math.hypot(dx, dz);
+      if (length < 0.3 || !districtLight(x + dx / 2, z + dz / 2)) continue;
+      const sections = Math.ceil(length / 3);
+      for (let j = 0; j < sections; j++) {
+        const t = (j + 0.5) / sections;
+        add(x + dx * t, -0.031, z + dz * t, 1.85, 1, length / sections * 1.65,
+          Math.atan2(dx, dz), 0x271d16, occlusion, plane);
+      }
+    }
+  }
   for (const b of bays) {
+    const central = districtLight(b.x, b.z) > .05;
     if (b.door) {
+      if (central) {
+        const step = local(b, 0, 1.18);
+        const near = locate(step.x, step.z);
+        if (Math.abs(near.lane) > near.road.width / 2 + .65) {
+          add(b.x, 0, b.z, 1, 1, 1, b.yaw, 0xffffff, enamel, porch);
+          continue;
+        }
+      }
       const at = (d: number) => local(b, 0, d);
       const recess = at(0.045),
         lintel = at(0.18);
@@ -411,7 +484,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
         b.yaw,
         [0xffffff, 0xe8d6b8, 0xadbab4, 0xcabbb3, 0xf1eece][trim],
         enamel,
-        windowFrame,
+        central && (trim === 1 || trim === 3) ? vent : windowFrame,
       );
       if (trim === 0 || trim === 2) {
         for (const side of [-1, 1]) {
@@ -485,6 +558,14 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       }
     }
   }
+  function inArcade(x: number, z: number) {
+    return marketFront.some(edge => {
+      const dx = x - edge.x, dz = z - edge.z;
+      const c = Math.cos(edge.yaw), s = Math.sin(edge.yaw);
+      const depth = dx * s + dz * c;
+      return depth > -1 && depth < 6.5 && Math.abs(dx * c - dz * s) < edge.width / 2 + 2;
+    });
+  }
   for (const s of streets) {
     const len = Math.hypot(s.endX - s.x, s.endZ - s.z);
     const sin = Math.sin(s.heading),
@@ -500,7 +581,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
         const a = x + cos * offset,
           b = z - sin * offset;
         const hit = locate(a, b);
-        if (Math.abs(hit.lane) < hit.road.width / 2 + 1.3 || city.district.blocked(a, b)) continue;
+        if (Math.abs(hit.lane) < hit.road.width / 2 + 1.3 || city.district.blocked(a, b) || inArcade(a, b)) continue;
         if (s.main && s.z > -1510 && !lamp && s.z > -245 && d % 3 > 1) continue;
         if (lamp) {
           add(a - cos * 4, 0.016, b + sin * 4, 10, 1, 14, s.heading, 0xffbb74, spill, plane);
@@ -649,9 +730,15 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
   }
   const { map, words } = lettering();
   const labels = new Map<string, Batch>();
+  const shopFinishes = new Set<T.MeshStandardMaterial>();
   streetArt(
     city.district.fixtures,
+    marketFront,
     (x, y, z, w, h, d, yaw, color, material, geometry, tilt, roll) => {
+      if (material instanceof T.MeshStandardMaterial && !shopFinishes.has(material)) {
+        districtFinish(material, 'trim', grain, damp);
+        shopFinishes.add(material);
+      }
       const finish =
         material ??
         (color === 0xa86247
@@ -718,6 +805,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     mesh.receiveShadow = b.geometry !== plane;
     mesh.castShadow = mesh.receiveShadow && b.material !== turf && b.geometry !== stone;
     if (b.material === spill) mesh.name = 'lamp-pool';
+    else if (b.geometry.name) mesh.name = b.geometry.name;
     mesh.computeBoundingSphere();
     mesh.userData.range =
       b.material === turf || b.geometry === stone

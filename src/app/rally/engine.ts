@@ -131,15 +131,18 @@ export function engineAudio() {
     smooth(valves.filter.frequency, 1320 + rpm * 0.21);
     smooth(valves.gain, polo && engineRuns(v) ? 0.006 + rpm * 0.000003 : 0);
     const rev = rpm / 60;
-    const flutter = 1 + 0.008 * Math.sin(ctx.currentTime * 29) * Math.min(1, 1400 / rpm);
-    smooth(pipes.osc.frequency, rev * 0.5 * flutter);
-    smooth(pipes.gain, polo ? 0 : 0.26 + 0.2 * load);
-    smooth(pipes.filter.frequency, 280 + rpm * 0.083 + load * 470);
-    smooth(intake.osc.frequency, rev * 2 * (v.id === 1 ? 1.004 : 1.001));
-    smooth(intake.gain, polo ? 0 : 0.034 + load * (v.id === 0 ? 0.16 : 0.11));
-    smooth(intake.filter.frequency, 400 + rpm * 0.19 + load * 620);
+    const isBoxer = v.id === 2; // Subaru Forester XT unequal-length boxer rumble
+    const isDiesel = v.id === 4 || v.id === 5; // Toyota 1KD-FTV 3.0 D-4D (HiAce & Prado)
+    const flutter =
+      1 + (isBoxer ? 0.022 : 0.008) * Math.sin(ctx.currentTime * (isBoxer ? 19 : 29)) * Math.min(1, 1600 / rpm);
+    smooth(pipes.osc.frequency, rev * (isDiesel ? 0.42 : isBoxer ? 0.48 : 0.5) * flutter);
+    smooth(pipes.gain, polo ? 0 : (isDiesel ? 0.23 : isBoxer ? 0.29 : 0.21) + 0.18 * load);
+    smooth(pipes.filter.frequency, (isDiesel ? 210 : isBoxer ? 260 : 285) + rpm * 0.08 + load * 440);
+    smooth(intake.osc.frequency, rev * (isDiesel ? 1.5 : 2) * (isBoxer ? 1.006 : 1.001));
+    smooth(intake.gain, polo ? 0 : 0.03 + load * (isBoxer ? 0.17 : isDiesel ? 0.09 : 0.11));
+    smooth(intake.filter.frequency, (isDiesel ? 320 : 400) + rpm * 0.19 + load * 600);
     smooth(gears.osc.frequency, 350 + speed * 45);
-    smooth(gears.gain, (polo ? 0.005 : 0.019) * Math.min(speed / 20, 1));
+    smooth(gears.gain, (polo ? 0.005 : isBoxer ? 0.014 : 0.008) * Math.min(speed / 20, 1));
     smooth(tyres.filter.frequency, 360 + v.slip * 1450);
     smooth(tyres.gain, Math.min(1, speed / 14) * (0.085 + 0.28 * v.slip));
     smooth(rush.gain, (polo ? 0.026 : 0.07) * load + 0.002 * speed);
