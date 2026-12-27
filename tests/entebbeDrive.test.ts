@@ -144,6 +144,29 @@ describe('Entebbe Free Drive', () => {
       expect(world.userData.spill.opacity).toBeGreaterThan(0.5);
       expect(world.children.some((m) => m.name === 'lamp-pool' && m.visible)).toBe(true);
       expect(labels).toContain('KITOORO MARKET');
+      expect(world.getObjectByName('CompoundShrub')).toBeDefined();
+      expect(world.children.some(m => m instanceof T.Mesh && m.material.name === 'worn-approach')).toBe(true);
+      for (const name of ['SeedGrass', 'VergeRosette', 'FeatherPalm', 'LateriteScatter', 'KitooroCanopy']) {
+        const groups = world.children.filter((m): m is T.InstancedMesh =>
+          m instanceof T.InstancedMesh && m.name === name);
+        expect(groups.length, name).toBeGreaterThan(0);
+        for (const group of groups) {
+          const tall = name === 'FeatherPalm' || name === 'KitooroCanopy';
+          expect(group.userData.range).toBe(tall ? 345 : 58);
+          if (name !== 'KitooroCanopy') {
+            expect(group.geometry.getAttribute('color').count).toBe(group.geometry.getAttribute('position').count);
+            const pose = new T.Matrix4();
+            for (let i = 0; i < group.count; i++) {
+              group.getMatrixAt(i, pose);
+              const { x, z } = new T.Vector3().setFromMatrixPosition(pose);
+              const hit = locate(x, z);
+              expect(Math.abs(hit.lane), name).toBeGreaterThan(hit.road.width / 2 + (tall ? 3.9 : .4));
+              expect(z).toBeGreaterThanOrEqual(-437);
+              expect(z).toBeLessThanOrEqual(0);
+            }
+          }
+        }
+      }
       for (const name of additions) {
         const instances = world.children.filter((m): m is T.InstancedMesh =>
           m instanceof T.InstancedMesh && m.name === name);

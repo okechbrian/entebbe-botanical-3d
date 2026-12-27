@@ -62,6 +62,7 @@ export function atmosphere(rainBudget = 1800, skies?: { noon: T.Texture; evening
     time: { value: 0 },
     haze: { value: new T.Color() },
     hasPhoto: { value: skies ? 1 : 0 },
+    kitooro: { value: 0 },
     noonMap: { value: skies?.noon ?? fallbackTex },
     eveningMap: { value: skies?.evening ?? fallbackTex },
   };
@@ -79,7 +80,7 @@ export function atmosphere(rainBudget = 1800, skies?: { noon: T.Texture; evening
  void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `varying vec3 ray;
  uniform vec3 sun,haze;
- uniform float day,gold,overcast,rain,flash,time,hasPhoto;
+ uniform float day,gold,overcast,rain,flash,time,hasPhoto,kitooro;
  uniform sampler2D noonMap,eveningMap;
  float hash(vec2 p){
    vec3 q=fract(p.xyx*vec3(.1031,.11369,.13787));
@@ -155,6 +156,21 @@ export function atmosphere(rainBudget = 1800, skies?: { noon: T.Texture; evening
  col=mix(col,mix(haze,forest,.32),air*(1.-smoothstep(ridgeA,ridgeA+.03,d.y)));
  col=mix(col,mix(haze,forest,.52),air*(1.-smoothstep(ridgeB,ridgeB+.014,d.y)));
  col=mix(haze,col,smoothstep(-.022,.106,d.y));
+ // A low, broken treeline over the distant roofs. Keep the silhouette
+ // angularly stable on turns and lose contrast in the rain.
+ if(kitooro>0. && d.y>-.02 && d.y<.14){
+   vec2 bearing=normalize(d.xz);
+   float shoulder=.023+.041*noise(bearing*5.3+9.)+.012*noise(bearing*23.);
+   float fringe=shoulder+.009*noise(bearing*151.)+.004*noise(bearing*352.);
+   float visibility=kitooro*(1.-rain*.82)*smoothstep(-.018,.035,d.y);
+   vec3 hill=mix(haze,forest,.52+.17*noise(bearing*64.));
+   col=mix(col,hill,visibility*(1.-smoothstep(fringe-.002,fringe+.002,d.y)));
+   float block=dot(bearing,vec2(113.,-96.));
+   float townLine=shoulder-.009+.009*hash(vec2(floor(block),4.))-.004*abs(fract(block)-.5);
+   vec3 roofs=mix(haze,vec3(.26,.14,.09)*day,.36);
+   col=mix(col,roofs,.5*visibility*smoothstep(townLine-.006,townLine-.004,d.y)*
+     (1.-smoothstep(townLine,townLine+.0015,d.y)));
+ }
  gl_FragColor=vec4(col,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -394,6 +410,7 @@ void main() {
     const direct = T.MathUtils.smoothstep(Math.abs(elev), 0, 0.23);
     sun.intensity = (0.42 + 3.65 * d) * (1 - 0.7 * clouds) * direct + flash * 0.55;
     const district = options?.district ?? 0;
+    uniforms.kitooro.value = district;
     const clear = district * d * (1 - clouds);
     // Reduce flat image-based fill on sunny streets while keeping soft
     // sky illumination under awnings and diffuse light in overcast weather.

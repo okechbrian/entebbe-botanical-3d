@@ -370,8 +370,8 @@ def build_vehicle(spec):
         y_crown = 0.020 * (t ** 2.6) * (1.0 - u * u)
         return (u * x1, y1 + y_crown, z1 + prof * plan_curve)
 
-    grid('Paint', us, levels, nose_surface, False)
-    grid('Paint', us, levels, rear_surface, True)
+    grid('Paint', us, levels, nose_surface, True)
+    grid('Paint', us, levels, rear_surface, False)
 
     # 3. Seamless Welded Bonnet (bonnet(u, 0) === nose_surface(u, 1.0) identically!)
     def bonnet_pt(u, v):
@@ -429,7 +429,7 @@ def build_vehicle(spec):
         bulge = (0.032 if kind == 'hiace' else 0.045) * sin(v * pi) * (1.0 - u * u)
         return (x0 + (x1 - x0) * v, y0 + (y1 - y0) * v, z0 + (z1 - z0) * v - bulge)
 
-    grid('Glass', us, seq(10), ws_pt, False)
+    grid('Glass', us, seq(10), ws_pt, True)
 
     # Rear Window (joins roof_pt(u, 1) to trunk/tailgate)
     def rw_pt(u, v):
@@ -591,11 +591,11 @@ def build_vehicle(spec):
 
     # Prado J120 signature tailgate-mounted full-size spare tyre hard cover (prado_front.jpg!)
     if kind == 'prado':
-        _, sy, sz = rear_surface(0.18, 0.66)
-        # Offset slightly right (+0.14 m) just like real J120 TX so yellow plate sits cleanly on the left!
-        pod('Paint', 0.14, sy + 0.04, sz + 0.145, 0.395, 0.395, 0.145, 0.56)
-        pod('Trim', 0.14, sy + 0.04, sz + 0.055, 0.405, 0.405, 0.065, 0.55)
-        pod('Chrome', 0.14, sy + 0.04, sz + 0.285, 0.125, 0.042, 0.012, 0.35)
+        _, sy, sz = rear_surface(0.22, 0.66)
+        # Offset right (+0.20 m) just like real J120 TX so the yellow rear plate sits cleanly on the left!
+        pod('Paint', 0.20, sy + 0.04, sz + 0.14, 0.365, 0.365, 0.14, 0.56)
+        pod('Trim', 0.20, sy + 0.04, sz + 0.055, 0.375, 0.375, 0.065, 0.55)
+        pod('Chrome', 0.20, sy + 0.04, sz + 0.275, 0.125, 0.042, 0.012, 0.35)
 
     # HiAce rear parking under-mirror on top-left corner (hiace_rear.jpg)
     if kind == 'hiace':

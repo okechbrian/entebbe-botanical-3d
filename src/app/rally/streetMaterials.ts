@@ -1,4 +1,17 @@
 import * as T from 'three';
+import { reliefEnd } from './relief';
+
+// Same world-space red earth on the road lip and the adjoining shoulder.
+export const shoulderSoil = `
+  float kilEdge(vec2 p) {
+    return smoothstep(${reliefEnd}.0,${reliefEnd + 20}.0,p.y)*
+      (1.-smoothstep(0.,12.,p.y))*
+      (1.-smoothstep(26.,60.,abs(p.x-.43*p.y-.22*min(0.,p.y+245.))));
+  }
+  float clayPatch(float erosion, float red, float amount) {
+    return amount*smoothstep(.035,.19,erosion+red*.23);
+  }
+`;
 
 // These maps are only requested for Free Drive. Keep the normal map linear.
 export const districtMaps = [
@@ -34,7 +47,7 @@ export function asphaltSurface(map: T.Texture, normal: T.Texture, soil: T.Textur
         '#include <begin_vertex>\n laneCoord=acrossRoad;',
       );
     s.fragmentShader =
-      'varying float laneCoord; uniform float roadWet; uniform vec2 drops; uniform sampler2D edgeSoil;\n' +
+      shoulderSoil + 'varying float laneCoord; uniform float roadWet; uniform vec2 drops; uniform sampler2D edgeSoil;\n' +
       s.fragmentShader
         .replace(
           '#include <map_fragment>',
@@ -57,6 +70,14 @@ export function asphaltSurface(map: T.Texture, normal: T.Texture, soil: T.Textur
       vec3 soilColor=texture2D(edgeSoil,p*(4.3/6.)).rgb*vec3(.366,.462,.445);
       float wash=smoothstep(.62,.98,abs(laneCoord)+clamp((basins-.11)*.95+(grit-.09)*.46,-.09,.18));
       edge=max(edge*.38,max(wash,smoothstep(.94,1.,abs(laneCoord))));
+      vec2 metres=p*4.3;
+      float localSoil=kilEdge(metres);
+      float erosion=texture2D(edgeSoil,metres*.086).r;
+      float clay=clayPatch(erosion,soilColor.r,localSoil);
+      float ragged=clamp((grit-.08)*.55+(basins-.09)*.64,-.07,.095);
+      float fringe=smoothstep(.74,.99,abs(laneCoord)+ragged+clay*.135);
+      edge=mix(edge,max(fringe,smoothstep(.96,1.,abs(laneCoord))),localSoil);
+      soilColor=mix(soilColor,soilColor*vec3(1.4,.71,.44),clay);
       diffuseColor.rgb=mix(diffuseColor.rgb,soilColor,edge);
       diffuseColor.rgb*=1.-film*.49;
       `,

@@ -1,7 +1,7 @@
 import { elevation, slope, reliefEnd } from './relief';
 import * as T from 'three';
 import { districtFinish, districtLight } from './kitooroLight';
-import { asphaltSurface, falloff, masonry } from './streetMaterials';
+import { asphaltSurface, falloff, masonry, shoulderSoil } from './streetMaterials';
 import { buildings, locate, spine, streets, roadHeight } from './city';
 import { streetArt, lettering } from './streetArt';
 import { insideLot, local, type Site } from './streetscape';
@@ -155,7 +155,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
         shader.vertexShader = 'attribute float margin; varying float vergeDistance;\n' +
           shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nvergeDistance=margin;');
-        shader.fragmentShader = 'varying float vergeDistance; uniform sampler2D turf; uniform float south;\n' +
+        shader.fragmentShader = shoulderSoil + 'varying float vergeDistance; uniform sampler2D turf; uniform float south;\n' +
           shader.fragmentShader.replace('#include <map_fragment>', `
             #include <map_fragment>
             vec2 worldXZ=vMapUv*6.;
@@ -163,6 +163,10 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
             vec3 grass=texture2D(turf,turfUv).rgb*vec3(.565,.468,.258);
             float tufts=clamp((grass.g-.065)*1.5+(diffuseColor.r-.1)*.47,-.05,.085);
             float blend=smoothstep(.82,.995,abs(vergeDistance)+tufts);
+            float erosion=texture2D(map,worldXZ*.086).r;
+            float clay=clayPatch(erosion,diffuseColor.r,kilEdge(worldXZ));
+            diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.4,.71,.44),clay);
+            blend*=1.-clay*.84;
             diffuseColor.rgb=mix(diffuseColor.rgb,grass,max(blend,smoothstep(.965,1.,abs(vergeDistance))));
           `);
       };
@@ -566,6 +570,111 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       return depth > -1 && depth < 6.5 && Math.abs(dx * c - dz * s) < edge.width / 2 + 2;
     });
   }
+  // Independent seed: varying roadside density must never move existing trees,
+  // centre stripes or lighting. Local axes follow each mapped road segment.
+  let vergeSeed = 31271;
+  const sample = () => (vergeSeed = (vergeSeed * 16807) % 2147483647) / 2147483647;
+  const grassClump = facadePiece('SeedGrass'), rosette = facadePiece('VergeRosette');
+  const scatter = facadePiece('LateriteScatter'), feather = facadePiece('FeatherPalm');
+  const undergrowth = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+  const palmLeaf = undergrowth.clone();
+  const aggregate = new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: .93 });
+  breeze(undergrowth, wind, 'verge');
+  breeze(palmLeaf, wind, 'feather');
+  const backTrees = leaves.clone();
+  backTrees.name = 'KitooroCanopy';
+  const scrub = leaves.clone();
+  scrub.name = 'CompoundShrub';
+  const paths = new T.MeshLambertMaterial({
+    map: texture(0), transparent: true, opacity: .86, depthWrite: false, name: 'worn-approach',
+  });
+  paths.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      vec2 rim=abs(vMapUv-.5)*2.;
+      float taper=max(rim.x, rim.y*.93)+.16*(diffuseColor.r-.24);
+      diffuseColor.a*=1.-smoothstep(.48,1.,taper);
+    `);
+  };
+  for (const f of city.district.fixtures) {
+    if (f.z < reliefEnd || f.z > 0 || !['wall','shop','stall'].includes(f.kind)) continue;
+    const gate = f.kind === 'wall';
+    const entry = local(f, gate ? 3.55 : 0, gate ? 1.55 : 3.92);
+    add(entry.x, -.041, entry.z, gate ? 4.6 : 5.8, 1, gate ? 3.5 : 2.56,
+      f.yaw, 0xc29c7b, paths, plane);
+    if (!gate) continue;
+    for (let j = 0; j < 5; j++) {
+      const pos = local(f, -4.7 + j * .84, .82 + .16 * Math.sin(j + f.variant));
+      if (!free(pos.x, pos.z, 2.3)) continue;
+      const height = .46 + .22 * Math.sin(j * 1.34 + f.variant);
+      add(pos.x, height * .69, pos.z, .69, height, .64, f.yaw + j,
+        j % 2 ? 0x839949 : 0x688038, crown, scrub);
+      add(pos.x, -.03, pos.z, 1.58, 1, 1.33, f.yaw, 0x271e11, occlusion, plane);
+    }
+  }
+  const openings = city.district.fixtures.filter(f =>
+    (f.kind === 'shop' || f.kind === 'wall' || f.kind === 'stall') && f.z >= reliefEnd - 10
+  ).map(f => ({ ...local(f, f.kind === 'wall' ? 3.55 : 0, f.kind === 'wall' ? 1.3 : 3.7),
+    radius: f.kind === 'wall' ? 2.6 : 2 }));
+  function free(x: number, z: number, gap: number) {
+    if (city.district.blocked(x, z) || inArcade(x, z)) return false;
+    const hit = locate(x, z);
+    return Math.abs(hit.lane) > hit.road.width / 2 + gap;
+  }
+  for (const s of streets) {
+    if (!s.main || s.z < reliefEnd) continue;
+    const length = Math.hypot(s.endX - s.x, s.endZ - s.z);
+    const at = (side: number, d: number, offset: number) =>
+      local({ x: s.x, z: s.z, yaw: s.heading }, side * (s.width / 2 + offset), d);
+    for (const side of [-1, 1]) {
+      for (let d = 1; d < length; d += 1.9 + sample() * 4.1) {
+        const p = at(side, d, .49 + sample() * .27);
+        if (p.z < reliefEnd || p.z > 0) continue;
+        if (free(p.x, p.z, .43)) {
+          const scale = .68 + sample() * .51;
+          add(p.x, -.024, p.z, scale, scale, scale, s.heading + Math.PI / 2,
+            sample() > .5 ? 0xf1dfbf : 0xbab6ac, aggregate, scatter);
+        }
+        const offset = 2.25 + sample() * 1.45;
+        const count = 2 + Math.floor(sample() * 5);
+        for (let i = 0; i < count; i++) {
+          const { x, z } = at(side, d + i * .32, offset + sample() * .45);
+          if (z < reliefEnd || !free(x, z, 2.15) ||
+              openings.some(o => (x-o.x)**2 + (z-o.z)**2 < o.radius**2)) continue;
+          const leafy = i === 0 && sample() < .52;
+          const size = leafy ? .62 + sample() * .56 : .39 + sample() * .63;
+          add(x, -.062, z, size, size, size, sample() * 6.28,
+            sample() < .55 ? 0xe5edcf : 0xfcdbab, undergrowth, leafy ? rosette : grassClump);
+          if (leafy) add(x, -.033, z, size, 1, size, 0, 0x231c12, occlusion, plane);
+        }
+      }
+      // Grow a second and third plane of trees behind the shop roofs. Real
+      // world positions give parallax and let the scene fog handle the distance.
+      for (let d = 2; d < length; d += 4 + sample() * 5) {
+        const { x, z } = at(side, d, 15 + sample() ** 2 * 77);
+        if (z < reliefEnd || z > 0 || !free(x, z, 4)) continue;
+        const palm = sample() < .27;
+        const h = (palm ? 7 : 5) + sample() * 8;
+        const spin = sample() * Math.PI * 2;
+        const width = palm ? .27 : .48;
+        add(x, h / 2 - .11, z, width, h + .18, width, spin, 0xb69b75, wood, trunk);
+        if (palm) {
+          const size = .97 + sample() * .59;
+          add(x, h - .06, z, size, size, size, spin, 0xe2ebc2, palmLeaf, feather);
+        } else {
+          const radius = 2.4 + sample() * 2.8;
+          for (let i = 0; i < 4; i++) {
+            const angle = spin + i * 2.4;
+            const w = radius * (.68 + sample() * .39);
+            const spread = i ? .61 * radius : 0;
+            add(x + Math.cos(angle) * spread, h + (i ? 0 : .44 * w),
+              z + Math.sin(angle) * spread, w, w * (.51 + sample() * .42), w, angle,
+              [0x9ea660, 0x707e4d, 0x6b8445, 0x87995a][i], crown, backTrees);
+          }
+        }
+      }
+    }
+  }
   for (const s of streets) {
     const len = Math.hypot(s.endX - s.x, s.endZ - s.z);
     const sin = Math.sin(s.heading),
@@ -802,15 +911,16 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       mesh.setMatrixAt(i, p);
       mesh.setColorAt(i, b.colors[i]);
     });
-    mesh.receiveShadow = b.geometry !== plane;
-    mesh.castShadow = mesh.receiveShadow && b.material !== turf && b.geometry !== stone;
+    mesh.receiveShadow = b.geometry !== plane || b.material === paths;
+    mesh.castShadow = mesh.receiveShadow && b.material !== turf && b.geometry !== stone &&
+      b.material !== aggregate && b.material !== undergrowth && b.material !== paths;
     if (b.material === spill) mesh.name = 'lamp-pool';
     else if (b.geometry.name) mesh.name = b.geometry.name;
     mesh.computeBoundingSphere();
     mesh.userData.range =
-      b.material === turf || b.geometry === stone
+      b.material === turf || b.geometry === stone || b.material === aggregate || b.material === undergrowth
         ? 58
-        : b.material === crown || b.material === palms || b.material === wood
+        : b.material === crown || b.material === palms || b.material === wood || b.material === palmLeaf
           ? 345
           : 165;
     root.add(mesh);
