@@ -377,8 +377,8 @@ def build_vehicle(spec):
     def bonnet_pt(u, v):
         nx, ny, nz = nose_surface(u, 1.0)
         z = nz + (ws_base - nz) * v
-        bw = width(z) - (0.028 if kind in ('hiace', 'prado') else 0.048)
-        x = u * (nx + (bw - nx) * v)
+        bw = u * (width(z) - (0.028 if kind in ('hiace', 'prado') else 0.048))
+        x = nx + (bw - nx) * v
         y_end = belt(ws_base) + (0.042 if kind != 'hiace' else 0.022) * (1.0 - u * u)
         crown = (0.032 if kind != 'hiace' else 0.014) * sin(v * pi) * (1.0 - u * u)
         y = ny + (y_end - ny) * v + crown
@@ -402,8 +402,8 @@ def build_vehicle(spec):
         def deck_pt(u, v):
             rx, ry, rz = rear_surface(u, 1.0)
             z = rear_base + (rz - rear_base) * v
-            bw = width(z) - 0.048
-            x = u * (bw + (rx - bw) * v)
+            bw = u * (width(z) - 0.048)
+            x = bw + (rx - bw) * v
             y0 = belt(rear_base) + 0.038 * (1.0 - u * u)
             y = y0 + (ry - y0) * v + 0.016 * sin(v * pi) * (1.0 - u * u)
             return (x, y, z)
