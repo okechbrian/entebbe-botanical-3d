@@ -1,5 +1,6 @@
 import { elevation, reliefEnd } from './relief';
 import * as T from 'three';
+import { GARDEN_GATE, osmPois } from './city';
 import { local, places, type Fixture, type Site } from './streetscape';
 
 type Add = (
@@ -22,25 +23,8 @@ export const directionSigns = [
   [-12.4, -54, 0.34, 'MARKET  →'],
   [-78, -192, 0.42, 'TAXI PARK'],
   [-179, -375, 0.65, 'KIWAFU ROAD'],
-  [237, -38.5, 1.57, 'BOTANICAL GARDENS →'],
-  [352, -59.5, -1.57, '← BERKELEY RD / KITOORO'],
 ] as const;
 
-// Real Entebbe & Kitooro businesses (zero generic labels like "HARDWARE" or "SALOON")
-const signs = [
-  'UPLAND SUPERMARKET',
-  'SAINT PHARMACEUTICALS',
-  'ROYAL PHARMACEUTICALS',
-  'PANDOS BAR & GRILL',
-  'STANBIC BANK AGENT',
-  'MTN SERVICE CENTRE',
-  'AIRTEL MONEY AGENT',
-  'CENTENARY BANK',
-  'DFCU BANK ENTEBBE',
-  'BANK OF AFRICA',
-  'S&S SUPERMARKET',
-  'AAR ENTEBBE CLINIC',
-];
 const colours = [
   0xb84326, 0x1b6b53, 0x1c6970, 0x9c2c2c, 0x0d3c8c, 0xd49412,
   0xc41a2b, 0x1a4173, 0x22385c, 0x1e6656, 0x872f3f, 0x245882,
@@ -49,55 +33,53 @@ const white = 0xf4ead6,
   charcoal = 0x222428,
   steel = 0x8a8981;
 
-// Use a single canvas atlas for lettering. No per-shop network requests or textures.
+function brandHeaderColor(label: string, kind?: string): string {
+  const l = label.toLowerCase();
+  if (l.includes('botanical')) return '#144c31';
+  if (l.includes('victoria mall') || l.includes('carrefour') || l.includes('imperial mall')) return '#163566';
+  if (l.includes('javas') || l.includes('java house') || l.includes('bbrood') || l.includes('coffee')) return '#5c2c18';
+  if (l.includes('kfc') || l.includes('bata') || l.includes('gapco')) return '#a81c22';
+  if (l.includes('mtn')) return '#c28808';
+  if (l.includes('stanbic') || l.includes('dfcu') || l.includes('diamond') || l.includes('bank') || l.includes('barclays')) return '#0d3b7d';
+  if (l.includes('pharmacy') || l.includes('goodlife') || l.includes('aar') || kind === 'pharmacy' || kind === 'clinic') return '#136b54';
+  if (l.includes('hotel') || l.includes('inn') || l.includes('motel') || kind === 'hotel') return '#2c3d59';
+  if (l.includes('kitooro market')) return '#814027';
+  return '#17312c';
+}
+
+// Use a single high-resolution canvas atlas for all real surveyed Entebbe business & landmark signs.
 export function lettering() {
-  const words = [
-    ...places.map((s) => s.name),
-    ...signs,
-    'KITOORO  •  ENTEBBE',
-    'KIWAFU ROAD',
-    'TAXI PARK',
-    'MARKET  →',
-    'BOTANICAL GARDENS →',
-    '← BERKELEY RD / KITOORO',
-    'KAMPALA',
-    'ENTEBBE',
-  ];
-  const height = 4096;
+  const unique = new Map<string, string | undefined>();
+  for (const p of places) unique.set(p.name, undefined);
+  for (const p of osmPois) if (!unique.has(p.name)) unique.set(p.name, p.kind);
+  for (const extra of ['KITOORO  •  ENTEBBE', 'KIWAFU ROAD', 'TAXI PARK', 'MARKET  →', 'KAMPALA', 'ENTEBBE']) {
+    if (!unique.has(extra)) unique.set(extra, undefined);
+  }
+  const words = [...unique.keys()];
+  const rowH = 72;
+  const height = Math.max(2048, Math.pow(2, Math.ceil(Math.log2(words.length * rowH + 64))));
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = height;
   const g = c.getContext('2d')!;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = '900 44px Arial, sans-serif';
-  const shopInk = [
-    '#a83c1f', '#17664e', '#1a6168', '#8f2727', '#0a3a8c', '#c78908',
-    '#b81426', '#163d73', '#1f365c', '#185e4f', '#7d293a', '#1d527d',
-  ];
   words.forEach((label, i) => {
-    const shop = i >= places.length && i < places.length + signs.length;
-    const isGarden = label === 'ENTEBBE BOTANICAL GARDENS' || label === 'BOTANICAL GARDENS →';
-    g.fillStyle = shop
-      ? shopInk[(i - places.length) % shopInk.length]
-      : isGarden
-        ? '#144c31'
-        : i === 0
-          ? '#814027'
-          : '#17312c';
-    g.font = shop && i % 2 ? 'italic 900 42px Georgia, serif' : '900 44px Arial, sans-serif';
-    g.fillRect(0, i * 80, 512, 80);
+    const kind = unique.get(label);
+    g.fillStyle = brandHeaderColor(label, kind);
+    g.font = '900 40px Arial, sans-serif';
+    g.fillRect(0, i * rowH, 512, rowH);
     g.fillStyle = '#120c0844';
-    g.fillText(label, 258, i * 80 + 43, 476);
+    g.fillText(label, 258, i * rowH + rowH * 0.52, 478);
     g.fillStyle = '#fff5d5';
-    g.fillText(label, 256, i * 80 + 41, 476);
+    g.fillText(label, 256, i * rowH + rowH * 0.49, 478);
     g.fillStyle = '#f5b347';
-    g.fillRect(8, i * 80 + 71, 496, 4);
+    g.fillRect(8, i * rowH + rowH - 8, 496, 4);
   });
   const map = new T.CanvasTexture(c);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
-  return { map, words, height };
+  return { map, words, height, rowH };
 }
 
 export function streetArt(
@@ -169,7 +151,7 @@ export function streetArt(
 
   const poles: Site[] = [];
   for (const s of fixtures) {
-    const { part, label, goods } = build(s);
+    const { part, goods } = build(s);
     const k = Math.abs(s.variant),
       paint = colours[k % colours.length];
     const central = s.z >= reliefEnd && s.z <= 8;
@@ -345,8 +327,7 @@ export function streetArt(
         part(0, 1.28, 2.01, 7.28, 2.63, 0.09, paint);
         if (central) {
           const trade = ['Duka', 'Glazier', 'Glazier', 'Produce',
-            'CashWindow', 'CashWindow', 'CashWindow', 'CashWindow',
-            'CashWindow', 'CashWindow', 'Duka', 'Glazier'][k % signs.length];
+            'CashWindow', 'CashWindow', 'Duka', 'Glazier'][k % 8];
           const side = k % 3 === 1 ? 1 : -1;
           detail(trade, side * 1.7, 0, 2.055);
           detail(k % 3 === 0 ? 'Shutter' : 'Glazier', -side * 1.7, 0, 2.055);
@@ -358,8 +339,9 @@ export function streetArt(
           detail(k % 3 === 0 ? 'Kiosk' : 'Glazier', -1.7, 0, 2.055);
           detail(k % 4 === 1 ? 'Glazier' : k % 4 === 3 ? 'Kiosk' : 'Shutter', 1.7, 0, 2.055);
         }
-        part(0, 2.86, 2.06, parapet ? 5.85 : 7.15, 0.78, 0.17, white);
-        label(2.16, 2.86, parapet ? 5.73 : 6.98, 0.73, signs[k % signs.length]);
+        // Clean painted architectural fascia band (no invented or repeated generic business names!)
+        part(0, 2.86, 2.06, parapet ? 5.85 : 7.15, 0.56, 0.16, paint);
+        part(0, 3.16, 2.08, parapet ? 5.95 : 7.25, 0.08, 0.2, white);
         break;
       }
       case 'stall':
@@ -445,7 +427,7 @@ export function streetArt(
       front.label(1.88, h, edge.width * .9, 1.38, places[0].name);
     }
   }
-  // Addresses are from the local extract + real Berkeley Road landmarks. Set boards on visible road sides.
+  // Core Kitooro OSM landmark boards on their visible road sides.
   const boards: [number, number, number, number, number][] = [
     [-70, -176, -2.06, 6.3, 12],
     [21, -118, 0.78, 7, 10],
@@ -454,13 +436,6 @@ export function streetArt(
     [137, 15, -2.82, 4.1, 7],
     [216, -20, -2.55, 4.1, 6],
     [222, -25, -2.55, 4.1, 7],
-    // Berkeley Road real landmarks facing the road (z ≈ -45.3)
-    [260, -34.5, Math.PI, 5.2, 11], // VICTORIA MALL • CARREFOUR
-    [286, -34.5, Math.PI, 4.6, 8.5], // CAFE JAVAS ENTEBBE
-    [299, -34.5, Math.PI, 4.2, 7.5], // GOODLIFE PHARMACY
-    [262, -57.5, 0, 4.6, 8.5], // DIAMOND TRUST BANK
-    [289, -57.5, 0, 3.8, 8.5], // ENTEBBE CRAFT VILLAGE
-    [319, -57.5, 0, 5.4, 11], // BEST WESTERN GARDEN HOTEL
   ];
   boards.forEach(([x, z, yaw, h, w], i) => {
     const b = build({ x, z, yaw });
@@ -469,23 +444,48 @@ export function streetArt(
     b.label(0.101, h, w - 0.18, 1.1, places[i + 1].name);
   });
 
-  // Iconic drive-through Entebbe Botanical Gardens Main Entrance Archway & Gatehouse at (341, -45.54)
-  // Wide 10.6 m clear opening between twin laterite-stone pillars so vehicles drive seamlessly in & out!
-  const gate = build({ x: 341, z: -45.54, yaw: -Math.PI / 2 });
+  // Unique real surveyed OSM businesses across Entebbe Town, Victoria Mall, and Berkeley Road!
+  const placedNames = new Set(places.map((p) => p.name));
+  for (const poi of osmPois) {
+    if (placedNames.has(poi.name)) continue;
+    const isMajor =
+      poi.name.includes('MALL') ||
+      poi.name.includes('HOTEL') ||
+      poi.name.includes('CARREFOUR') ||
+      poi.name.includes('JAVAS') ||
+      poi.name.includes('BANK') ||
+      poi.kind === 'fuel';
+    const w = Math.min(10.5, Math.max(4.8, poi.name.length * 0.36));
+    const h = isMajor ? 4.8 : 3.9;
+    const b = build({ x: poi.x, z: poi.z, yaw: poi.yaw });
+    for (const u of [-w * 0.38, w * 0.38]) b.part(u, h / 2, 0, 0.11, h, 0.11, charcoal);
+    b.part(0, h, 0, w, 1.18, 0.18, white);
+    b.label(0.101, h, w - 0.18, 1.04, poi.name);
+    // Real fuel station overhead forecourt canopy (e.g. Gapco)
+    if (poi.kind === 'fuel') {
+      for (const sx of [-3.4, 3.4]) b.part(sx, 2.35, -3.5, 0.36, 4.7, 0.36, white);
+      b.part(0, 4.85, -3.5, 9.6, 0.72, 5.2, 0xb82226);
+      b.part(0, 4.46, -3.5, 9.4, 0.12, 5.0, white);
+      for (const sx of [-1.4, 1.4]) b.part(sx, 0.75, -3.5, 0.65, 1.5, 0.55, 0xe8e2d5);
+    }
+  }
+
+  // Iconic drive-through Entebbe Botanical Gardens Main Entrance Archway at the exact surveyed OSM
+  // Berkeley Road entrance node (1514.35, -880.68), aligned cleanly to the park avenue!
+  const gateYaw = -1.16;
+  const gate = build({ x: GARDEN_GATE.x, z: GARDEN_GATE.z, yaw: gateYaw });
   for (const side of [-1, 1]) {
     gate.part(side * 5.65, 2.35, 0, 0.95, 4.7, 0.95, 0x8f563c);
     gate.part(side * 5.65, 4.82, 0, 1.18, 0.24, 1.18, 0xd8c8a4);
   }
-  // Overhead timber & botanical-green fascia beam (4.4 m headroom)
   gate.part(0, 4.72, 0, 12.6, 0.44, 1.25, 0x164a30);
   gate.part(0, 5.18, 0, 13.0, 0.32, 1.65, 0x5c3a24);
-  // Double-sided ENTEBBE BOTANICAL GARDENS overhead board (visible from Berkeley Rd AND inside Gardens)
   gate.part(0, 4.72, 0.66, 9.8, 1.12, 0.12, white);
   gate.label(0.74, 4.72, 9.5, 0.98, 'ENTEBBE BOTANICAL GARDENS');
-  const gateInner = build({ x: 341, z: -45.54, yaw: Math.PI / 2 });
+  const gateInner = build({ x: GARDEN_GATE.x, z: GARDEN_GATE.z, yaw: gateYaw + Math.PI });
   gateInner.part(0, 4.72, 0.66, 9.8, 1.12, 0.12, white);
   gateInner.label(0.74, 4.72, 9.5, 0.98, 'ENTEBBE BOTANICAL GARDENS');
-  // Roadside ticket kiosk beside north gate pillar (outside carriageway)
+  // Roadside ticket kiosk beside north gate pillar (clear of carriageway)
   gate.part(7.7, 1.55, 0.4, 2.8, 3.1, 2.6, 0xd8c8a4);
   gate.part(7.7, 3.25, 0.4, 3.3, 0.34, 3.1, 0x164a30);
 }

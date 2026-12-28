@@ -363,17 +363,17 @@ describe('Entebbe Free Drive', () => {
     expect(p.finish).toBe(0);
   }, 20000);
 
-  it('connects Entebbe Botanical Gardens via Berkeley Road to Kitooro with real Entebbe business names', () => {
+  it('connects Entebbe Botanical Gardens at true 1:1 GPS scale via Berkeley Road to Kitooro with unique real OSM businesses', () => {
     const r = race(track, 0);
     expect(r.player.street?.garden).toBe(true);
     expect(r.player.street?.name).toBe('Botanical Gardens Drive');
-    // Verify Berkeley Road connects Botanical Gardens Gate cleanly to Kitooro with no blocking dead-end gate
-    expect(locate(286, -45.35).road.name).toBe('Berkeley Road');
-    expect(locate(341, -45.54).lane).toBeLessThan(1);
-    const blockingGate = track.city!.gates.some(
-      (g) => Math.hypot((g.x + g.endX) / 2 - 227.75, (g.z + g.endZ) / 2 + 45.17) < 2,
-    );
-    expect(blockingGate).toBe(false);
+    // True 1:1 GPS Botanical Gardens Main Gate sits at OSM node 1933650343 (1514.35, -880.68) on Berkeley Road!
+    const gateHit = locate(1514.35, -880.68);
+    expect(Math.abs(gateHit.lane)).toBeLessThan(1);
+    const berkeley = streets.filter((s) => s.name === 'Berkeley Road');
+    expect(berkeley.length).toBeGreaterThan(10);
+    expect(streets.some((s) => s.name === 'Kampala Road')).toBe(true);
+    expect(streets.some((s) => s.name === 'Circular Road')).toBe(true);
 
     vi.stubGlobal('document', {
       createElement: () => ({
@@ -387,11 +387,12 @@ describe('Entebbe Free Drive', () => {
       }
       for (const realPlace of [
         'ENTEBBE BOTANICAL GARDENS',
-        'VICTORIA MALL • CARREFOUR',
-        'CAFE JAVAS ENTEBBE',
-        'UPLAND SUPERMARKET',
         'KITOORO MARKET',
         'JK SUPERMARKET',
+        'CARREFOUR',
+        'IMPERIAL MALL',
+        'STANBIC BANK',
+        'ENTEBBE CRAFT VILLAGE',
       ]) {
         expect(words).toContain(realPlace);
       }

@@ -2,7 +2,7 @@ import { elevation, slope, reliefEnd } from './relief';
 import * as T from 'three';
 import { districtFinish, districtLight } from './kitooroLight';
 import { asphaltSurface, falloff, masonry, shoulderSoil } from './streetMaterials';
-import { buildings, locate, spine, streets, roadHeight } from './city';
+import { buildings, locate, roundabouts, spine, streets, roadHeight } from './city';
 import { streetArt, lettering } from './streetArt';
 import { insideLot, local, type Site } from './streetscape';
 import { breeze } from './breeze';
@@ -61,14 +61,14 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     return t;
   }
   const verge = texture(1);
-  verge.repeat.set(320, 340);
+  verge.repeat.set(440, 380);
   const [, endZ] = spine.at(-1)!;
   const ground = new T.Mesh(
-    new T.PlaneGeometry(3800, 3900, 1, 1950),
+    new T.PlaneGeometry(5400, 4400, 1, 2200),
     new T.MeshLambertMaterial({ map: verge, color: 0xc6b68b }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(-100, -0.055, endZ + 1948);
+  ground.position.set(450, -0.055, endZ + 2198);
   const vertices = ground.geometry.getAttribute('position');
   for (let i = 0; i < vertices.count; i++)
     vertices.setZ(i, elevation(ground.position.z - vertices.getY(i)));
@@ -77,17 +77,18 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
   root.add(ground);
   // Lake Victoria shoreline beyond Nakiwogo ferry stop and east/south of Botanical Gardens.
   const lakeMat = new T.MeshStandardMaterial({ color: 0x377f90, roughness: 0.24 });
-  const lake = new T.Mesh(new T.PlaneGeometry(3800, 900), lakeMat);
+  const lake = new T.Mesh(new T.PlaneGeometry(5400, 950), lakeMat);
   lake.rotation.x = -Math.PI / 2;
-  lake.position.set(-100, -0.23, endZ - 450);
+  lake.position.set(450, -0.23, endZ - 475);
   root.add(lake);
-  const gardenLake = new T.Mesh(new T.PlaneGeometry(1100, 1400), lakeMat);
+  const gardenLake = new T.Mesh(new T.PlaneGeometry(1600, 2200), lakeMat);
   gardenLake.rotation.x = -Math.PI / 2;
-  gardenLake.position.set(1480, -0.22, -20);
+  gardenLake.position.set(2750, -0.22, -850);
   root.add(gardenLake);
 
   const tarmac = new Batch(),
     dirt = new Batch(),
+    gardenLaterite = new Batch(),
     shoulders = new Batch();
   const transverse: number[] = [], margins: number[] = [];
   const chalk = new T.Color(0xffffff);
@@ -97,7 +98,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     const sin = Math.sin(heading),
       cos = Math.cos(heading);
     for (const shoulder of [false, true]) {
-      const batch = shoulder ? shoulders : s.paved ? tarmac : dirt;
+      const batch = shoulder ? shoulders : s.paved ? tarmac : s.garden ? gardenLaterite : dirt;
       const half = width / 2 + (shoulder ? 0.95 : 0);
       const y = shoulder ? -0.028 : s.paved ? 0 : -0.014;
       const point = (d: number, w: number): Point => [
@@ -108,7 +109,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       const ext = Math.min(half, length / 2);
       // Tessellate only where there is relief. Share the UV origin between
       // strips so adjoining streets and driveways meet without a texture seam.
-      const hill = Math.min(z, endZ) < 36 && Math.max(z, endZ) > reliefEnd - 16;
+      const hill = Math.min(x, endX) < 260 && Math.min(z, endZ) < 36 && Math.max(z, endZ) > reliefEnd - 16;
       const spacing = s.main && !shoulder ? 1 : 1.5;
       const rows = hill ? Math.ceil((length + 2 * ext) / spacing) : 1;
       const cols = hill ? 2 * Math.ceil(half / spacing) : 1;
@@ -131,29 +132,39 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       }
     }
   }
-  for (const batch of [tarmac, dirt, shoulders]) {
+  for (const batch of [tarmac, dirt, gardenLaterite, shoulders]) {
+    if (!batch.pos.length) continue;
     const paved = batch === tarmac;
+    const isLaterite = batch === gardenLaterite;
     for (let i = 0; i < batch.pos.length; i += 3) {
       batch.pos[i + 1] += roadHeight(batch.pos[i], batch.pos[i + 2]);
-      batch.uv[(i / 3) * 2] = batch.pos[i] / (paved ? 4.3 : 6);
-      batch.uv[(i / 3) * 2 + 1] = batch.pos[i + 2] / (paved ? 4.3 : 6);
+      batch.uv[(i / 3) * 2] = batch.pos[i] / (paved ? 4.3 : isLaterite ? 5.2 : 6);
+      batch.uv[(i / 3) * 2 + 1] = batch.pos[i + 2] / (paved ? 4.3 : isLaterite ? 5.2 : 6);
     }
-    const gravel = texture(paved ? 5 : 4);
+    const gravel = texture(paved ? 5 : isLaterite ? 0 : 4);
     const mat = paved
       ? asphaltSurface(gravel, texture(6), texture(4))
-      : new T.MeshStandardMaterial({
-          map: gravel,
-          bumpMap: gravel,
-          bumpScale: 0.03,
-          color: batch === dirt ? 0xbaafa1 : 0xa3b5b2,
-          roughness: 0.94,
-        });
+      : isLaterite
+        ? new T.MeshStandardMaterial({
+            map: gravel,
+            bumpMap: texture(4),
+            bumpScale: 0.042,
+            color: 0xd99b76,
+            roughness: 0.92,
+          })
+        : new T.MeshStandardMaterial({
+            map: gravel,
+            bumpMap: gravel,
+            bumpScale: 0.03,
+            color: batch === dirt ? 0xbaafa1 : 0xa3b5b2,
+            roughness: 0.94,
+          });
     const mesh = batch.mesh(mat);
     if (batch === shoulders) {
       mesh.geometry.setAttribute('margin', new T.Float32BufferAttribute(margins, 1));
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.turf = { value: verge };
-        shader.uniforms.south = { value: ground.position.z + 1950 };
+        shader.uniforms.south = { value: ground.position.z + 2200 };
         shader.vertexShader = 'attribute float margin; varying float vergeDistance;\n' +
           shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nvergeDistance=margin;');
@@ -161,7 +172,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
           shader.fragmentShader.replace('#include <map_fragment>', `
             #include <map_fragment>
             vec2 worldXZ=vMapUv*6.;
-            vec2 turfUv=vec2(worldXZ.x+2000.,south-worldXZ.y)*vec2(320./3800.,340./3900.);
+            vec2 turfUv=vec2(worldXZ.x+2250.,south-worldXZ.y)*vec2(440./5400.,380./4400.);
             vec3 grass=texture2D(turf,turfUv).rgb*vec3(.565,.468,.258);
             float tufts=clamp((grass.g-.065)*1.5+(diffuseColor.r-.1)*.47,-.05,.085);
             float blend=smoothstep(.82,.995,abs(vergeDistance)+tufts);
@@ -699,14 +710,14 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     const len = Math.hypot(s.endX - s.x, s.endZ - s.z);
     const sin = Math.sin(s.heading),
       cos = Math.cos(s.heading);
-    for (let d = 5; d < len - 3; d += 8 + random() * 5) {
+    for (let d = 5; d < len - 3; d += (s.garden ? 15 + random() * 7 : 8 + random() * 5)) {
       const x = s.x + sin * d,
         z = s.z + cos * d;
-      if (s.main && len - d > 6)
+      if ((s.main || (s.paved && s.width >= 6.8)) && len - d > 6)
         add(x, 0.009 + roadHeight(x, z) - elevation(z), z, 0.105, 0.008, 2.6, s.heading, 0xffe7ae);
       for (const side of [-1, 1]) {
         const lamp = side === 1 && s.main && d === 5;
-        const offset = side * (s.width / 2 + (lamp ? 1.7 : 3 + random() * 6));
+        const offset = side * (s.width / 2 + (lamp ? 1.7 : s.garden ? 2.6 + random() * 8.5 : 3 + random() * 6));
         const a = x + cos * offset,
           b = z - sin * offset;
         const hit = locate(a, b);
@@ -718,11 +729,11 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
           add(a - cos, 6.8, b + sin, 2.2, 0.09, 0.09, s.heading, 0x383934);
           add(a - 2 * cos, 6.72, b + 2 * sin, 0.76, 0.15, 0.32, s.heading, 0xffffff, lamps);
         } else {
-          const size = 2 + random() * 2.6;
+          const size = (s.garden ? 3.2 : 2) + random() * (s.garden ? 3.6 : 2.6);
           add(a, -0.018, b, size * 1.9, 1, size * 1.9, s.heading, 0x201810, occlusion, plane);
           const spin = random() * 6;
           const species = rand();
-          const nearStreet = s.main && s.z > -1510;
+          const nearStreet = s.garden || (s.main && s.z > -1510);
           if (nearStreet && species < 0.26) {
             const height = 4.6 + size * 0.98;
             add(a, height * 0.5 - 0.1, b, 0.21, height + 0.2, 0.21, spin, 0xddc097, wood, trunk);
@@ -857,7 +868,30 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       add(tile.x, -0.047, tile.z, 3.75, 0.05, 2, 0.45, 0x86817a);
     }
   }
-  const { map, words, height: atlasHeight } = lettering();
+  // Landscaped circular islands inside real surveyed OSM roundabouts + Ugandan zebra crossings / speed humps
+  const islandDisk = new T.CylinderGeometry(1, 1.06, 0.34, 24);
+  for (const rb of roundabouts) {
+    add(rb.x, 0.12, rb.z, rb.radius, 1, rb.radius, 0, 0x9e9585, concrete, islandDisk);
+    add(rb.x, 0.24, rb.z, rb.radius * 0.88, 0.35, rb.radius * 0.88, 0, 0x456b2e, solid, islandDisk);
+    add(rb.x, 3.2, rb.z, 0.28, 6.4, 0.28, 0, 0xd0b08e, wood, trunk);
+    for (let j = 0; j < 12; j++) {
+      add(rb.x, 6.3, rb.z, 3.2, 3.2, 1.7, j * 2.4, j % 2 ? 0x5d823b : 0x869646, palms, spray, 0, j * 0.07 - 0.35);
+    }
+  }
+  // Yellow-and-black Ugandan speed humps along Berkeley Road & Entebbe Town approaches
+  for (const s of streets) {
+    if (!s.paved || s.width < 6.8) continue;
+    const len = Math.hypot(s.endX - s.x, s.endZ - s.z);
+    if (len < 36 || (s.name !== 'Berkeley Road' && s.name !== 'Kampala Road' && s.name !== 'Circular Road')) continue;
+    const mx = (s.x + s.endX) / 2, mz = (s.z + s.endZ) / 2;
+    const yHump = 0.02 + roadHeight(mx, mz) - elevation(mz);
+    for (let k = -3; k <= 3; k++) {
+      const p = local({ x: mx, z: mz, yaw: s.heading }, k * (s.width / 7.2), 0);
+      add(p.x, yHump, p.z, s.width / 7.5, 0.045, 0.72, s.heading, k % 2 === 0 ? 0xf2be24 : 0x1d2024);
+    }
+  }
+
+  const { map, words, height: atlasHeight, rowH } = lettering();
   const labels = new Map<string, Batch>();
   const shopFinishes = new Set<T.MeshStandardMaterial>();
   streetArt(
@@ -898,8 +932,10 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
         new T.Color(0xffffff),
       );
       const row = words.indexOf(text);
-      for (let n = i + 1; n < batch.uv.length; n += 2)
-        batch.uv[n] = 1 - (row * 80 + 78 - batch.uv[n] * 76) / atlasHeight;
+      if (row >= 0) {
+        for (let n = i + 1; n < batch.uv.length; n += 2)
+          batch.uv[n] = 1 - (row * rowH + (rowH - 2) - batch.uv[n] * (rowH - 4)) / atlasHeight;
+      }
     },
   );
   const letteringMaterial = new T.MeshLambertMaterial({

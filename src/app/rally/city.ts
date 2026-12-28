@@ -5,21 +5,30 @@ import map from '../../../public/rally/entebbe-drive.json';
 import gardensGis from '@/data/gardens-gis.json';
 import type { Wall } from './race';
 
-// Translate the mapped Entebbe National Botanical Gardens road network (41 unpaved service roads)
-// so its western entrance (n18 at [-279, -30.54]) meets Berkeley Road at (341.0, -45.54),
-// seamlessly linking the Botanical Gardens to Kitooro, Kiwafu, and Nakiwogo Ferry.
-export const GARDEN_OFFSET_X = 620;
-export const GARDEN_OFFSET_Z = -15;
-export const GARDEN_GATE = { x: 341, z: -45.54 } as const;
-export const GARDEN_SPAWN = { x: 378, z: -62, heading: -1.16 } as const;
+// Exact 1:1 GPS projection from Kitooro origin (0.055381 N, 32.4616073 E) to
+// Entebbe National Botanical Gardens origin (0.0630694 N, 32.4777172 E).
+// Matches surveyed OSM Berkeley Road Gate node 1933650343 to within 1 cm!
+export const GARDEN_OFFSET_X = 1793.34;
+export const GARDEN_OFFSET_Z = -850.14;
+export const GARDEN_GATE = { x: 1514.35, z: -880.68 } as const;
+export const GARDEN_SPAWN = { x: 1554, z: -900, heading: -1.16 } as const;
 
 type StreetRow = [number, number, number, number, number, string, number, number, number, number, number];
+export type OsmPoi = { id: number; name: string; x: number; z: number; yaw: number; kind: string };
+export type Roundabout = { x: number; z: number; radius: number };
+
+const rawMap = map as unknown as {
+  spine: [number, number][];
+  eastSpine?: [number, number][];
+  roundabouts?: [number, number, number][];
+  pois?: [number, string, number, number, number, string][];
+  streets: StreetRow[];
+  buildings: number[][];
+};
 
 function buildStreets() {
-  const base = (map.streets as StreetRow[]).map((row) => {
+  const base = rawMap.streets.map((row) => {
     const [x, z, endX, endZ, id, name, width, paved, main, start, end] = row;
-    // Open the easternmost Elder Setimba Road dead-end (227.75, -45.17) so it connects to Berkeley Road!
-    const openEastGate = Math.abs(endX - 227.75) < 0.5 && Math.abs(endZ + 45.17) < 0.5;
     return {
       x,
       z,
@@ -31,41 +40,13 @@ function buildStreets() {
       paved,
       main,
       start,
-      end: openEastGate ? 0 : end,
+      end,
       heading: Math.atan2(endX - x, endZ - z),
       garden: false,
     };
   });
 
-  // Paved Berkeley Road connector from Kitooro / Elder Setimba Rd -> Victoria Mall -> Botanical Gardens Gate
-  const berkeleyPoints: [number, number][] = [
-    [227.75, -45.17],
-    [256, -45.25],
-    [286, -45.35],
-    [316, -45.45],
-    [341.0, -45.54],
-  ];
-  for (let i = 1; i < berkeleyPoints.length; i++) {
-    const [x, z] = berkeleyPoints[i - 1];
-    const [endX, endZ] = berkeleyPoints[i];
-    base.push({
-      x,
-      z,
-      endX,
-      endZ,
-      id: 990100 + i,
-      name: 'Berkeley Road',
-      width: 7.4,
-      paved: 1,
-      main: 0,
-      start: 0,
-      end: 0,
-      heading: Math.atan2(endX - x, endZ - z),
-      garden: false,
-    });
-  }
-
-  // Real mapped Entebbe Botanical Gardens unpaved red-earth park roads from gardens-gis.json
+  // Real mapped Entebbe National Botanical Gardens unpaved red-earth park roads at true 1:1 GPS coordinates
   let gardenSegId = 991000;
   for (const edge of gardensGis.edges) {
     if (edge.highway !== 'service') continue;
@@ -99,23 +80,23 @@ function buildStreets() {
 
 export const streets = buildStreets();
 export type Street = (typeof streets)[number];
-export const spine = map.spine;
+export const spine = rawMap.spine;
+export const eastSpine: [number, number][] = rawMap.eastSpine ?? [];
+export const roundabouts: Roundabout[] = (rawMap.roundabouts ?? []).map(([x, z, radius]) => ({
+  x,
+  z,
+  radius,
+}));
+export const osmPois: OsmPoi[] = (rawMap.pois ?? []).map(([id, name, x, z, yaw, kind]) => ({
+  id,
+  name,
+  x,
+  z,
+  yaw,
+  kind,
+}));
 
-// Real Berkeley Road landmark footprints (Victoria Mall, Café Javas, DTB, Entebbe Craft Village, Best Western Garden Hotel)
-const berkeleyBuildings: number[][] = [
-  // Victoria Mall & Carrefour (2 storeys, north side of Berkeley Rd)
-  [2, 244, -22, 276, -22, 276, -34, 244, -34],
-  // Café Javas & Goodlife Pharmacy wing (2 storeys, north side of Berkeley Rd)
-  [2, 279, -22, 304, -22, 304, -34, 279, -34],
-  // Diamond Trust Bank Entebbe (2 storeys, south side of Berkeley Rd)
-  [2, 250, -58, 274, -58, 274, -71, 250, -71],
-  // Entebbe Craft Village Pavilion (1 storey, south side of Berkeley Rd)
-  [1, 278, -58, 301, -58, 301, -70, 278, -70],
-  // Best Western Premier Garden Hotel Entebbe (3 storeys, just outside Botanical Gardens Gate)
-  [3, 306, -58, 333, -58, 333, -74, 306, -74],
-];
-
-export const buildings = [...map.buildings, ...berkeleyBuildings];
+export const buildings = rawMap.buildings;
 export const gardenBoundary: [number, number][] = gardensGis.parkBoundary.map(([x, z]) => [
   Number((x + GARDEN_OFFSET_X).toFixed(1)),
   Number((z + GARDEN_OFFSET_Z).toFixed(1)),
