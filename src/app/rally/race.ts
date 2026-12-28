@@ -1,4 +1,4 @@
-import { cityCourse, locate, roadGrade, type City, type Street } from './city';
+import { cityCourse, GARDEN_SPAWN, locate, roadGrade, type City, type Street } from './city';
 import { electrics, park, electricalStep, engineRuns } from './poloElectrics';
 import { btsDrive, btsRatios, runningGear, selectGear, suspension } from './poloDrive';
 import { climate, tickWeather } from './weather';
@@ -369,7 +369,20 @@ export function vehicle(track: Track, id: number, lane = 0, d = 0) {
 }
 export type Driver = ReturnType<typeof vehicle>;
 export function race(track: Track, id: number, start = 0, cold = false) {
-  const player = track.city ? vehicle(track, id, -1.55, 12) : vehicle(track, id);
+  let player: Driver;
+  if (track.city) {
+    const hit = locate(GARDEN_SPAWN.x, GARDEN_SPAWN.z);
+    player = Object.assign(vehicle(track, id, 0, 0), {
+      x: hit.x,
+      z: hit.z,
+      yaw: -GARDEN_SPAWN.heading,
+      street: hit.road,
+      lane: 0,
+      d: track.city.distanceAlong(hit.x, hit.z),
+    });
+  } else {
+    player = vehicle(track, id);
+  }
   if (cold && id === poloId) park(player);
   return {
     track,

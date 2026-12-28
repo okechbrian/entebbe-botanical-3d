@@ -61,28 +61,30 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
     return t;
   }
   const verge = texture(1);
-  verge.repeat.set(225, 325);
+  verge.repeat.set(320, 340);
   const [, endZ] = spine.at(-1)!;
   const ground = new T.Mesh(
-    new T.PlaneGeometry(2600, 3700, 1, 1850),
+    new T.PlaneGeometry(3800, 3900, 1, 1950),
     new T.MeshLambertMaterial({ map: verge, color: 0xc6b68b }),
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.set(-600, -0.055, endZ + 1848);
+  ground.position.set(-100, -0.055, endZ + 1948);
   const vertices = ground.geometry.getAttribute('position');
   for (let i = 0; i < vertices.count; i++)
     vertices.setZ(i, elevation(ground.position.z - vertices.getY(i)));
   ground.geometry.computeVertexNormals();
   ground.receiveShadow = true;
   root.add(ground);
-  // Approximate water beyond the ferry stop, no navigable water routes.
-  const lake = new T.Mesh(
-    new T.PlaneGeometry(2600, 800),
-    new T.MeshStandardMaterial({ color: 0x377f90, roughness: 0.24 }),
-  );
+  // Lake Victoria shoreline beyond Nakiwogo ferry stop and east/south of Botanical Gardens.
+  const lakeMat = new T.MeshStandardMaterial({ color: 0x377f90, roughness: 0.24 });
+  const lake = new T.Mesh(new T.PlaneGeometry(3800, 900), lakeMat);
   lake.rotation.x = -Math.PI / 2;
-  lake.position.set(-600, -0.23, endZ - 400);
+  lake.position.set(-100, -0.23, endZ - 450);
   root.add(lake);
+  const gardenLake = new T.Mesh(new T.PlaneGeometry(1100, 1400), lakeMat);
+  gardenLake.rotation.x = -Math.PI / 2;
+  gardenLake.position.set(1480, -0.22, -20);
+  root.add(gardenLake);
 
   const tarmac = new Batch(),
     dirt = new Batch(),
@@ -151,7 +153,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       mesh.geometry.setAttribute('margin', new T.Float32BufferAttribute(margins, 1));
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.turf = { value: verge };
-        shader.uniforms.south = { value: ground.position.z + 1850 };
+        shader.uniforms.south = { value: ground.position.z + 1950 };
         shader.vertexShader = 'attribute float margin; varying float vergeDistance;\n' +
           shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nvergeDistance=margin;');
@@ -159,7 +161,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
           shader.fragmentShader.replace('#include <map_fragment>', `
             #include <map_fragment>
             vec2 worldXZ=vMapUv*6.;
-            vec2 turfUv=vec2(worldXZ.x+1900.,south-worldXZ.y)*vec2(225./2600.,325./3700.);
+            vec2 turfUv=vec2(worldXZ.x+2000.,south-worldXZ.y)*vec2(320./3800.,340./3900.);
             vec3 grass=texture2D(turf,turfUv).rgb*vec3(.565,.468,.258);
             float tufts=clamp((grass.g-.065)*1.5+(diffuseColor.r-.1)*.47,-.05,.085);
             float blend=smoothstep(.82,.995,abs(vergeDistance)+tufts);
@@ -855,7 +857,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       add(tile.x, -0.047, tile.z, 3.75, 0.05, 2, 0.45, 0x86817a);
     }
   }
-  const { map, words } = lettering();
+  const { map, words, height: atlasHeight } = lettering();
   const labels = new Map<string, Batch>();
   const shopFinishes = new Set<T.MeshStandardMaterial>();
   streetArt(
@@ -897,7 +899,7 @@ export function town(track: Track, textures: T.Texture[], kit: T.Object3D) {
       );
       const row = words.indexOf(text);
       for (let n = i + 1; n < batch.uv.length; n += 2)
-        batch.uv[n] = 1 - (row * 80 + 78 - batch.uv[n] * 76) / 2048;
+        batch.uv[n] = 1 - (row * 80 + 78 - batch.uv[n] * 76) / atlasHeight;
     },
   );
   const letteringMaterial = new T.MeshLambertMaterial({

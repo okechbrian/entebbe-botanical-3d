@@ -10,17 +10,25 @@ export function local(s: Site, u: number, v: number) {
   return { x: s.x + c * u + sn * v, z: s.z - sn * u + c * v };
 }
 
-// Public OSM POIs in metres from the Kitoro / Kiwafu junction. Sign faces
-// are turned toward a public approach. POIs are not surveyed entrance positions.
+// Public OSM & real Entebbe POIs in metres from the Kitooro / Kiwafu junction.
+// Sign faces are turned toward a public approach.
 export const places = [
   { id: 4535945174, name: 'KITOORO MARKET', x: 62, z: -257 },
   { id: 3952573393, name: 'KITOORO TAXI PARK', x: -15, z: -184 },
   { id: 816821725, name: 'JK SUPERMARKET', x: 16, z: -126 },
-  { id: 664584090, name: 'BATA', x: -47, z: 54 },
+  { id: 664584090, name: 'BATA ENTEBBE', x: -47, z: 54 },
   { id: 10628410505, name: 'AIRGATE SUPERMARKET', x: 130, z: 29 },
   { id: 3247479995, name: 'HOMELY RESTAURANT', x: 138, z: 26 },
   { id: 664584107, name: 'BEAUTY REFLECTIONS', x: 223, z: -9 },
   { id: 664584100, name: 'EDEN PHARMACY', x: 230, z: -12 },
+  // Real Berkeley Road & Entebbe Botanical Gardens landmarks
+  { id: 990201, name: 'VICTORIA MALL • CARREFOUR', x: 260, z: -28 },
+  { id: 990202, name: 'CAFE JAVAS ENTEBBE', x: 286, z: -28 },
+  { id: 990203, name: 'GOODLIFE PHARMACY', x: 298, z: -28 },
+  { id: 990204, name: 'DIAMOND TRUST BANK', x: 262, z: -64 },
+  { id: 990205, name: 'ENTEBBE CRAFT VILLAGE', x: 289, z: -64 },
+  { id: 990206, name: 'BEST WESTERN GARDEN HOTEL', x: 319, z: -66 },
+  { id: 990207, name: 'ENTEBBE BOTANICAL GARDENS', x: 341, z: -45.5 },
 ];
 
 export function insideLot(x: number, z: number, b: number[]) {

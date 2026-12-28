@@ -1,5 +1,5 @@
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { directionSigns } from '@/app/rally/streetArt';
+import { directionSigns, lettering } from '@/app/rally/streetArt';
 import { elevation, slope } from '@/app/rally/relief';
 import { readFileSync } from 'node:fs';
 import { districtMaps } from '@/app/rally/streetMaterials';
@@ -338,6 +338,7 @@ describe('Entebbe Free Drive', () => {
   it('lets a simulated driver reach the ferry without passing through a building or barrier', () => {
     const r = race(track, 0),
       p = r.player;
+    Object.assign(p, vehicle(track, 0, -1.55, 12));
     let d = 12;
     // A test-only driver aims ahead and uses the same inputs and collision simulation as the keyboard.
     for (let i = 0; i < 520 / step && d < track.length - 12; i++) {
@@ -361,4 +362,41 @@ describe('Entebbe Free Drive', () => {
     expect(p.damage.revision).toBe(0);
     expect(p.finish).toBe(0);
   }, 20000);
+
+  it('connects Entebbe Botanical Gardens via Berkeley Road to Kitooro with real Entebbe business names', () => {
+    const r = race(track, 0);
+    expect(r.player.street?.garden).toBe(true);
+    expect(r.player.street?.name).toBe('Botanical Gardens Drive');
+    // Verify Berkeley Road connects Botanical Gardens Gate cleanly to Kitooro with no blocking dead-end gate
+    expect(locate(286, -45.35).road.name).toBe('Berkeley Road');
+    expect(locate(341, -45.54).lane).toBeLessThan(1);
+    const blockingGate = track.city!.gates.some(
+      (g) => Math.hypot((g.x + g.endX) / 2 - 227.75, (g.z + g.endZ) / 2 + 45.17) < 2,
+    );
+    expect(blockingGate).toBe(false);
+
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        getContext: () => ({ fillRect: vi.fn(), fillText: vi.fn() }),
+      }),
+    });
+    try {
+      const { words } = lettering();
+      for (const generic of ['HARDWARE', 'SALOON', 'DRUG SHOP', 'RETAIL SHOP', 'TAILORING', 'MOBILE MONEY']) {
+        expect(words).not.toContain(generic);
+      }
+      for (const realPlace of [
+        'ENTEBBE BOTANICAL GARDENS',
+        'VICTORIA MALL • CARREFOUR',
+        'CAFE JAVAS ENTEBBE',
+        'UPLAND SUPERMARKET',
+        'KITOORO MARKET',
+        'JK SUPERMARKET',
+      ]) {
+        expect(words).toContain(realPlace);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -409,7 +409,7 @@ function RallyGame({ exit }: { exit?: () => void }) {
               ))}
             </div>
             <p>
-              {track.city ? `Kitooro → Kiwafu → Nakiwogo · ${(track.length/1000).toFixed(2)} km` : track.loop
+              {track.city ? `Botanical Gardens ↔ Berkeley Rd → Kitooro → Nakiwogo` : track.loop
                 ? '3 laps · 2 rivals · ' + Math.round(track.length) + ' m per lap'
                 : 'Solo · 5 zones · 1.98 km' + (previous ? ' · Ghost on' : '')}
             </p>

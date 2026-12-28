@@ -2,28 +2,124 @@ import { elevation, reliefEnd } from './relief';
 import { layout } from './streetscape';
 import { MathUtils, Vector3 } from 'three';
 import map from '../../../public/rally/entebbe-drive.json';
+import gardensGis from '@/data/gardens-gis.json';
 import type { Wall } from './race';
 
-export const streets = map.streets.map((row) => {
-  const [x, z, endX, endZ, id, , width, paved, main, start, end] = row as number[];
-  return {
-    x,
-    z,
-    endX,
-    endZ,
-    id,
-    name: String(row[5]),
-    width,
-    paved,
-    main,
-    start,
-    end,
-    heading: Math.atan2(endX - x, endZ - z),
-  };
-});
+// Translate the mapped Entebbe National Botanical Gardens road network (41 unpaved service roads)
+// so its western entrance (n18 at [-279, -30.54]) meets Berkeley Road at (341.0, -45.54),
+// seamlessly linking the Botanical Gardens to Kitooro, Kiwafu, and Nakiwogo Ferry.
+export const GARDEN_OFFSET_X = 620;
+export const GARDEN_OFFSET_Z = -15;
+export const GARDEN_GATE = { x: 341, z: -45.54 } as const;
+export const GARDEN_SPAWN = { x: 378, z: -62, heading: -1.16 } as const;
+
+type StreetRow = [number, number, number, number, number, string, number, number, number, number, number];
+
+function buildStreets() {
+  const base = (map.streets as StreetRow[]).map((row) => {
+    const [x, z, endX, endZ, id, name, width, paved, main, start, end] = row;
+    // Open the easternmost Elder Setimba Road dead-end (227.75, -45.17) so it connects to Berkeley Road!
+    const openEastGate = Math.abs(endX - 227.75) < 0.5 && Math.abs(endZ + 45.17) < 0.5;
+    return {
+      x,
+      z,
+      endX,
+      endZ,
+      id,
+      name: String(name),
+      width,
+      paved,
+      main,
+      start,
+      end: openEastGate ? 0 : end,
+      heading: Math.atan2(endX - x, endZ - z),
+      garden: false,
+    };
+  });
+
+  // Paved Berkeley Road connector from Kitooro / Elder Setimba Rd -> Victoria Mall -> Botanical Gardens Gate
+  const berkeleyPoints: [number, number][] = [
+    [227.75, -45.17],
+    [256, -45.25],
+    [286, -45.35],
+    [316, -45.45],
+    [341.0, -45.54],
+  ];
+  for (let i = 1; i < berkeleyPoints.length; i++) {
+    const [x, z] = berkeleyPoints[i - 1];
+    const [endX, endZ] = berkeleyPoints[i];
+    base.push({
+      x,
+      z,
+      endX,
+      endZ,
+      id: 990100 + i,
+      name: 'Berkeley Road',
+      width: 7.4,
+      paved: 1,
+      main: 0,
+      start: 0,
+      end: 0,
+      heading: Math.atan2(endX - x, endZ - z),
+      garden: false,
+    });
+  }
+
+  // Real mapped Entebbe Botanical Gardens unpaved red-earth park roads from gardens-gis.json
+  let gardenSegId = 991000;
+  for (const edge of gardensGis.edges) {
+    if (edge.highway !== 'service') continue;
+    const pts = edge.points;
+    for (let i = 1; i < pts.length; i++) {
+      const x = Number((pts[i - 1][0] + GARDEN_OFFSET_X).toFixed(2));
+      const z = Number((pts[i - 1][1] + GARDEN_OFFSET_Z).toFixed(2));
+      const endX = Number((pts[i][0] + GARDEN_OFFSET_X).toFixed(2));
+      const endZ = Number((pts[i][1] + GARDEN_OFFSET_Z).toFixed(2));
+      if (Math.hypot(endX - x, endZ - z) < 0.5) continue;
+      base.push({
+        x,
+        z,
+        endX,
+        endZ,
+        id: gardenSegId++,
+        name: 'Botanical Gardens Drive',
+        width: 6.4,
+        paved: 0,
+        main: 0,
+        start: 0,
+        end: 0,
+        heading: Math.atan2(endX - x, endZ - z),
+        garden: true,
+      });
+    }
+  }
+
+  return base;
+}
+
+export const streets = buildStreets();
 export type Street = (typeof streets)[number];
 export const spine = map.spine;
-export const buildings = map.buildings;
+
+// Real Berkeley Road landmark footprints (Victoria Mall, Café Javas, DTB, Entebbe Craft Village, Best Western Garden Hotel)
+const berkeleyBuildings: number[][] = [
+  // Victoria Mall & Carrefour (2 storeys, north side of Berkeley Rd)
+  [2, 244, -22, 276, -22, 276, -34, 244, -34],
+  // Café Javas & Goodlife Pharmacy wing (2 storeys, north side of Berkeley Rd)
+  [2, 279, -22, 304, -22, 304, -34, 279, -34],
+  // Diamond Trust Bank Entebbe (2 storeys, south side of Berkeley Rd)
+  [2, 250, -58, 274, -58, 274, -71, 250, -71],
+  // Entebbe Craft Village Pavilion (1 storey, south side of Berkeley Rd)
+  [1, 278, -58, 301, -58, 301, -70, 278, -70],
+  // Best Western Premier Garden Hotel Entebbe (3 storeys, just outside Botanical Gardens Gate)
+  [3, 306, -58, 333, -58, 333, -74, 306, -74],
+];
+
+export const buildings = [...map.buildings, ...berkeleyBuildings];
+export const gardenBoundary: [number, number][] = gardensGis.parkBoundary.map(([x, z]) => [
+  Number((x + GARDEN_OFFSET_X).toFixed(1)),
+  Number((z + GARDEN_OFFSET_Z).toFixed(1)),
+]);
 
 // Index once, including a margin so contacts across cell seams are continuous.
 function index<T extends Omit<Wall, 'y'>>(lines: T[], margin: number) {
@@ -58,18 +154,26 @@ export function roadHeight(x: number, z: number) {
   let crown = 0;
   for (const s of nearby(x, z)) {
     if (!s.main || !s.paved) continue;
-    const dx = s.endX - s.x, dz = s.endZ - s.z;
+    const dx = s.endX - s.x,
+      dz = s.endZ - s.z;
     const t = MathUtils.clamp(((x - s.x) * dx + (z - s.z) * dz) / (dx * dx + dz * dz), 0, 1);
     const lateral = Math.hypot(x - s.x - dx * t, z - s.z - dz * t);
     crown = Math.max(crown, 1 - MathUtils.smoothstep(lateral, 0, s.width / 2 + 0.35));
   }
-  return base + 0.062 * crown * MathUtils.smoothstep(-z, 0, 12) *
-    MathUtils.smoothstep(z, reliefEnd, reliefEnd + 15);
+  return (
+    base +
+    0.062 *
+      crown *
+      MathUtils.smoothstep(-z, 0, 12) *
+      MathUtils.smoothstep(z, reliefEnd, reliefEnd + 15)
+  );
 }
 
 export function roadGrade(x: number, z: number, dx: number, dz: number, span: number) {
-  return (roadHeight(x + dx * span, z + dz * span) -
-    roadHeight(x - dx * span, z - dz * span)) / (2 * span);
+  return (
+    (roadHeight(x + dx * span, z + dz * span) - roadHeight(x - dx * span, z - dz * span)) /
+    (2 * span)
+  );
 }
 export function locate(x: number, z: number) {
   let best = Infinity,
@@ -159,7 +263,9 @@ export function cityCourse() {
   const road = spine.map(([x, z]) => new Vector3(x, roadHeight(x, z), z));
   const distances = [0];
   for (let i = 1; i < road.length; i++)
-    distances.push(distances[i - 1] + Math.hypot(road[i].x-road[i-1].x,road[i].z-road[i-1].z));
+    distances.push(
+      distances[i - 1] + Math.hypot(road[i].x - road[i - 1].x, road[i].z - road[i - 1].z),
+    );
   const length = distances.at(-1)!;
   function at(d: number) {
     const m = MathUtils.clamp(d, 0, length);
