@@ -12,7 +12,7 @@ export const cars = [
   {
     name: 'VW Polo 1.6',
     type: '2006 · 1.6 BTS · 6AT Tiptronic',
-    paint: '#c2c9d1',
+    paint: '#1c2129',
     stripe: '#1f2329',
     power: 6.3,
     grip: 1.09,
@@ -133,7 +133,7 @@ const CHASSIS_SPECS: ChassisSpec[] = [
     bumperZ: 2.34,
     garageLerp: 0.18,
     garageY: 1.62,
-    beam: [0.62, 0.72, -2.28],
+    beam: [0.539, 0.644, -2.235],
   },
   // 2: Subaru Forester XT (SG5) — Symmetrical AWD Turbo
   {
@@ -156,7 +156,7 @@ const CHASSIS_SPECS: ChassisSpec[] = [
     bumperZ: 2.22,
     garageLerp: 0.18,
     garageY: 1.68,
-    beam: [0.64, 0.78, -2.18],
+    beam: [0.569, 0.753, -2.121],
   },
   // 3: Toyota Harrier 240G (XU30 "Kawundo") — AWD Crossover
   {
@@ -179,7 +179,7 @@ const CHASSIS_SPECS: ChassisSpec[] = [
     bumperZ: 2.36,
     garageLerp: 0.17,
     garageY: 1.76,
-    beam: [0.68, 0.84, -2.32],
+    beam: [0.581, 0.722, -2.254],
   },
   // 4: Toyota HiAce H200 ("Drone" / Matatu Taxi) — RWD Cab-Over Van
   {
@@ -202,7 +202,7 @@ const CHASSIS_SPECS: ChassisSpec[] = [
     bumperZ: 2.28,
     garageLerp: 0.16,
     garageY: 1.92,
-    beam: [0.64, 0.90, -2.25],
+    beam: [0.556, 0.796, -2.224],
   },
   // 5: Toyota Land Cruiser Prado TX (J120) — Full-Time 4WD
   {
@@ -225,7 +225,7 @@ const CHASSIS_SPECS: ChassisSpec[] = [
     bumperZ: 2.34,
     garageLerp: 0.16,
     garageY: 1.88,
-    beam: [0.69, 0.94, -2.30],
+    beam: [0.586, 0.881, -2.246],
   },
 ];
 
@@ -814,8 +814,8 @@ function hitWalls(t: Track, v: Driver) {
 export function tick(r: Race, input: Input) {
   const { player, track } = r;
   if (r.paused || player.finish) return;
+  electricalStep(player, input, step);
   if (player.id === poloId) {
-    electricalStep(player, input, step);
     if (r.time < 0 && !engineRuns(player)) {
       player.drive.timer = Math.max(0, player.drive.timer - step);
       return;

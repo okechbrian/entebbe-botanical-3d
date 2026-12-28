@@ -8,7 +8,7 @@ import { cars, poloId, type Driver } from './race';
 import { instruments, selector } from './poloInstruments';
 import type { Climate } from './weather';
 
-export function poloCabin(model: T.Group, scale = 1) {
+export function poloCabin(model: T.Group, scale = 1, vehicle?: T.Group) {
   const root = new T.Group(),
     wheel = new T.Group(),
     stick = new T.Group(),
@@ -349,6 +349,15 @@ export function poloCabin(model: T.Group, scale = 1) {
   box(0.076, 0.012, 0.028, silver, 0, 0.186, -0.002, stick, 0.005);
   box(0.014, 0.018, 0.018, silver, -0.048, 0.168, 0.002, stick, 0.004);
 
+  // Retain the driver rig and live cluster, with the Blender cabin finishes.
+  for (const [color, source] of [[graphite, 'Dashboard_Grain'], [rubber, 'Helm_Hide']] as const) {
+    const mesh = vehicle?.getObjectByName(source);
+    const mat = finishes.get(color);
+    if (mat && mesh instanceof T.Mesh && mesh.material.normalMap) {
+      mat.normalMap = mesh.material.normalMap;
+      mat.normalScale.setScalar(.42);
+    }
+  }
   const views = mirrors(root, cars[poloId].paint, scale),
     pilot = driver(root, wheel, stick, silver, model);
   const motion = shiftMotion();

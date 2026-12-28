@@ -17,8 +17,9 @@ import { poloId } from '@/app/rally/race';
 
 describe('High Pass graphics: customization, baked AO, 3D pavilion, and minimap', () => {
   it('sanitizes plates, maps finish PBR params, and persists per-car customization', () => {
-    expect(sanitizePlate(' uba 777q!@# ', 'EBB 106')).toBe('UBA 777Q');
-    expect(sanitizePlate('   ', 'EBB 106')).toBe('EBB 106');
+    expect(sanitizePlate(' uba 777q!@# ', 'A 906 BBV')).toBe('UBA 777Q');
+    expect(sanitizePlate('   ', 'A 906 BBV')).toBe('A 906 BBV');
+    expect(defaultCustomization(poloId, '#c2c9d1').plate).toBe('A 906 BBV');
 
     const matte = finishMaterialParams('matte');
     const metallic = finishMaterialParams('metallic');
@@ -90,6 +91,12 @@ describe('High Pass graphics: customization, baked AO, 3D pavilion, and minimap'
     expect(pavilion.group.position.x).toBe(12);
     expect(pavilion.group.position.z).toBe(-30);
     expect(pavilion.group.rotation.y).toBeCloseTo(Math.PI - 0.75);
+
+    const post = pavilion.group.getObjectByName('entrance-post')!;
+    pavilion.align(new T.Vector3(), 0, 574 / 536);
+    expect(post.visible).toBe(false);
+    pavilion.align(new T.Vector3(), 0, 16 / 9);
+    expect(post.visible).toBe(true);
 
     const uv = worldToSatelliteUV(0, 0);
     expect(uv.u).toBeGreaterThan(0);

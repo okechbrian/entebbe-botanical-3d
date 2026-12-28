@@ -7,7 +7,8 @@ import { climate, beamLevel, tickWeather, sweep } from '@/app/rally/weather';
 import { swept } from '@/app/rally/windshield';
 import { depth } from '@/app/rally/surface';
 import { broken, strike } from '@/app/rally/damage';
-import { carAssets, model } from '@/app/rally/cars';
+import { carAssets, model, orientWheel, updateVehicle } from '@/app/rally/cars';
+import { operate } from '@/app/rally/poloElectrics';
 import { chassis, poloId, shift, transmission } from '@/app/rally/race';
 import { it, expect, describe, vi } from 'vitest';
 import {
@@ -165,9 +166,84 @@ describe('Red Earth Rally', () => {
     const mesh = car.body.children.find(
       (m) => (m as Mesh<BufferGeometry, MeshPhysicalMaterial>).material.name === 'Paint',
     ) as Mesh;
+    const finish = mesh.material as MeshPhysicalMaterial;
+    expect(mesh.geometry.index).not.toBeNull();
+    expect((car.wheels[0].children[0] as Mesh).geometry)
+      .toBe((car.wheels[3].children[0] as Mesh).geometry);
+    expect(finish.normalMap?.generateMipmaps).toBe(true);
+    expect(finish.clearcoatNormalMap?.generateMipmaps).toBe(true);
+    expect(finish.clearcoatNormalMap).not.toBe(finish.normalMap);
+    expect(finish.clearcoatRoughnessMap?.generateMipmaps).toBe(true);
+    expect(finish.roughnessMap?.generateMipmaps).toBe(true);
+    expect(finish.roughnessMap).not.toBe(finish.clearcoatRoughnessMap);
+    const source = (scene.getObjectByName('Body_Paint') as Mesh).geometry;
+    const baked = source.getAttribute('_cavity');
+    expect(baked.count).toBe(source.getAttribute('position').count);
+    expect(baked.array.every((x: number) => x >= 0 && x <= 1)).toBe(true);
+    expect(baked.array.some((x: number) => x < .8)).toBe(true);
+    expect(mesh.geometry.hasAttribute('_cavity')).toBe(false);
+    expect(mesh.geometry.hasAttribute('color')).toBe(true);
+    expect(car.lights[0].normalMap?.generateMipmaps).toBe(true);
+    expect(car.signals[0].normalMap).toBe(car.lights[0].normalMap);
+    for (const wheel of car.wheels) {
+      const caliper = wheel.children[wheel.userData.caliperIndex] as Mesh;
+      expect(caliper.name).toBe('Caliper');
+      orientWheel(wheel, 0, .37);
+      caliper.updateWorldMatrix(true, false);
+      const steered = caliper.matrixWorld.clone();
+      orientWheel(wheel, 2.14, .37);
+      caliper.updateWorldMatrix(true, false);
+      caliper.matrixWorld.elements.forEach((value, i) => expect(value).toBeCloseTo(steered.elements[i], 6));
+      expect(wheel.rotation.x).toBe(2.14);
+      orientWheel(wheel, 0, 0);
+      expect(caliper.geometry).toBe((car.wheels[0].getObjectByName('Caliper') as Mesh).geometry);
+    }
+    // Each wheel uses axle-local UVs for tread and circular brake wear.
+    const wheelFinish = (name: string) => (car.wheels[0].children.find(
+      (part) => (part as Mesh<BufferGeometry, MeshPhysicalMaterial>).material.name === name,
+    ) as Mesh<BufferGeometry, MeshPhysicalMaterial>).material;
+    for (const name of ['Tread', 'Rotor']) {
+      const map = wheelFinish(name).bumpMap;
+      expect(map?.generateMipmaps).toBe(true);
+      expect(map).not.toBe(wheelFinish('Tyre').bumpMap);
+      const uv = (scene.getObjectByName('Wheel_' + name) as Mesh).geometry.attributes.uv;
+      expect(uv.array.every(Number.isFinite)).toBe(true);
+    }
+    // Ensure reshaping the nose never leaves the road beams behind the lamps.
+    for (const side of [-1, 1]) {
+      const bulb = scene.getObjectByName(side < 0 ? 'Body_BeamL' : 'Body_BeamR') as Mesh;
+      bulb.geometry.computeBoundingBox();
+      const box = bulb.geometry.boundingBox!;
+      const [x,y,z] = chassis(id).beam;
+      expect(Math.abs((box.min.x + box.max.x)/2 - side*x)).toBeLessThan(.002);
+      expect(Math.abs((box.min.y + box.max.y)/2 - y)).toBeLessThan(.002);
+      expect(Math.abs((box.min.z + box.max.z)/2 - z)).toBeLessThan(.002);
+    }
+    const optics = scene.getObjectByName('Body_Reflector') as Mesh;
+    optics.geometry.computeBoundingBox();
+    const range = optics.geometry.boundingBox!;
+    expect(range.min.z).toBeLessThan(-1.9);
+    expect(range.max.z).toBeGreaterThan(1.9);
+    const stop = scene.getObjectByName('Body_Stop') as Mesh;
+    stop.geometry.computeBoundingBox();
+    expect(stop.geometry.boundingBox!.min.x).toBeLessThan(-.5);
+    expect(stop.geometry.boundingBox!.max.x).toBeGreaterThan(.5);
+    const uv = mesh.geometry.attributes.uv;
+    expect(uv.count).toBe(mesh.geometry.attributes.position.count);
+    expect(uv.array.every(Number.isFinite)).toBe(true);
+    if (id === 4) {
+      // Taxi livery stays level across the front and rear wheel openings.
+      const stripe = scene.getObjectByName('Body_Stripe') as Mesh;
+      stripe.geometry.computeBoundingBox();
+      const bounds = stripe.geometry.boundingBox!;
+      expect(bounds.max.y - bounds.min.y).toBeCloseTo(.078, 2);
+      expect(bounds.max.z - bounds.min.z).toBeGreaterThan(3.9);
+    }
     const coords = mesh.geometry.attributes.position.array;
     const before = coords.slice();
-    car.dent(v.damage);
+    updateVehicle(car, v, 1);
+    expect(car.headlamps[0][0].emissiveIntensity).toBeGreaterThan(1);
+    expect(car.headlamps[1][0].emissiveIntensity).toBe(0);
     expect(coords.some((n, i) => Math.abs(n - before[i]) > 0.1)).toBe(true);
     const after = coords.slice();
     car.dent(v.damage);
@@ -178,6 +254,33 @@ describe('Red Earth Rally', () => {
     }
     expect(v.lock).toBeGreaterThan(0);
     expect(v.speed).toBeLessThan(clean.player.speed);
+    const driver = clean.player;
+    driver.lock = .13;
+    driver.speed = 19;
+    driver.rpm = 3000;
+    driver.braking = true;
+    driver.reverse = .5;
+    operate(driver, 'left');
+    updateVehicle(car, driver, 1);
+    expect(car.signals.map(m => m.emissiveIntensity)).toEqual([4, 0]);
+    expect(car.lights.map(m => m.emissiveIntensity)).toEqual([3, 3]);
+    const reversing = car.body.children.find(m =>
+      (m as Mesh<BufferGeometry, MeshPhysicalMaterial>).material?.name === 'Reverse'
+    ) as Mesh<BufferGeometry, MeshPhysicalMaterial>;
+    expect(reversing.material.emissiveIntensity).toBeGreaterThan(2);
+    for (const name of ['Helm', 'Speed', 'Tach'])
+      expect(car.body.getObjectByName(name)!.quaternion.z).toBeLessThan(0);
+    expect(car.body.getObjectByName('Shifter')!.rotation.x).toBeLessThan(0);
+    driver.braking = false;
+    driver.reverse = 0;
+    operate(driver, 'hazard');
+    updateVehicle(car, driver, 1);
+    expect(reversing.material.emissiveIntensity).toBe(0);
+    expect(car.lights[1].emissiveIntensity).toBe(0);
+    expect(car.signals.map(m => m.emissiveIntensity)).toEqual([4, 4]);
+    for (let i=0; i<50; i++) tick(clean, throttle);
+    updateVehicle(car, driver, 1);
+    expect(car.signals.map(m => m.emissiveIntensity)).toEqual([0, 0]);
     recover(r);
     expect(broken(v.damage, 1)).toBe(true);
     expect(clean.player.damage.revision).toBe(0);

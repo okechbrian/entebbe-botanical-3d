@@ -54,7 +54,7 @@ export const RIM_HEX: Record<RimTone, string> = {
 };
 
 const CAR_DEFAULTS: Record<number, { finish: PaintFinish; rim: RimTone; plate: string; slug: string }> = {
-  0: { finish: 'metallic', rim: 'silver', plate: 'EBB 106', slug: 'polo-9n3' },
+  0: { finish: 'metallic', rim: 'silver', plate: 'A 906 BBV', slug: 'polo-9n3' },
   1: { finish: 'gloss', rim: 'silver', plate: 'UAT 418K', slug: 'premio-t260' },
   2: { finish: 'metallic', rim: 'gold', plate: 'UBA 555X', slug: 'forester-sg5' },
   3: { finish: 'gloss', rim: 'silver', plate: 'UAZ 240G', slug: 'harrier-xu30' },
@@ -111,7 +111,7 @@ export function sanitizePlate(raw: string, fallback: string): string {
   return clean || fallback;
 }
 
-const STORAGE_PREFIX = 'entebbe.rally.custom.v3.';
+const STORAGE_PREFIX = 'entebbe.rally.custom.v4.';
 
 function storageKey(carId: number): string {
   return STORAGE_PREFIX + (CAR_DEFAULTS[carId]?.slug ?? carId);

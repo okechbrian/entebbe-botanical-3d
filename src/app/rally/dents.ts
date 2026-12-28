@@ -3,7 +3,7 @@ import type { Damage } from './damage';
 
 // Deform the already batched body meshes only on impact. Use the same displacement
 // field across trim, shell and lenses so adjacent parts stay together.
-export function crumple(body: T.Group) {
+export function crumple(body: T.Group, creaseScale = 1) {
   let last = 0;
   const originals = new Map<T.BufferGeometry, Float32Array>();
   return (damage: Damage) => {
@@ -31,13 +31,14 @@ export function crumple(body: T.Group) {
           T.MathUtils.lerp(l, r, right) *
           (1 - T.MathUtils.smoothstep(Math.abs(z), 0.45, 1.65));
         const low = 1 - T.MathUtils.smoothstep(y, 0.85, 1.35);
-        const crease = Math.sin(11 * x + 6 * z) * Math.cos(13 * y - z * 3);
+        // Dense grilles and lettering need a gentler ripple than the low-poly shells.
+        const crease = creaseScale * Math.sin(11 * x + 6 * z) * Math.cos(13 * y - z * 3);
         const crush = low * (front + rear + side);
         pos.setXYZ(
           i,
           x - Math.sign(x) * low * (side * (0.21 + 0.06 * crease) + 0.055 * (front + rear)),
           y + crush * (0.08 * crease + 0.09 * Math.sin(5 * z + 3 * x)),
-          z + (front - rear) * low * (0.36 + 0.08 * crease),
+          z + (front - rear) * low * (0.18 + 0.18 * creaseScale + 0.08 * crease),
         );
       }
       pos.needsUpdate = true;

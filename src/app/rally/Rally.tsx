@@ -143,7 +143,7 @@ function RallyGame({ exit }: { exit?: () => void }) {
   const eState = player.electric;
   const control = useCallback(
     (action: Switch) => {
-      if (r.paused || player.finish || player.id !== poloId) return;
+      if (r.paused || player.finish || (action === 'ignition' && player.id !== poloId)) return;
       operate(player, action, keys.has('ShiftLeft') || keys.has('ShiftRight'));
       refresh();
     },
@@ -439,6 +439,11 @@ function RallyGame({ exit }: { exit?: () => void }) {
                 <ChevronRight />
               </button>
             </div>
+            {polo && (
+              <Link href="/rally/showroom" prefetch={false} className="rr-controls-toggle">
+                <Camera size={16} /> Inspect black Polo · 360°
+              </Link>
+            )}
             <button
               type="button"
               className="rr-controls-toggle"
@@ -544,7 +549,7 @@ function RallyGame({ exit }: { exit?: () => void }) {
                 <span>
                   C camera · Q / E {polo ? 'Tiptronic +/−' : 'shift'} · M {polo ? 'D / Tiptronic' : 'auto / manual'} · V wipers · L lights
                 </span>
-                {polo && <span>I ignition · Z / X indicators · B hazards · H horn</span>}
+                <span>{polo && 'I ignition · '}Z / X indicators · B hazards{polo && ' · H horn'}</span>
               </div>
             )}
           </section>
@@ -616,16 +621,15 @@ function RallyGame({ exit }: { exit?: () => void }) {
                   ↺ Recover {track.city ? '' : '+5s'}
                 </button>
               </div>
-              {polo && (
-                <div className="rr-drawer-row rr-electric-inline" role="group" aria-label="Polo controls">
-                  <button
+              <div className="rr-drawer-row rr-electric-inline" role="group" aria-label="Vehicle lights and switches">
+                  {polo && <button
                     className="rr-key"
                     onClick={() => control('ignition')}
                     title="Ignition / start / stop (I)"
                   >
                     <KeyRound size={16} />
                     {keyAction(player)}
-                  </button>
+                  </button>}
                   <button
                     aria-label="Left indicator"
                     title="Left indicator (Z)"
@@ -653,9 +657,8 @@ function RallyGame({ exit }: { exit?: () => void }) {
                   >
                     <ArrowRight />
                   </button>
-                  {pedal('KeyH', 'Horn', <Megaphone size={19} />)}
-                </div>
-              )}
+                  {polo && pedal('KeyH', 'Horn', <Megaphone size={19} />)}
+              </div>
             </div>
           )}
 

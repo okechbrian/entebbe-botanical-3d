@@ -35,10 +35,8 @@ export function poloTrim({ part, plate: customPlate }: Kit) {
   badge(0.632, -1.992, -1, 0.072);
   badge(0.842, 1.916, 1, 0.064);
 
-  const plateText = customPlate || 'EBB 106';
-  // Ugandan RHD licence plates:
-  // - White front plate on the painted V-nose plinth (y = 0.438, z = -2.019)
-  // - Yellow rear plate seated low in the recessed REAR BUMPER pocket below the black rub-strip (y = 0.355)
+  const plateText = customPlate || 'A 906 BBV';
+  // Ugandan digital reflective white-background licence plates (front V-nose plinth & rear bumper pocket)
   for (const [label, x, y, z, w, h] of [
     [plateText, 0, 0.438, -2.019, 0.505, 0.108],
     [plateText, 0, 0.355, 1.962, 0.505, 0.108],
@@ -51,12 +49,12 @@ export function poloTrim({ part, plate: customPlate }: Kit) {
     const ctx = c.getContext('2d')!;
     const plate = x === 0;
     if (plate) {
-      ctx.fillStyle = z < 0 ? '#f7f7f2' : '#ffd140';
+      ctx.fillStyle = '#f7f7f2';
       ctx.fillRect(0, 0, 384, 86);
       ctx.fillStyle = '#11161c';
-      ctx.font = 'bold 71px Arial';
+      ctx.font = 'bold 66px Arial';
       ctx.textAlign = 'center';
-      ctx.fillText(label, 192, 68, 372);
+      ctx.fillText(label, 192, 67, 368);
     } else {
       // Transparent background + high-contrast dark-rimmed chrome embossed letters (legible on silver & dark paints)
       ctx.clearRect(0, 0, 384, 86);

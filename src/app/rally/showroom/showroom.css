@@ -1,0 +1,81 @@
+.polo-studio {
+  --ink:#202326;
+  --panel:#ffffff99;
+  --edge:#2222;
+  --accent:#ea5429;
+  position:fixed;inset:0;isolation:isolate;overflow:hidden;
+  color:var(--ink);font-family:Arial,sans-serif;
+  background:radial-gradient(ellipse 90% 57% at 48% 41%, #fff 0%, #f0efec 45%, transparent 88%),
+    linear-gradient(#cfcecb 0%,#e1e0dc 52%,#d5d3cf 76%,#b4b2af);
+}
+.polo-studio[data-mood="1"] {
+  background:radial-gradient(ellipse at 32% 42%,#fff3ce,#e5b795 49%,#ad765f 85%);
+}
+.polo-studio[data-mood="2"] {
+  --ink:#edf3ff;--panel:#132038a6;--edge:#ffffff38;
+  background:radial-gradient(ellipse at 50% 44%,#607693,#213146 48%,#0b121f 90%);
+}
+.polo-studio canvas {width:100%;height:100%;position:absolute;inset:0;z-index:-1;cursor:grab;touch-action:none}
+.polo-studio canvas:active {cursor:grabbing}
+.polo-studio :focus-visible {outline:3px solid var(--accent);outline-offset:2px}
+.polo-studio canvas:focus-visible {outline-offset:-4px}
+.polo-studio header,.polo-studio button,.polo-studio a,.ps-modes,.ps-tools,.polo-studio nav {
+  display:flex;align-items:center;justify-content:center;gap:7px;
+}
+.polo-studio header {justify-content:space-between;padding:max(18px,env(safe-area-inset-top)) 4vw;pointer-events:none}
+.polo-studio a,.polo-studio button {
+  cursor:pointer;pointer-events:auto;color:inherit;text-decoration:none;
+  font-weight:600;font-size:13px;min-height:40px;padding:0 15px;border-radius:50px;
+}
+.polo-studio a,.ps-modes,.ps-tools {background:var(--panel);border:1px solid var(--edge);border-radius:40px}
+.ps-modes,.ps-tools {padding:4px;gap:2px;pointer-events:auto}
+.polo-studio button:hover,.polo-studio a:hover {background:#8883}
+.polo-studio button[aria-pressed=true] {background:#242629;color:white}
+.ps-tools button[aria-pressed=true],.ps-modes button[aria-pressed=true] {background:var(--ink)}
+.ps-modes button[aria-pressed=true],.ps-tools button[aria-pressed=true] {color:#fff}
+.polo-studio[data-mood="2"] button[aria-pressed=true] {color:#15171b}
+.ps-title {position:absolute;top:13%;left:4.4%;pointer-events:none}
+.polo-studio[data-detail="true"] :is(.ps-title,.ps-guide) {visibility:hidden}
+.ps-title div {font:700 10px/1.2 Arial,sans-serif;text-transform:uppercase;letter-spacing:.17em}
+.ps-title i {display:inline-block;width:17px;height:9px;transform:skewX(-23deg);margin-right:7px;background:var(--accent)}
+.ps-title h1 {font-size:clamp(32px,4vw,68px);font-weight:400;line-height:1;margin:12px 0;letter-spacing:-.065em}
+.ps-title p,.ps-guide {font-size:13px;letter-spacing:.02em;opacity:.8}
+.ps-title em {display:inline-block;width:3px;height:3px;vertical-align:middle;background:currentColor;border-radius:50%;margin:0 6px}
+.ps-load {position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center}
+.ps-load button {display:inline;text-decoration:underline;padding:0}
+.ps-tools {position:absolute;top:50%;transform:translateY(-50%);right:4vw;flex-direction:column}
+.ps-tools button {width:41px;padding:0}
+.ps-tools svg {width:18px}
+.polo-studio footer {position:absolute;bottom:max(4%,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;text-align:center;pointer-events:none}
+.ps-guide {margin-bottom:14px;font-size:12px}
+.polo-studio nav {background:#1b1e22;color:white;padding:6px;gap:2px;border-radius:32px;box-shadow:0 8px 25px #161a201a;pointer-events:auto}
+.polo-studio nav button[aria-pressed=true] {background:#fff;color:#1b1e22}
+.polo-studio nav button:first-child {color:#ff956e}
+.polo-studio nav button:first-child[aria-pressed=true] {background:#ed5c2b;color:white}
+@media(max-width:760px) {
+  .ps-modes span {display:none}
+  .ps-modes button {padding:0;width:40px}
+  .polo-studio nav button {font-size:12px;padding:0 1.6vw;gap:3px}
+  .polo-studio nav button:first-child svg {display:none}
+  .polo-studio footer {bottom:max(22px,env(safe-area-inset-bottom))}
+}
+@media(max-aspect-ratio:1/1) {
+  .ps-tools {top:auto;bottom:19%;right:50%;transform:translateX(50%);flex-direction:row}
+  .ps-title {top:14%;left:6%}
+  .ps-title h1 {font-size:clamp(32px,8vw,50px)}
+}
+@media(max-height:600px) and (orientation:landscape) {
+  .polo-studio header {padding:8px 2vw}
+  .ps-title {top:65px;left:3%}
+  .ps-title h1 {font-size:21px;margin:4px 0}
+  .ps-title div,.ps-title p,.ps-guide {display:none}
+  .ps-tools {right:2vw}
+  .polo-studio footer {bottom:9px}
+  .polo-studio nav {padding:3px}
+}
+@media(min-aspect-ratio:1/1) and (max-aspect-ratio:7/5) {
+  .ps-tools {right:1.2vw}
+}
+@media(max-width:440px) {
+  .polo-studio nav button {font-size:clamp(10px,2.85vw,12px);padding:0 1.05vw}
+}

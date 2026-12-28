@@ -439,6 +439,18 @@ void main() {
     ambient.groundColor.lerp(bounced, cloudFill * 0.38);
     ambient.intensity *= 1 + cloudFill * 0.52;
 
+    // Shape the key/fill balance through sunset without washing out night lamps.
+    const sunset = a.twilight * (1 - clouds) * d;
+    sun.color.lerp(warm, sunset * .42);
+    sun.intensity *= 1 + .32 * sunset;
+    ambient.color.lerp(blue, sunset * .46);
+    scene.environmentIntensity *= 1 - sunset * .32;
+    if (options?.shelter?.active) {
+      // Keep the workshop key and rim distinct from the open-sky fill.
+      scene.environmentIntensity *= .79;
+      ambient.intensity *= .84;
+    }
+
     const lampPower = beamLevel(w);
     beams.forEach((b, i) => {
       b.intensity = lampPower * 34;

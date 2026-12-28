@@ -1,7 +1,9 @@
 import { trim, stitching, switchBank, brow } from './trim';
 import { poloCabin } from './poloCabin';
 import type { Climate } from './weather';
-import { chassis, poloId } from './race';
+import { cabins, clusterDisplay } from './fleetCabin';
+import { drawBrandEmblem } from './ugandaTrim';
+import { poloId } from './race';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mirrors } from './mirrors';
@@ -9,15 +11,16 @@ import { driver, shiftMotion } from './driver';
 import { cars, Driver } from './race';
 
 // A separate interior assembly at the driver's eye point. Dimensions are in metres.
-export function cockpit(id: number, model: T.Group, scale = 1) {
-  if (id === poloId) return poloCabin(model, scale);
+export function cockpit(id: number, model: T.Group, scale = 1, vehicle?: T.Group) {
+  if (id === poloId) return poloCabin(model, scale, vehicle);
   const root = new T.Group(),
     wheel = new T.Group(),
     cluster = new T.Group(),
     stick = new T.Group();
+  const cabin = cabins[id]!;
   const black = '#14171d',
-    metal = id === 1 || id === 3 || id === 5 ? '#7c5c3e' : '#696e79',
-    accent = cars[id].stripe;
+    metal = cabin.trim,
+    accent = cabin.lower;
   function mesh(
     geo: T.BufferGeometry,
     color: string,
@@ -54,7 +57,21 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
   trim(dash);
   dash.rotation.x = -0.09;
   box(2.8, 0.022, 0.028, metal, 0, -0.267, -0.641);
-  box(2.8, 0.009, 0.028, accent, 0, -0.286, -0.642);
+  const fascia = box(2.8, .21, .061, cabin.lower, 0, -.389, -.656);
+  trim(fascia);
+  box(2.8, .005, .014, '#c2c5c6', 0, -.281, -.626);
+  // Passenger-side glovebox seam and inset latch, below the veneer.
+  box(.42,.004,.008,black,-.72,-.328,-.624);
+  box(.091,.023,.014,'#39393a',-.72,-.348,-.621);
+  const consoleX = id === 4 ? -.32 : -.35;
+  box(.226,.174,.062,'#191b20',consoleX,-.358,-.602);
+  box(.176,.064,.012,'#0c161d',consoleX,-.32,-.566);
+  for (const offset of [-.069,0,.069]) {
+    const x = consoleX + offset;
+    mesh(new T.TorusGeometry(.023,.004,8,24),'#bfc3c6',x,-.395,-.558);
+    mesh(new T.CylinderGeometry(.021,.023,.026,24),black,x,-.395,-.56).rotation.x = Math.PI/2;
+    box(.003,.009,.004,'#ededee',x,-.382,-.545);
+  }
   const pillars: T.Mesh[] = [];
   for (const side of [-1, 1]) {
     const post = box(0.086, 1.5, 0.12, black, 0, 0.13, -0.87);
@@ -79,7 +96,7 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
       if (id === 3 || id === 5)
         for (const x of [-0.044, 0.044]) box(0.004, 0.071, 0.01, '#515960', x, 0, 0.029, vent);
     }
-    for (let n = 0; n < 3; n++) {
+    if (side > 0) for (let n = 0; n < 3; n++) {
       const x = side * (0.25 + n * 0.055);
       box(0.041, 0.052, 0.025, black, x, -0.344, -0.628);
       box(0.019, 0.025, 0.023, n === 0 ? '#cd3728' : metal, x, -0.34, -0.603);
@@ -126,11 +143,10 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
       screw.rotation.x = Math.PI / 2;
     }
   }
-  const marker = mesh(new T.TorusGeometry(0.172, 0.0198, 10, 8, 0.14), accent, 0, 0, 0, wheel);
-  marker.rotation.z = Math.PI / 2 - 0.07;
-  for (let i = 0; i < 3; i++) {
+  const angles = cabin.spokes === 3 ? [-.14,Math.PI+.14,-Math.PI/2] : [-.12, Math.PI+.12,-1.15,-1.99];
+  for (const [i,angle] of angles.entries()) {
     const spoke = new T.Group();
-    spoke.rotation.z = [-0.21, Math.PI + 0.21, -Math.PI / 2][i];
+    spoke.rotation.z = angle;
     wheel.add(spoke);
     box(0.137, 0.038, 0.018, metal, 0.102, 0, 0, spoke);
     box(0.051, 0.018, 0.007, black, 0.104, 0, 0.009, spoke);
@@ -139,7 +155,7 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
       for (const j of [-1, 1])
         mesh(
           new T.CylinderGeometry(0.009, 0.009, 0.009, 14),
-          j === 1 ? '#f44026' : accent,
+          j === 1 ? '#747a82' : '#35393d',
           0.134,
           j * 0.014,
           0.025,
@@ -147,18 +163,20 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
         ).rotation.x = Math.PI / 2;
     }
   }
-  mesh(new T.CylinderGeometry(0.054, 0.055, 0.045, 32), black, 0, 0, 0.014, wheel).rotation.x =
-    Math.PI / 2;
-  for (let i = 0; i < 6; i++)
-    mesh(
-      new T.CylinderGeometry(0.004, 0.004, 0.012, 6),
-      metal,
-      0.039 * Math.cos((i * Math.PI) / 3),
-      0.039 * Math.sin((i * Math.PI) / 3),
-      0.036,
-      wheel,
-    ).rotation.x = Math.PI / 2;
-  box(0.044, 0.009, 0.009, accent, 0, 0, 0.04, wheel);
+  const hub = mesh(new RoundedBoxGeometry(.167,.135,.055,4,.025),'#232528',0,-.009,.02,wheel);
+  trim(hub,true);
+  const badge = new T.Group();
+  badge.position.z = .049;
+  badge.scale.setScalar(.42);
+  wheel.add(badge);
+  drawBrandEmblem((geo,color,x,y,z) => {
+    const part = mesh(geo,color,x,y,z,badge);
+    part.material.metalness = .68;
+    part.material.roughness = .21;
+    part.material.emissive.copy(part.material.color);
+    part.material.emissiveIntensity = .21;
+    return part;
+  },id === 2 ? 'subaru' : 'toyota',[0,0,0],false);
   stick.position.set(-0.231, -0.331, -0.508);
   mesh(new T.CylinderGeometry(0.009, 0.015, 0.16, 18), metal, 0, 0.08, 0, stick);
   mesh(
@@ -203,8 +221,8 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
   const views = mirrors(root, cars[id].paint, scale);
   const pilot = driver(root, wheel, stick, accent, model);
   const motion = shiftMotion();
-  let last = '';
-  function update(v: Driver, aspect: number, time: number, _weather: Climate) {
+  const drawCluster = clusterDisplay(c,id);
+  function update(v: Driver, aspect: number, time: number, weather: Climate) {
     const fit = Math.min(1, aspect * 1.24);
     for (let i = 0; i < 2; i++) pillars[i].position.x = (i ? 1 : -1) * (0.477 * aspect + 0.026);
     cluster.scale.set(fit * 0.81, fit * 0.72, 1);
@@ -219,38 +237,7 @@ export function cockpit(id: number, model: T.Group, scale = 1) {
     stick.position.y = -0.331 + 0.05 * (1 - fit);
     pilot.update(reach, time);
     views.layout(aspect);
-    const gear = v.reverse > 0.32 || v.forward < -0.65 ? 'R' : String(v.gear);
-    const speed = Math.round(v.speed * 3.6),
-      rpm = Math.round(v.rpm / 50) * 50;
-    const key = [gear, speed, rpm, v.manual].join('/');
-    if (key === last) return;
-    last = key;
-    const bg = c.createLinearGradient(0, 0, 0, 306);
-    bg.addColorStop(0, '#1b3542');
-    bg.addColorStop(0.55, '#08161c');
-    bg.addColorStop(1, '#050d12');
-    c.fillStyle = bg;
-    c.fillRect(0, 0, 960, 306);
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    function label(str: string, x: number, y: number, size: number, color: string) {
-      c.fillStyle = color;
-      c.font = 'bold ' + size + 'px monospace';
-      c.fillText(str, x, y);
-    }
-    for (let i = 0; i < 20; i++) {
-      c.fillStyle = i * 350 < rpm ? (i < 13 ? '#73e4a3' : i < 17 ? '#ffcc4e' : '#ff493d') : '#2a3941';
-      c.fillRect(24 + 46 * i, 15, 38, 23);
-    }
-    label(String(speed), 194, 144, 145, '#f9ffff');
-    label('KM/H', 194, 246, 49, '#a4bec4');
-    c.fillStyle = rpm >= chassis(v.id).shiftAt ? '#ff492e' : '#ffc245';
-    c.fillRect(388, 60, 184, 158);
-    label(gear === 'R' ? 'R' : (v.manual ? 'M' : 'A') + gear, 480, 144, 125, '#12171c');
-
-    label(String(rpm), 762, 148, 115, '#f9ffff');
-    label('RPM', 762, 246, 49, '#a4bec4');
-    screen.needsUpdate = true;
+    if (drawCluster(v,weather)) screen.needsUpdate = true;
   }
   return { root, update, views };
 }

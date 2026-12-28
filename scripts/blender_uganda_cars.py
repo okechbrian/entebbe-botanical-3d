@@ -1,19 +1,19 @@
-"""Blender 4.x/5.x headless automotive generator for all 6 real Ugandan vehicles.
+"""Blender 4.x/5.x headless automotive generator for the five real Ugandan vehicles.
 Uses real Blender bmesh + Catmull-Clark Subdivision Surface (SUBSURF) + Weighted Normals +
 meter-scale triplanar UVs + glTF 2.0 (.glb) export so every vehicle has Class-A reflections,
-solid stamped-steel pillars, recessed flush glass, dark interior cabin tubs, jewel lamps,
+solid stamped-steel pillars, recessed flush glass, fitted passenger compartments, jewel lamps,
 and crisp metallic-flake / tyre-grain UV mapping in Three.js.
 
 Run with:
   blender -b -P scripts/blender_uganda_cars.py
 """
 import sys
-from math import sin, cos, sqrt, exp, pi
+from math import atan2, cos, exp, hypot, pi, sin, sqrt
+from mathutils.bvhtree import BVHTree
 from pathlib import Path
 
 import bpy
 import bmesh
-from mathutils import Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -30,9 +30,18 @@ def add_triplanar_uvs(obj, scale=1.0):
     for face in bm.faces:
         n = face.normal
         ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        # Axle-local UVs for grooved treads and concentric disc machining.
+        # Unwrap around the face centre to avoid stretching the seam at pi.
+        centre = face.calc_center_median()
+        origin = atan2(centre.z, centre.y)/(2*pi)
         for loop in face.loops:
             co = loop.vert.co
-            if az >= ax and az >= ay:
+            if obj.name == 'Wheel_Tread':
+                turn = atan2(co.z,co.y)/(2*pi)
+                u, v = co.x, turn + round(origin-turn)
+            elif obj.name == 'Wheel_Rotor':
+                u, v = co.x, hypot(co.y,co.z)
+            elif az >= ax and az >= ay:
                 u, v = co.x * scale, co.y * scale
             elif ax >= ay and ax >= az:
                 u, v = co.y * scale, co.z * scale
@@ -61,9 +70,12 @@ def weld_and_polish_object(obj, subsurf_levels=0, merge_dist=0.0018, uv_scale=1.
         mod.levels = subsurf_levels
         mod.render_levels = subsurf_levels
 
-    wn = obj.modifiers.new(name='WeightedNormal', type='WEIGHTED_NORMAL')
-    wn.keep_sharp = False
-    wn.weight = 50
+    # Area weighting on a continuous curved skin produces pinched highlights
+    # beside small corner faces. Keep interpolated subdivision normals there.
+    if not subsurf_levels:
+        wn = obj.modifiers.new(name='WeightedNormal', type='WEIGHTED_NORMAL')
+        wn.keep_sharp = False
+        wn.weight = 35
 
     # Bake modifiers onto mesh data cleanly
     depsgraph = bpy.context.evaluated_depsgraph_get()
@@ -77,55 +89,87 @@ def weld_and_polish_object(obj, subsurf_levels=0, merge_dist=0.0018, uv_scale=1.
     add_triplanar_uvs(obj, scale=uv_scale)
 
 
-def add_solid_cabin_core(spec):
-    """Build an opaque dark-charcoal interior cabin tub & solid stamped-steel window frames
-    inside the greenhouse so windows look deep, flush, and never hollow."""
-    kind = spec['kind']
-    hw = spec['half_w']
-    belt_y = spec['belt_base']
-    roof_h = spec['roof_h']
-    ws_base = spec['ws_base']
-    roof_f = spec['roof_f']
-    roof_b = spec['roof_b']
-    rear_base = spec['rear_base']
-    roof_w = hw * spec['roof_w_ratio']
+def sculpt_shell(obj, spec):
+    """Apply the same smooth metre-scale deformation to panels and attached trim.
+    Blender coordinates here are X right, Y forward, Z up.
+    """
+    if not obj.name.startswith('Body_'):
+        return
+    # End taper, shoulder roll, roof crown, front windscreen rake.
+    taper, roll, crown, rake = {
+        'premio': (.098, .049, .036, .082),
+        'harrier': (.118, .057, .042, .093),
+        'forester': (.068, .038, .023, .045),
+        'prado': (.062, .035, .025, .032),
+        'hiace': (.049, .026, .018, .024),
+    }[spec['kind']]
+    width, belt, roof = spec['half_w'], spec['belt_base'], spec['roof_h']
+    def ease(t):
+        t = max(0., min(1., t))
+        return t*t*(3.-2.*t)
+    for vertex in obj.data.vertices:
+        x, forward, y = vertex.co
+        u = abs(x)/width
+        side = ease((u-.4)/.6)
+        front = ease((forward+spec['z_f']+.49)/.71)
+        rear = ease((-forward-spec['z_r']+.42)/.62)
+        # Leave the central registration plinths flat and the arch centres fixed.
+        setback = taper * (front-.72*rear) * side**2
+        shoulder = ease((y-belt+.16)/.30)
+        top = ease((y-belt)/(roof-belt))
+        screen = exp(-((forward+spec['roof_f'])/.53)**2)
+        waist = .017 * exp(-((y-belt+.22)/.23)**2)
+        x += (1 if x>0 else -1)*side*(waist-roll*shoulder-.024*(front+rear))
+        y -= crown * (u**4*top + .82*side*front*shoulder)
+        # The van has an almost flush nose. The crossover's lamps and
+        # outer bumper wrap further back into the front quarter.
+        forward -= setback + rake*top*screen
+        if spec['kind']=='hiace':
+            forward += .053*ease((forward-1.58)/.46)*ease((y-.97)/.32)*(1-top)
+        if spec['kind'] in ('harrier','premio'):
+            y -= .028*side*front*ease((y-.55)/.28)
+        vertex.co = (x,forward,y)
+    obj.data.update()
 
-    # Opaque interior liner (headliner + dark rear bulkhead + lower cabin tub) recessed 4.5 cm inside glass
-    z_front = ws_base + 0.14
-    z_back = rear_base - 0.12
-    z_mid = 0.5 * (z_front + z_back)
-    z_len = max(0.5, (z_back - z_front) * 0.46)
-    y_bot = belt_y - 0.22
-    y_top = roof_h - 0.06
-    y_mid = 0.5 * (y_bot + y_top)
-    y_rad = max(0.18, (y_top - y_bot) * 0.46)
 
-    # Main opaque dark cabin core + headliner (prevents seeing road/sky through cabin!)
-    ug.pod('Rubber', 0.0, y_mid - 0.06, z_mid, roof_w * 0.88, y_rad * 0.88, z_len, 0.34)
-    # Dashboard cowl & steering binnacle silhouette
-    ug.pod('Leather', 0.0, belt_y - 0.02, ws_base + 0.28, hw * 0.78, 0.14, 0.28, 0.32)
-    # Solid stamped-steel D-pillar / rear quarter panel cheeks on SUVs, Wagon & Van
-    if kind in ('prado', 'forester', 'harrier', 'hiace'):
-        for s in (-1, 1):
-            z_d0 = roof_b - (0.14 if kind == 'hiace' else 0.18)
-            z_d1 = rear_base - 0.02
-            for v_frac in (0.25, 0.55, 0.82):
-                y_p = belt_y + (roof_h - belt_y) * v_frac
-                x_p = s * (hw * 0.94 + (roof_w - hw * 0.94) * v_frac)
-                z_p = z_d1 + (z_d0 - z_d1) * v_frac
-                ug.pod('Paint', x_p - s * 0.02, y_p, z_p, 0.042, 0.12, 0.095 if kind == 'prado' else 0.085, 0.36)
-            # Thick lower beltline rubber window weatherstrip along side windows
-            strip_pts = [
-                (
-                    s * (hw * 0.955 - 0.02 * (u ** 2)),
-                    belt_y + 0.02 + 0.02 * (ws_base + (rear_base - ws_base) * u),
-                    ws_base + 0.05 + (rear_base - ws_base - 0.10) * u,
-                )
-                for u in mesh.seq(16)
-            ]
-            mesh.tube('Rubber', strip_pts, 0.015, 8)
-            if kind in ('premio', 'harrier'):
-                mesh.tube('Chrome', [(x + s * 0.006, y + 0.004, z) for x, y, z in strip_pts], 0.007, 6)
+def bake_panel_cavities():
+    """Trace short, cosine-weighted rays against the finished coachwork.
+    Keep this separate from the live sky light and contact shadow in Three.
+    """
+    points, polygons, panels = [], [], []
+    for obj in bpy.data.objects:
+        if obj.type != 'MESH' or not obj.name.startswith('Body_'):
+            continue
+        if obj.name in ('Body_Glass', 'Body_Lens'):
+            continue
+        base = len(points)
+        points.extend(v.co.copy() for v in obj.data.vertices)
+        polygons.extend(tuple(base+i for i in p.vertices) for p in obj.data.polygons)
+        if obj.name in ('Body_Paint','Body_Stripe'):
+            panels.append(obj.data)
+    tree = BVHTree.FromPolygons(points, polygons)
+    disk = []
+    for i in range(12):
+        r = sqrt((i+.5)/12)
+        phase = 2.399963*i
+        disk.append((r*cos(phase),r*sin(phase),sqrt(1-r*r)))
+    reach = .105
+    for me in panels:
+        values = []
+        for vertex in me.vertices:
+            n = vertex.normal
+            axis = n.orthogonal().normalized()
+            cross = n.cross(axis)
+            origin = vertex.co+n*.002
+            shade = 0
+            for a,b,c in disk:
+                hit = tree.ray_cast(origin,axis*a+cross*b+n*c,reach)[3]
+                if hit is not None:
+                    shade += (1-hit/reach)**2
+            values.append(1-.72*shade/len(disk))
+        # A single scalar per vertex, consumed before the runtime batches merge.
+        attr = me.attributes.new('_CAVITY','FLOAT','POINT')
+        attr.data.foreach_set('value', values)
 
 
 def build_uganda_car_in_blender(spec):
@@ -134,7 +178,7 @@ def build_uganda_car_in_blender(spec):
     mesh.prefix = 'Body'
 
     # Generate base parametric geometry via uganda_cars.py (now running with HAS_BPY=True!)
-    # We call build_vehicle's geometry pipeline, inject solid cabin core, then polish in Blender!
+    # We call build_vehicle's geometry pipeline, add window trim, then polish in Blender!
     palette = dict(ug.BASE_PALETTE, Paint=spec['paint'], Stripe=spec['stripe'], Alloy=spec['rim'])
 
     # Temporarily intercept export_glb so we can add Blender modifiers & UVs before exporting!
@@ -148,65 +192,43 @@ def build_uganda_car_in_blender(spec):
         mesh.export_glb = orig_export
         mesh.build = orig_build
 
-    # Inject solid opaque cabin core + stamped rear D-pillars + window weatherstrips
-    mesh.prefix = 'Body'
-    add_solid_cabin_core(spec)
-
     # Materialize all meshes into Blender scene
     mesh.build(palette)
+
+    for obj in bpy.data.objects:
+        role = obj.name.split('_')[0]
+        if role in ug.pivots:
+            obj['pivot'] = list(ug.pivots[role])
 
     # Apply real Blender welding, Catmull-Clark Subsurf, Weighted Normals & triplanar UVs!
     for obj in list(bpy.data.objects):
         if obj.type != 'MESH':
             continue
         name = obj.name
+        sculpt_shell(obj, spec)
         if name in ('Body_Paint', 'Body_Stripe'):
-            weld_and_polish_object(obj, subsurf_levels=1, merge_dist=0.0022, uv_scale=1.2)
+            weld_and_polish_object(obj, subsurf_levels=1, merge_dist=0.0008, uv_scale=1.2)
         elif name in ('Wheel_Alloy', 'Wheel_Tyre', 'Wheel_Tread'):
             weld_and_polish_object(obj, subsurf_levels=1, merge_dist=0.0015, uv_scale=2.2)
         else:
             weld_and_polish_object(obj, subsurf_levels=0, merge_dist=0.0012, uv_scale=1.4)
 
+    bake_panel_cavities()
     out_path = ROOT / 'public' / 'rally' / f"{spec['file']}.glb"
     bpy.ops.export_scene.gltf(
         filepath=str(out_path),
         export_format='GLB',
         export_yup=True,
         export_apply=True,
+        export_extras=True,
         export_normals=True,
+        export_attributes=True,
         export_cameras=False,
         export_lights=False,
     )
     print(f"[Blender] Exported {out_path.name}: {out_path.stat().st_size / 1024:.1f} KB")
 
 
-def polish_polo_in_blender():
-    """Rebuild and polish the 2006 VW Polo 9N3 inside real Blender with Weighted Normals & triplanar UVs."""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    polo_glb = ROOT / 'public' / 'rally' / 'polo-9n3.glb'
-    bpy.ops.import_scene.gltf(filepath=str(polo_glb))
-    for obj in list(bpy.data.objects):
-        if obj.type != 'MESH':
-            continue
-        if obj.name == 'Body_Onyx':
-            weld_and_polish_object(obj, subsurf_levels=0, merge_dist=0.0018, uv_scale=1.2)
-        elif obj.name in ('Wheel_Alloy', 'Wheel_Tyre', 'Wheel_Tread'):
-            weld_and_polish_object(obj, subsurf_levels=0, merge_dist=0.0012, uv_scale=2.2)
-        else:
-            add_triplanar_uvs(obj, scale=1.4)
-    bpy.ops.export_scene.gltf(
-        filepath=str(polo_glb),
-        export_format='GLB',
-        export_yup=True,
-        export_apply=True,
-        export_normals=True,
-        export_cameras=False,
-        export_lights=False,
-    )
-    print(f"[Blender] Polished {polo_glb.name}: {polo_glb.stat().st_size / 1024:.1f} KB")
-
-
 if __name__ == '__main__':
     for spec in ug.SPECS:
         build_uganda_car_in_blender(spec)
-    polish_polo_in_blender()

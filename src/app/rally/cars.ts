@@ -1,15 +1,20 @@
+import { fleetInstruments } from './fleetCabin';
 import { coat } from './mud';
+import { flashes } from './poloElectrics';
+import { broken } from './damage';
+import type { Driver } from './race';
 import { crumple } from './dents';
 import * as T from 'three';
 import { fitBody } from './vehicleBody';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { poloTrim } from './polo';
+import { racingPolo } from './poloRace';
 import { ugandaTrim } from './ugandaTrim';
 import { cars, chassis, poloId } from './race';
 import type { CarCustomization } from './customization';
 
 export const carAssets = [
-  '/rally/polo-9n3.glb',
+  '/rally/polo-studio.glb',
   '/rally/premio-t260.glb',
   '/rally/forester-sg5.glb',
   '/rally/harrier-xu30.glb',
@@ -17,7 +22,37 @@ export const carAssets = [
   '/rally/prado-j120.glb',
 ];
 
+export function orientWheel(wheel: T.Group, spin: number, steer: number) {
+  wheel.rotation.set(spin, steer, 0, 'YXZ');
+  // Cancel axle rotation only. The brake bridge still follows steering and heave.
+  const caliper = wheel.children[wheel.userData.caliperIndex];
+  if (caliper) caliper.rotation.x = -spin;
+}
+
+export function updateVehicle(car: ReturnType<typeof model>, v: Driver, power: number) {
+  car.mud.value = v.mud;
+  car.instruments?.(v, power);
+  car.dent(v.damage);
+  const off = v.electric.key === 'off';
+  car.signals.forEach((lamp,i) => { lamp.emissiveIntensity = flashes(v,i ? 1 : -1) ? 4 : 0; });
+  car.lights.forEach((lamp,i) => {
+    const highStop = !!car.instruments && i === 1;
+    lamp.emissiveIntensity = v.braking ? 3 : off || highStop ? 0 : .26 + power*.7;
+  });
+  car.headlamps.forEach((pair, side) => {
+    const out = broken(v.damage,side);
+    pair.forEach((lamp,j) => {
+      lamp.userData.intactColor ??= lamp.color.clone();
+      if (out) lamp.color.setHex(0x231e19);
+      else lamp.color.copy(lamp.userData.intactColor);
+      lamp.emissiveIntensity = out || off ? 0 : j === 0 ? .05 + power*2 : .035 + power*power*2;
+    });
+  });
+}
+
 export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCustomization) {
+  if (id === poloId && asset.getObjectByName('Coachwork_Black'))
+    return racingPolo(asset, ghost, custom);
   const paint = custom?.paint ?? cars[id].paint;
   const { stripe } = cars[id],
     group = new T.Group(),
@@ -25,10 +60,14 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
     wheels: T.Group[] = [];
   group.add(body);
   const cache = new Map<string, T.MeshStandardMaterial>();
-  function material(color: string) {
-    const previous = cache.get(color);
+  function material(color: string, finish = '') {
+    // Identical swatches can have different optical properties.
+    // Lamp controllers look up their fixed materials by colour. Only
+    // player-selectable finishes need their own namespace.
+    const glossy = finish === 'Paint' || finish === 'Onyx' || finish === 'Stripe';
+    const key = glossy || finish === 'Alloy' ? finish + ':' + color : color;
+    const previous = cache.get(key);
     if (previous) return previous;
-    const glossy = color === paint;
     const mat = new T.MeshPhysicalMaterial({
       clearcoat: glossy ? 1 : 0,
       clearcoatRoughness: 0.13,
@@ -40,11 +79,11 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
       opacity: ghost ? 0.26 : 1,
       depthWrite: !ghost,
     });
-    cache.set(color, mat);
+    cache.set(key, mat);
     return mat;
   }
-  function part(geo: T.BufferGeometry, color: string, x: number, y: number, z: number, parent = body) {
-    const mesh = new T.Mesh(geo, material(color));
+  function part(geo: T.BufferGeometry, color: string, x: number, y: number, z: number, parent = body, finish = '') {
+    const mesh = new T.Mesh(geo, material(color, finish));
     mesh.position.set(x, y, z);
     parent.add(mesh);
     mesh.castShadow = !ghost;
@@ -60,7 +99,8 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
     for (const z of [-spec.front, spec.rear]) {
       const wheel = new T.Group();
       wheel.position.set(side * spec.halfTrack, spec.radius, z);
-      mount(wheel, side);
+      if (!wheels.length) mount(wheel, side);
+      else wheel.scale.x = side;
       group.add(wheel);
       wheels.push(wheel);
     }
@@ -75,7 +115,7 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
     lamp.emissiveIntensity = 0;
   }
   // Batch rigid parts by finish while keeping the suspension, wheels, and transparent decals independent.
-  for (const node of [body, ...wheels]) {
+  for (const node of [body, wheels[0]]) {
     const sets = new Map<T.Material, T.BufferGeometry[]>();
     for (const child of [...node.children]) {
       if (!(child instanceof T.Mesh)) continue;
@@ -85,8 +125,9 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
         continue;
       }
       child.updateMatrix();
-      const g = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry;
-      if (g !== child.geometry) child.geometry.dispose();
+      // Preserve Blender's shared vertices and smooth normals after a dent.
+      const g = child.geometry;
+      if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
       g.applyMatrix4(child.matrix);
       g.clearGroups();
       if (!g.hasAttribute('uv'))
@@ -110,12 +151,19 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
           }
         }
       }
-      const mesh = new T.Mesh(mergeGeometries(parts), mat);
+      const mesh = new T.Mesh(parts.length === 1 ? parts[0] : mergeGeometries(parts), mat);
       mesh.castShadow = !ghost && !mat.transparent;
       mesh.receiveShadow = true;
+      if (mat.name === 'Caliper') mesh.name = 'Caliper';
       node.add(mesh);
-      parts.forEach((g) => g.dispose());
+      if (parts.length > 1) parts.forEach((g) => g.dispose());
     }
+  }
+  // Only the groups rotate and steer. Their immutable wheel buffers can be shared.
+  for (const wheel of wheels.slice(1))
+    for (const part of wheels[0].children) wheel.add(part.clone());
+  for (const wheel of wheels) {
+    wheel.userData.caliperIndex = wheel.children.findIndex((part) => part.name === 'Caliper');
   }
   return {
     group,
@@ -125,6 +173,7 @@ export function model(id: number, ghost: boolean, asset: T.Group, custom?: CarCu
     mud: ghost ? { value: 0 } : coat(cache.values()),
     signals,
     headlamps: [left, right],
-    dent: crumple(body),
+    dent: crumple(body, id === poloId ? 1 : .28),
+    instruments: id === poloId ? undefined : fleetInstruments(asset, body, ghost),
   };
 }

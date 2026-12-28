@@ -4,7 +4,7 @@ import { districtLight } from './kitooroLight';
 import { flock } from './wildlife';
 import { resolutionControl, type GraphicsProfile } from './quality';
 import { vehicleReflections } from './reflections';
-import { flashes } from './poloElectrics';
+import { orientWheel, updateVehicle } from './cars';
 import { useEffect, useMemo, useRef } from 'react';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
@@ -20,6 +20,7 @@ import type { engineAudio } from './engine';
 import {districtMaps} from './streetMaterials';
 import { town } from './town';
 import { boardVisibility, garden, gardenFrame } from './garden';
+import { cabins } from './fleetCabin';
 import { model, carAssets } from './cars';
 import { servicePavilion } from './paddock';
 import type { CarCustomization } from './customization';
@@ -65,7 +66,7 @@ export default function Scene({
     { track, player } = r;
   const assets = useLoader(
     GLTFLoader,
-    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + '?v=bl1'),
+    (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + (v.id===poloId ? '?v=bts2' : '?v=skin14')),
   );
   const [pilotModel, fronts] = useLoader(GLTFLoader, [
     '/rally/driver.glb',
@@ -109,7 +110,7 @@ export default function Scene({
     const root = new T.Group();
     const flight = flock(track);
     root.add(flight.birds);
-    const interior = cockpit(player.id, pilotModel.scene, profile.mirrorScale);
+    const interior = cockpit(player.id, pilotModel.scene, profile.mirrorScale, assets[0].scene);
     root.add(interior.root);
     const glowMaterials: T.MeshBasicMaterial[] = [];
     const list = assets.map((asset, i) =>
@@ -216,7 +217,7 @@ export default function Scene({
       root,
       flight,
       pavilion,
-      reflections: vehicleReflections(list[0].body, profile.probe),
+      reflections: vehicleReflections(list[0].body, profile.probe, session.garage && !track.city),
       ground: trails(r, root),
       interior,
       glowMaterials,
@@ -325,7 +326,7 @@ export default function Scene({
             : power * 0.45),
     );
     const replay = session.ghost[Math.floor(r.time * 10)];
-    list.forEach(({ group, body, wheels, lights }, i) => {
+    list.forEach(({ group, body, wheels }, i) => {
       const v = r.drivers[i];
       group.visible = v ? !i || (!session.garage && !v.finish) : !!replay && !session.garage;
       if (!group.visible) return;
@@ -350,38 +351,16 @@ export default function Scene({
       const district = v?.district ?? 0;
       body.rotation.set(-(v?.pitch ?? 0) * (1.65 - .5 * district), 0, (v?.roll ?? 0) * (1.78 - .6 * district));
       body.position.y = (v?.drive.heave ?? 0) * (1.25 - .25 * district);
-      if (v) list[i].mud.value = v.mud;
+      if (v) updateVehicle(list[i], v, power);
       const radius = chassis(v?.id ?? player.id).radius;
       for (const [k, w] of wheels.entries()) {
-        w.rotation.order = 'YXZ';
         w.position.y =
           radius +
           0.001 +
           (v?.drive.road[k] ?? 0);
-        w.rotation.x = -(v ? v.travel : replay[4]) / radius;
-        w.rotation.y = k % 2 === 0 ? -(v?.lock ?? 0) : 0;
+        orientWheel(w, -(v ? v.travel : replay[4]) / radius, k % 2 === 0 ? -(v?.lock ?? 0) : 0);
         if (v && dt) scene.ground.wheel(i, k, group, w, dt);
       }
-      list[i].signals.forEach(
-        (lamp, j) => (lamp.emissiveIntensity = v && flashes(v, j ? 1 : -1) ? 4 : 0),
-      );
-      lights.forEach(
-        (m) =>
-          (m.emissiveIntensity = v?.braking ? 3 : v?.electric.key === 'off' ? 0 : 0.26 + power * 0.7),
-      );
-      if (v) list[i].dent(v.damage);
-      list[i].headlamps.forEach((pair, side) => {
-        const out = v && broken(v.damage, side);
-        pair.forEach((m, j) => {
-          if (out) m.color.setHex(0x231e19);
-          m.emissiveIntensity =
-            out || v?.electric.key === 'off'
-              ? 0
-              : j === 0
-                ? 0.05 + power * 2
-                : 0.035 + power * power * 2;
-        });
-      });
 
       if (v && dt && v.speed > 6 && (!v.street?.paved || v.slip > 0.55 || r.weather.wet > 0.3)) {
         const particle = particles[scene.next++ % particles.length];
@@ -415,7 +394,7 @@ export default function Scene({
     const p = list[0].group.position;
     if (session.garage && !track.city) {
       scene.pavilion.group.visible = true;
-      scene.pavilion.align(p, player.yaw);
+      scene.pavilion.align(p, player.yaw, camera instanceof T.PerspectiveCamera ? camera.aspect : 2);
     } else {
       scene.pavilion.group.visible = false;
     }
@@ -511,7 +490,10 @@ export default function Scene({
     if (menu) {
       pos.addScaledVector(right, portrait ? 5.4 : 4.4);
       if (!portrait) {
-        pos.lerp(p, camSpec.garageLerp);
+        // Leave space for long noses beside the garage controls on compact landscape screens.
+        const aspect = camera instanceof T.PerspectiveCamera ? camera.aspect : 2;
+        const extra = .46 * (1 - T.MathUtils.smoothstep(aspect, 1, 1.68));
+        pos.lerp(p, camSpec.garageLerp - extra);
         look.addScaledVector(right, player.id === poloId ? -0.47 : -0.37);
       }
       if (portrait) look.y -= 1.29;
@@ -584,8 +566,8 @@ export default function Scene({
     showBoards(camera.position, p, !menu && !inside && !hood && !bumper);
     scene.follow = !inside && !hood && !bumper && !menu && running;
     if (inside) {
-      camera.position.copy(p).addScaledVector(right, 0.36).addScaledVector(dir, 0.08);
-      camera.position.y += 1.235 + list[0].body.position.y * 0.3;
+      camera.position.copy(p).addScaledVector(right, 0.36).addScaledVector(dir, player.id === 4 ? 1.02 : .08);
+      camera.position.y += (cabins[player.id]?.eye ?? 1.235) + list[0].body.position.y * 0.3;
       camera.rotation.set(
         list[0].group.rotation.x - 0.128 - player.pitch * 0.46,
         angle + Math.PI,
@@ -604,7 +586,8 @@ export default function Scene({
     } else {
       camera.lookAt(look);
       if (!hood && !bumper) scene.reflections?.update(gl, worldScene, list[0].group, r.time,
-        player.district * Math.min(.32, scene.frameSeconds * 2.5));
+        player.district * Math.min(.32, scene.frameSeconds * 2.5),
+        r.weather.sky.daylight, r.weather.sky.twilight, overcastLevel);
     }
     if (running) {
       scene.ui += dt;

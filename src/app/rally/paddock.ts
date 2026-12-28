@@ -126,6 +126,7 @@ export function servicePavilion() {
     roughness: 0.78,
     metalness: 0.05,
   });
+  let entrancePost: T.Mesh | undefined;
   for (const [x, z] of [
     [-4.1, -4.8],
     [-4.1, 4.9],
@@ -136,6 +137,10 @@ export function servicePavilion() {
     post.position.set(x, 1.75, z);
     post.castShadow = true;
     post.receiveShadow = true;
+    if (x > 0 && z < 0) {
+      post.name = 'entrance-post';
+      entrancePost = post;
+    }
     group.add(post);
   }
 
@@ -164,26 +169,28 @@ export function servicePavilion() {
     metalness: 0.5,
   });
   for (const xOff of [-1.45, 0, 1.45]) {
-    const fixture = new T.Mesh(new T.BoxGeometry(0.16, 0.06, 5.4), housingMat);
+    const fixture = new T.Mesh(new T.BoxGeometry(0.21, 0.06, 5.4), housingMat);
     fixture.position.set(xOff, 3.28, -0.1);
     group.add(fixture);
 
-    const strip = new T.Mesh(new T.PlaneGeometry(0.11, 5.25), ledMat);
+    const strip = new T.Mesh(new T.PlaneGeometry(0.15, 5.25), ledMat);
     strip.rotation.x = Math.PI / 2;
     strip.position.set(xOff, 3.245, -0.1);
     group.add(strip);
   }
 
   // Soft overhead studio-warm fill light inside the pavilion
-  const bayLight = new T.PointLight('#ffebd0', 8.5, 16, 1.6);
-  bayLight.position.set(0.3, 3.05, -0.4);
+  const bayLight = new T.PointLight('#ffe5c6', 10.8, 9, 1.85);
+  bayLight.position.set(1.38, 3.12, -1.62);
   group.add(bayLight);
 
-  const rimLight = new T.PointLight('#b8dcff', 3.2, 14, 1.8);
-  rimLight.position.set(2.8, 2.2, -3.2);
+  const rimLight = new T.PointLight('#bddfff', 9.6, 9, 1.8);
+  rimLight.position.set(-2.78, 2.8, 1.78);
   group.add(rimLight);
 
-  function align(carPos: T.Vector3, yaw: number) {
+  function align(carPos: T.Vector3, yaw: number, aspect = 16 / 9) {
+    // On compact viewports the garage camera moves outside the entrance.
+    if (entrancePost) entrancePost.visible = aspect >= 1.55;
     group.position.set(carPos.x, carPos.y - 0.01, carPos.z);
     group.rotation.set(0, Math.PI - yaw, 0);
   }
