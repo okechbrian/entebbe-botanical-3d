@@ -11,7 +11,7 @@ function registration(label: string, front: boolean) {
   canvas.width = 384;
   canvas.height = 86;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = front ? '#fafaf2' : '#ffc837';
+  ctx.fillStyle = '#fafaf2';
   ctx.fillRect(0,0,384,86);
   ctx.fillStyle = '#101318';
   ctx.font = 'bold 70px Arial';
@@ -59,10 +59,8 @@ export function racingPolo(asset: T.Group, ghost: boolean, custom?: CarCustomiza
     const shell = prefix === 'Coachwork';
     if (ghost && !(shell || wheel || ['Left','Right','HighStop'].includes(prefix))) continue;
     if (name === 'PlateFront' || name === 'PlateRear') {
-      if (custom?.plate && custom.plate !== 'EBB 106') {
-        body.add(registration(custom.plate,name==='PlateFront'));
-        continue;
-      }
+      body.add(registration(custom?.plate || 'A 906 BBV', name === 'PlateFront'));
+      continue;
     }
     const original = src.material as T.MeshStandardMaterial;
     const key = shell || wheel || prefix==='Left' || prefix==='Right' || prefix==='HighStop'
