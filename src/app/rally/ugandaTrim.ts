@@ -20,8 +20,8 @@ const UGANDA_TRIM: Record<number, TrimSpec> = {
     defaultPlate: 'UAT 418K',
     frontEmblem: [0, .659, -2.353],
     rearEmblem: [0, 0.855, 2.288],
-    frontPlate: [0, 0.455, -2.358],
-    rearPlate: [0, 0.655, 2.298],
+    frontPlate: [0, 0.455, -2.329],
+    rearPlate: [0, 0.655, 2.269],
     leftBadge: ['P R E M I O', -0.42, 0.785, 2.282, 0.21],
     rightBadge: ['1.8 X', 0.44, 0.785, 2.282, 0.13],
   },
@@ -31,8 +31,8 @@ const UGANDA_TRIM: Record<number, TrimSpec> = {
     defaultPlate: 'UBA 555X',
     frontEmblem: [0, .719, -2.233],
     rearEmblem: [0, 0.875, 2.216],
-    frontPlate: [0, 0.485, -2.238],
-    rearPlate: [0, 0.725, 2.222],
+    frontPlate: [0, 0.485, -2.210],
+    rearPlate: [0, 0.725, 2.194],
     leftBadge: ['F O R E S T E R', -0.44, 0.79, 2.212, 0.23],
     rightBadge: ['2.0 XT', 0.45, 0.79, 2.212, 0.14],
   },
@@ -42,8 +42,8 @@ const UGANDA_TRIM: Record<number, TrimSpec> = {
     defaultPlate: 'UAZ 240G',
     frontEmblem: [0, .780, -2.373],
     rearEmblem: [0, 0.945, 2.326],
-    frontPlate: [0, 0.525, -2.378],
-    rearPlate: [0, 0.765, 2.334],
+    frontPlate: [0, 0.525, -2.349],
+    rearPlate: [0, 0.765, 2.314],
     leftBadge: ['H A R R I E R', -0.46, 0.855, 2.318, 0.23],
     rightBadge: ['240 G', 0.48, 0.855, 2.318, 0.14],
   },
@@ -53,8 +53,8 @@ const UGANDA_TRIM: Record<number, TrimSpec> = {
     defaultPlate: 'UBH 814T',
     frontEmblem: [0, .928, -2.293],
     rearEmblem: [0, 0.985, 2.328],
-    frontPlate: [0, 0.368, -2.298],
-    rearPlate: [0, 0.785, 2.334],
+    frontPlate: [0, 0.368, -2.249],
+    rearPlate: [0, 0.785, 2.311],
     leftBadge: ['H I A C E', -0.46, 0.865, 2.325, 0.19],
     rightBadge: ['SUPER GL', 0.45, 0.865, 2.325, 0.19],
   },
@@ -64,8 +64,8 @@ const UGANDA_TRIM: Record<number, TrimSpec> = {
     defaultPlate: 'UAM 120P',
     frontEmblem: [0, .908, -2.343],
     rearEmblem: [0.20, 0.925, 2.586],
-    frontPlate: [0, 0.575, -2.348],
-    rearPlate: [-0.47, 0.745, 2.334],
+    frontPlate: [0, 0.575, -2.324],
+    rearPlate: [-0.47, 0.745, 2.317],
     leftBadge: ['LAND CRUISER', -0.49, 0.865, 2.319, 0.24],
     rightBadge: ['PRADO TX', 0.20, 0.85, 2.586, 0.20],
   },
@@ -155,7 +155,7 @@ export function ugandaTrim(id: number, { part, plate: customPlate }: Kit) {
       label: plateText,
       x: spec.rearPlate[0],
       y: spec.rearPlate[1],
-      z: spec.rearPlate[2] - (id === 5 ? .008 : .019),
+      z: spec.rearPlate[2],
       w: id === 5 ? 0.43 : 0.505,
       h: 0.11,
       isPlate: true,
@@ -221,9 +221,9 @@ export function ugandaTrim(id: number, { part, plate: customPlate }: Kit) {
     }
     if (e.isPlate) {
       // Return the edge of the carrier into the bumper or tailgate well.
-      const depth = e.front ? .041 : .045;
+      const depth = !e.front && id === 5 ? .038 : .016;
       const direction = e.front ? -1 : 1;
-      const backing = part(new T.BoxGeometry(e.w+.014,e.h+.014,depth),
+      const backing = part(new T.BoxGeometry(e.w+.009,e.h+.009,depth),
         '#15191e',e.x,e.y,e.z-direction*(depth*.5+.001));
       backing.material.roughness = .66;
       for (const side of [-1,1]) {
