@@ -1,11 +1,12 @@
+import { useWoodland } from '@/components/scene/useWoodland';
+import { useGardenSurfaces } from '@/components/scene/useGardenSurfaces';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as T from 'three';
 import {
   applyWindSwayShader, createCurvedPalmTrunkGeometry, createPalmCrownGeometry,
-  createHardwoodTrunkGeometry, createHardwoodCanopyGeometry, windUniforms,
+  windUniforms,
 } from '@/lib/geometry/botanicalGeometries';
-import { getProceduralTextures } from '@/lib/textures/proceduralPBR';
 import { leafClump, leafMaterial } from '@/lib/geometry/understory';
 import { ground, trees, type Player } from '@/lib/adventure/motor';
 import { WaterSurface } from '@/components/scene/WaterSurface';
@@ -47,12 +48,14 @@ function placements() {
   grove.forEach(([x,z],j)=>{
     if(j>=trees.length && (Math.abs(x)<4 || Math.abs(z+7)<3))return;
     const h=.93+j%5*.11,y=ground(x,z)-.14;
-    const tint=['#307149','#679235','#184d37','#40834d'][j%4];
-    trunks.push([x,y,z,1,h,j*3.7,'#ffffff']);
+    const tint=['#abc39c','#e0d597','#80a78a','#c0d7ae'][j%4];
+    const diameter=.76+.39*Math.abs(Math.sin(j*5.23));
+    const barkTint=['#8d7961','#736854','#80745c','#a69981'][j%4];
+    trunks.push([x,y,z,diameter,h,j*3.7,barkTint]);
     crowns.push([x,y+8*h,z,1.16,h,j*3.7,tint]);
     if(z< -29) crowns.push([x,y+1.4+j%4,z,.8,.82,j*2,tint]);
     if(j>=trees.length && j%3===0){
-      palms.push([x+1,y,z,1,h*.8,0,'#ffffff']);
+      palms.push([x+1,y,z,1,h*.8,0,'#a28d70']);
       palmLeaves.push([x+1,y+palmtreeHeight*h*.8,z,1,1,j,tint]);
     }
   });
@@ -69,21 +72,19 @@ palmShape.computeBoundingBox();
 const palmtreeHeight = palmShape.boundingBox!.max.y;
 
 export function Grove({player}:{player:Player}) {
+  const woodland = useWoodland();
+  const { bark } = useGardenSurfaces();
   const scene = useMemo(()=>{
-    const {barkMap,barkBump}=getProceduralTextures();
-    const wood = new T.MeshStandardMaterial({map:barkMap,bumpMap:barkBump,bumpScale:.085});
+    const wood = new T.MeshStandardMaterial({map:bark,bumpMap:bark,bumpScale:.085});
     const foliage = new T.MeshStandardMaterial({flatShading:true,side:T.DoubleSide});
-    const canopy=foliage.clone();
-    canopy.vertexColors=true;
-    applyWindSwayShader(canopy,.28);
     applyWindSwayShader(foliage,.35);
-    return {wood,foliage,canopy,tree:createHardwoodTrunkGeometry(),crown:createHardwoodCanopyGeometry(),
+    return {wood,foliage,
       palm:createPalmCrownGeometry(),bush:leafClump('broad'),understory:leafMaterial(.13),...placements()};
-  },[]);
+  },[bark]);
   useFrame(()=>{windUniforms.uTime.value=player.elapsed;});
   return <>
-    <Batch geometry={scene.tree} material={scene.wood} items={scene.trunks}/>
-    <Batch geometry={scene.crown} material={scene.canopy} items={scene.crowns}/>
+    <Batch geometry={woodland.trunk} material={scene.wood} items={scene.trunks}/>
+    <Batch geometry={woodland.crown} material={woodland.canopy} items={scene.crowns}/>
     <Batch geometry={palmShape} material={scene.wood} items={scene.palms}/>
     <Batch geometry={scene.palm} material={scene.foliage} items={scene.palmLeaves}/>
     <Batch geometry={scene.bush} material={scene.understory} items={scene.hedge}/>

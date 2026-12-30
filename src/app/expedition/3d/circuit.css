@@ -73,3 +73,15 @@
 .training .sky-brief {display:grid;width:min(375px,94%);padding:14px;gap:8px;pointer-events:auto}
 .training .sky-brief div {display:flex;justify-content:space-between}
 @media(max-height:520px){.training .sky-brief{bottom:50%;transform:translate(-50%,50%);max-height:68vh;overflow:auto;touch-action:pan-y}}
+
+.training .fieldbook-intro {
+  top: calc(var(--pad) + 84px);
+  transform: translateX(-50%);
+  padding: 7px 12px;
+  width: min(350px, 86%);
+  pointer-events: none;
+}
+@media(max-height:540px) {
+  .training .fieldbook-intro { top: 18%; font-size: 12px; }
+  .training .fieldbook-intro small { display: none; }
+}

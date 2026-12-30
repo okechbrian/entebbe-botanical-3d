@@ -1,5 +1,7 @@
 'use client';
 
+import { nearbyInstances } from '@/lib/geometry/nearbyInstances';
+import { useWoodland } from '@/components/scene/useWoodland';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
@@ -8,13 +10,11 @@ import { site, order, type Point } from '@/lib/adventure/fieldbook';
 import { leafClump, leafMaterial } from '@/lib/geometry/understory';
 import { clearingWeight, origin } from '@/lib/adventure/motor';
 import { pointInPolygon2D, sampleElevation } from '@/lib/gis/projection';
-import { getProceduralTextures } from '@/lib/textures/proceduralPBR';
+import { useGardenSurfaces } from '@/components/scene/useGardenSurfaces';
 import {
   applyWindSwayShader,
   createButtressTrunkGeometry,
   createCurvedPalmTrunkGeometry,
-  createHardwoodCanopyGeometry,
-  createHardwoodTrunkGeometry,
   createMultiLobeCanopyGeometry,
   createPalmCrownGeometry,
   createPapyrusUmbelGeometry,
@@ -63,8 +63,10 @@ interface TreePlacement {
 export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
   const quality = useGardenStore((s) => s.quality);
   const timeOfDay = useGardenStore((s) => s.timeOfDay);
-  const textures = useMemo(() => getProceduralTextures(), []);
+  const woodland = useWoodland();
+  const { bark } = useGardenSurfaces();
 
+  const batches = useRef<ReturnType<typeof nearbyInstances>[]>([]);
   const figTrunkRef = useRef<THREE.InstancedMesh>(null);
   const figCanopyRef = useRef<THREE.InstancedMesh>(null);
   const lianaRef = useRef<THREE.InstancedMesh>(null);
@@ -86,8 +88,6 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
     const figCanopyGeo = createMultiLobeCanopyGeometry();
     const palmTrunkGeo = createCurvedPalmTrunkGeometry();
     const palmCrownGeo = createPalmCrownGeometry();
-    const arbTrunkGeo = createHardwoodTrunkGeometry();
-    const arbCanopyGeo = createHardwoodCanopyGeometry();
     const papyrusHeadGeo = createPapyrusUmbelGeometry();
 
     const figCanopyMat = new THREE.MeshStandardMaterial({ vertexColors:true, roughness: 0.84 });
@@ -99,8 +99,6 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
     });
     applyWindSwayShader(palmCrownMat, 0.34);
 
-    const arbCanopyMat = new THREE.MeshStandardMaterial({ vertexColors:true, roughness: 0.82 });
-    applyWindSwayShader(arbCanopyMat, 0.2);
 
     const papyrusMat = new THREE.MeshStandardMaterial({
       color: '#7ba644',
@@ -120,12 +118,9 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
       figCanopyGeo,
       palmTrunkGeo,
       palmCrownGeo,
-      arbTrunkGeo,
-      arbCanopyGeo,
       papyrusHeadGeo,
       figCanopyMat,
       palmCrownMat,
-      arbCanopyMat,
       papyrusMat,
       lianaMat,
     };
@@ -138,12 +133,9 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
       assets.figCanopyGeo.dispose();
       assets.palmTrunkGeo.dispose();
       assets.palmCrownGeo.dispose();
-      assets.arbTrunkGeo.dispose();
-      assets.arbCanopyGeo.dispose();
       assets.papyrusHeadGeo.dispose();
       assets.figCanopyMat.dispose();
       assets.palmCrownMat.dispose();
-      assets.arbCanopyMat.dispose();
       assets.papyrusMat.dispose();
       assets.lianaMat.dispose();
     };
@@ -389,7 +381,7 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
       dummy.scale.set(t.scale, t.scale, t.scale);
       dummy.updateMatrix();
       arbCanopyRef.current?.setMatrixAt(i, dummy.matrix);
-      color.setHSL(0.3 + (i % 6) * 0.015, 0.54, 0.24 + (i % 4) * 0.03);
+      color.setHSL(0.3 + (i % 6) * 0.015, 0.21, 0.52 + (i % 4) * 0.095);
       arbCanopyRef.current?.setColorAt(i, color);
     });
     if (arbTrunkRef.current) arbTrunkRef.current.instanceMatrix.needsUpdate = true;
@@ -445,7 +437,17 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
     });
     if (papyrusStemRef.current) papyrusStemRef.current.instanceMatrix.needsUpdate = true;
     if (papyrusHeadRef.current) papyrusHeadRef.current.instanceMatrix.needsUpdate = true;
-  }, [placements]);
+    const balanced = quality === 'balanced';
+    const detail = balanced ? 56 : 96;
+    const trees = balanced ? 145 : 245;
+    batches.current = [];
+    for (const ref of [figTrunkRef, figCanopyRef, palmTrunkRef, palmCrownRef, arbTrunkRef, arbCanopyRef]) {
+      if (ref.current) batches.current.push(nearbyInstances(ref.current, trees));
+    }
+    for (const ref of [shrubRef, blossomRef, papyrusStemRef, papyrusHeadRef, lianaRef]) {
+      if (ref.current) batches.current.push(nearbyInstances(ref.current, detail));
+    }
+  }, [placements, quality]);
 
   const sunShaftPositions = useMemo(
     () => [
@@ -462,7 +464,8 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
   );
 
   // Advance shared GPU wind-sway clock uniform
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
+    for (const update of batches.current) update(camera.position.x, camera.position.z);
     if(!adventure)windUniforms.uTime.value = clock.elapsedTime;
   });
 
@@ -478,12 +481,13 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
             ref={figTrunkRef}
             args={[assets.figTrunkGeo, undefined, placements.figs.length]}
             frustumCulled={false}
-            castShadow={adventure || quality === 'ultra'}
+            castShadow={adventure || quality !== 'balanced'}
             receiveShadow={quality === 'ultra'}
           >
             <meshStandardMaterial
-              map={textures.barkMap}
-              bumpMap={textures.barkBump}
+              color="#96846b"
+              map={bark}
+              bumpMap={bark}
               bumpScale={0.18}
               roughness={0.94}
             />
@@ -492,7 +496,7 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
             ref={figCanopyRef}
             args={[assets.figCanopyGeo, assets.figCanopyMat, placements.figs.length]}
             frustumCulled={false}
-            castShadow={adventure || quality === 'ultra'}
+            castShadow={adventure || quality !== 'balanced'}
             receiveShadow={quality === 'ultra'}
           />
           <instancedMesh
@@ -512,7 +516,7 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
             ref={palmTrunkRef}
             args={[assets.palmTrunkGeo, undefined, placements.palms.length]}
             frustumCulled={false}
-            castShadow={adventure || quality === 'ultra'}
+            castShadow={adventure || quality !== 'balanced'}
           >
             <meshStandardMaterial color="#85715c" roughness={0.92} />
           </instancedMesh>
@@ -520,7 +524,7 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
             ref={palmCrownRef}
             args={[assets.palmCrownGeo, assets.palmCrownMat, placements.palms.length]}
             frustumCulled={false}
-            castShadow={adventure || quality === 'ultra'}
+            castShadow={adventure || quality !== 'balanced'}
           />
         </>
       )}
@@ -530,23 +534,24 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
         <>
           <instancedMesh
             ref={arbTrunkRef}
-            args={[assets.arbTrunkGeo, undefined, placements.arbs.length]}
+            args={[woodland.trunk, undefined, placements.arbs.length]}
             frustumCulled={false}
-            castShadow={adventure || quality === 'ultra'}
+            castShadow={adventure || quality !== 'balanced'}
             receiveShadow={quality === 'ultra'}
           >
             <meshStandardMaterial
-              map={textures.barkMap}
-              bumpMap={textures.barkBump}
+              color="#96846b"
+              map={bark}
+              bumpMap={bark}
               bumpScale={0.12}
               roughness={0.92}
             />
           </instancedMesh>
           <instancedMesh
             ref={arbCanopyRef}
-            args={[assets.arbCanopyGeo, assets.arbCanopyMat, placements.arbs.length]}
+            args={[woodland.crown, woodland.canopy, placements.arbs.length]}
             frustumCulled={false}
-            castShadow={adventure || quality === 'ultra'}
+            castShadow={adventure || quality !== 'balanced'}
             receiveShadow={quality === 'ultra'}
           />
         </>

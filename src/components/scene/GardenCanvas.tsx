@@ -2,13 +2,18 @@
 
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { compactDisplay } from '@/lib/character/compactDisplay';
 import { Canvas } from '@react-three/fiber';
 import { Sky } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
 import { GardenSky } from './GardenSky';
 import type { Cycle } from '@/lib/adventure/cycle';
 import { CycleContext } from './CycleContext';
+import { TrailSun, GardenReflections } from './GardenLight';
 import { DawnLight } from './DawnLight';
+import { swimmer } from '@/lib/character/immersion';
+import { SwimContext, DiveControl } from './SwimContext';
+import { SwimCrossing } from './SwimCrossing';
 import { TerrainAndShore } from './TerrainAndShore';
 import { ParkLandmarks } from './ParkLandmarks';
 import { FloodHazards3D } from './FloodHazards3D';
@@ -24,6 +29,12 @@ import { useGardenStore } from '@/lib/store/useGardenStore';
 import { computeEntebbeAtmosphere } from '@/lib/weather/entebbeSolar';
 
 export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boolean; children?: React.ReactNode; cycle?:Cycle|null }) {
+  // Set MSAA when the context is created. Switching it later requires
+  // rebuilding WebGL and re-uploading the entire garden.
+  const [water]=useState(swimmer);
+  const dive=useRef<HTMLButtonElement>(null);
+  const [compact] = useState(compactDisplay);
+  const live = useGardenStore(s=>s.mode==='tour' && s.gpsMode==='live');
   const quality = useGardenStore((s) => s.quality);
   // Adventure uses its own clock; the guided tour retains Entebbe time.
   const timeOfDay = useGardenStore((s) => children ? 'morning' : s.timeOfDay);
@@ -41,19 +52,14 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
   void clockTick;
   const atm = computeEntebbeAtmosphere(timeOfDay, new Date());
   const isUltra = quality === 'ultra';
-  const dpr: [number, number] = children
-    ? [1, 1.25]
-    : quality === 'ultra'
-      ? [1, 1.75]
-      : quality === 'high'
-        ? [1, 1.25]
-        : [1, 1];
+  const maxDpr = compact || quality === 'balanced' ? 1 : isUltra && !children ? 1.75 : 1.25;
   const isRain = weather === 'rain';
 
   return (
+    <><button type="button" ref={dive} hidden className="fixed right-3 top-[36%] z-40 rounded-full border border-cyan-100/60 bg-teal-950/90 px-4 py-3 text-sm font-bold text-white shadow-lg" onPointerDown={e=>e.stopPropagation()}>↓ Dive · U</button>
     <Canvas
-      shadows={children?'soft':isUltra}
-      dpr={dpr}
+      shadows={quality !== 'balanced' ? 'soft' : false}
+      dpr={[1, maxDpr]}
       camera={{
         fov: children ? 64 : 56,
         near: children ? 0.05 : 0.25,
@@ -61,7 +67,7 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
         position: [-226, 6, -28],
       }}
       gl={{
-        antialias: quality !== 'balanced',
+        antialias: !compact && quality !== 'balanced',
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: isRain ? 0.88 : atm.isNight ? 1.12 : timeOfDay === 'sunset' ? 1.1 : 1.05,
         powerPreference: 'high-performance',
@@ -69,6 +75,8 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
       className="h-full w-full"
     >
       {/* Equatorial Sky & Atmospheric Fog */}
+      <SwimContext.Provider value={water}>
+      {!live && <DiveControl button={dive}/>}
       <CycleContext.Provider value={cycle}>
       {cycle ? (
         <GardenSky cycle={cycle} />
@@ -119,25 +127,18 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
         }
       />
 
+      <GardenReflections cycle={cycle} night={atm.isNight} sunset={timeOfDay === 'sunset'} rain={isRain} />
       {/* Equatorial Sunlight + Forest Fill */}
       {cycle ? <DawnLight cycle={cycle}/> : <>
       <hemisphereLight
-        args={[isRain ? '#8da1b5' : atm.hemiSky, atm.hemiGround, isRain ? 0.72 : atm.hemiIntensity]}
+        args={[isRain ? '#8da1b5' : atm.hemiSky, atm.isNight ? atm.hemiGround : isRain ? '#626f69' : '#978361',
+          atm.isNight ? atm.hemiIntensity : isRain ? 1.26 : atm.hemiIntensity * 1.42]}
       />
-      <directionalLight
-        position={atm.lightPosition}
+      <TrailSun
+        offset={atm.lightPosition}
         intensity={isRain ? atm.sunIntensity * 0.38 : atm.sunIntensity}
         color={isRain ? '#c8d7e6' : atm.sunColor}
-        castShadow={isUltra}
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-        shadow-camera-near={10}
-        shadow-camera-far={900}
-        shadow-camera-left={-380}
-        shadow-camera-right={420}
-        shadow-camera-top={420}
-        shadow-camera-bottom={-420}
-        shadow-bias={-0.0005}
+        size={isUltra ? 2048 : quality === 'high' ? 1024 : 0}
       />
       </>}
 
@@ -146,6 +147,7 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
 
       {/* World Layers */}
       <TerrainAndShore adventure={Boolean(children)} shower={isRain || cycle?.now.weather==='Rain'}/>
+      {!live && <SwimCrossing />}
       <ParkLandmarks />
       <FloodHazards3D />
       <RouteGuidanceRibbon />
@@ -157,7 +159,7 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
       <InteractiveMarkers />
 
       {/* Multi-Pass Bloom & Vignette strictly on Ultra preset for 60 FPS mobile/laptop speed */}
-      {!children && isUltra && (
+      {!compact && !children && isUltra && (
         <EffectComposer>
           <Bloom
             intensity={timeOfDay === 'sunset' ? 0.5 : 0.32}
@@ -168,6 +170,7 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
         </EffectComposer>
       )}
       </CycleContext.Provider>
-    </Canvas>
+      </SwimContext.Provider>
+    </Canvas></>
   );
 }

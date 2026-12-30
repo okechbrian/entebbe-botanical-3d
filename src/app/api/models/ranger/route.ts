@@ -5,10 +5,10 @@ import { NextResponse } from 'next/server';
 export const dynamic = 'force-static';
 
 export async function GET() {
-  const modelPath = path.join(process.cwd(), 'public', 'models', 'ranger.glb');
+  const modelPath = path.join(process.cwd(), 'public', 'models', 'ranger-field.glb');
   const exists = fs.existsSync(modelPath);
   return NextResponse.json(
-    { exists, url: exists ? '/models/ranger.glb' : null },
+    { exists, url: exists ? '/models/ranger-field.glb' : null },
     { status: 200 }
   );
 }

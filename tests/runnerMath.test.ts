@@ -5,6 +5,7 @@ import {
   samplePolylineAtProgress,
 } from '@/lib/gis/splineMath';
 import {
+  branchBlocksView,
   checkObstacleCollision,
   computeWildlifeLaneOffset,
   generateEdgeFeatures,
@@ -200,4 +201,13 @@ describe('Temple Run 3-Lane Spline & Obstacle Collision Math', () => {
       geo.dispose();
     }
   });
+});
+
+it('clears a passed low branch only while it cuts across the camera view', () => {
+  const beam = { x: 0, z: 0 };
+  expect(branchBlocksView(beam, 0, {x: 0, z: -4}, {worldX: 0, worldZ: -1})).toBe(false);
+  expect(branchBlocksView(beam, 0, {x: 0, z: -4}, {worldX: 0, worldZ: 1})).toBe(true);
+  expect(branchBlocksView(beam, 0, {x: 0, z: 1}, {worldX: 0, worldZ: 5})).toBe(false);
+  expect(branchBlocksView(beam, 0, {x: 4, z: -4}, {worldX: 4, worldZ: 1})).toBe(false);
+  expect(branchBlocksView(beam, Math.PI/2, {x: 3, z: 0}, {worldX: -1, worldZ: 0})).toBe(true);
 });

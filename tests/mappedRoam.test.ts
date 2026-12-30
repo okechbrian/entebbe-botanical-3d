@@ -129,3 +129,10 @@ it('steps off the far bank after a photo and keeps walking north', () => {
   expect(p.stage).toBe(6);
   expect(p.route).toBe('Shortcut');
 });
+
+it('reports the actual travel speed when free roam passes an unnormalized velocity', () => {
+  const gate = ENTRY_GATES[0];
+  const p = walkGarden(gate.x, gate.z, 3, 4, 1, .025, dry);
+  expect(p.speed).toBeGreaterThan(0);
+  expect(p.speed).toBeCloseTo(Math.hypot(p.x - gate.x, p.z - gate.z) / .025);
+});

@@ -1,5 +1,14 @@
 'use client';
 
+import { useSwimmer } from './SwimContext';
+import { immerse, swimView } from '@/lib/character/immersion';
+import { FootShadow } from './GardenLight';
+import { crossingHeight, crossingExit, crossingSpeed, rimDistance } from '@/lib/character/crossing';
+import type { Contact } from '@/lib/character/surfaceMotion';
+import { crossesBench } from '@/lib/character/capturedTraversal';
+import { jumpPhase } from '@/lib/character/fieldMotion';
+import { chaseView, climbFactor, followTrail, footing, sampleFooting, trailGrade } from '@/lib/character/trailMotion';
+import { driveRanger, launchFraction, strideRate } from '@/lib/character/groundMotion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -14,6 +23,7 @@ import { sampleElevation } from '@/lib/gis/projection';
 import {
   expDampFactor,
   getLaneWorldXZ,
+  LANE_WIDTH_METERS,
   samplePolylineAtProgress,
 } from '@/lib/gis/splineMath';
 import {
@@ -66,7 +76,14 @@ interface ExplorerCharacterProps {
   collectedSeedIds: React.MutableRefObject<Set<string>>;
 }
 
+const benches = STATIC_WORLD_INTERACTABLES.filter(item => item.kind === 'bench');
+
+function trailHeight(x: number, z: number) {
+  return sampleElevation(x, z, gardensGIS.elevationGrid) + .12;
+}
+
 export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) {
+  const swimmer=useSwimmer();
   const { camera, gl } = useThree();
   const pov = useGardenStore((s) => s.pov);
   const wardrobe = useGardenStore((s) => s.wardrobe);
@@ -100,6 +117,8 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const shieldAuraRef = useRef<THREE.Mesh>(null);
 
   // Smooth physics state refs (avoid React re-renders at 60fps)
+  const resetTraversal = useRef(false);
+  const launchTime = useRef(.42);
   const lanePosRef = useRef(0);
   const jumpHeightRef = useRef(0);
   const jumpVelRef = useRef(0);
@@ -123,6 +142,8 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const camDistanceOffsetRef = useRef(0);
   const cornerLookLeadRef = useRef(0);
   const smoothPanTargetRef = useRef(0);
+  const motion = useRef({ vx: 0, vz: 0, facing: 1.2 });
+  const pullback = useRef(0);
   const freePosRef = useRef({ x: -220, z: -25, revision: -1, hydro: null as ReturnType<typeof useGardenStore.getState>["hydrology"] | null });
   const waterWarningTimerRef = useRef(0);
   const isDraggingLookRef = useRef(false);
@@ -133,13 +154,23 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const localProgressRef = useRef(0.08);
   const lastStoreProgressRef = useRef(0.08);
   const gameplayTimeRef = useRef(0);
+  const view = useRef(chaseView());
   const glbLocomotionRef = useRef({
+    terrain: footing(),
+    rim: -Infinity,
+    exiting: false,
+    contact: undefined as Contact | undefined,
     speed: 0,
     isJumping: false,
     isSliding: false,
     isSeated: false,
     isWading: false,
     lateralVelocity: 0,
+    stridePhase: 0,
+    jumpPhase: 0,
+    vault: false,
+    stumble: false,
+    resetTraversal: false,
   });
 
   // Mouse / touch 360° orbit drag & scroll zoom in Tour mode
@@ -204,12 +235,19 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         jumpVelRef.current = 0;
         slideTimerRef.current = 0;
         lanePosRef.current = 0;
+        resetTraversal.current = true;
+        launchTime.current = 0;
+        stridePhaseRef.current = lastStepHalfRef.current = 0;
+        glbLocomotionRef.current.terrain.active = false;
         graceTimerRef.current = 1.25;
       }
     }
   }, [runnerState, collectedSeedIds]);
 
+  // Publish this frame's displacement and camera before the rig and
+  // obstacle visibility consume them, including on low-refresh displays.
   useFrame((_, rawDelta) => {
+    swimmer.dt=0;
     const delta = Math.min(0.05, rawDelta);
     const state = useGardenStore.getState();
     const isLiveGPS = state.mode === 'tour' && state.gpsMode === 'live';
@@ -217,6 +255,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     if (state.mode !== 'runner' || state.runnerState === 'playing') {
       gameplayTimeRef.current += delta;
     }
+
+    const pose = glbLocomotionRef.current;
+    pose.vault = pose.stumble = false;
+    pose.contact = undefined;
+    pose.resetTraversal = resetTraversal.current || isLiveGPS;
+    resetTraversal.current = false;
 
     // Tick active power-up timers
     if (state.mode === 'runner' && state.runnerState === 'playing') {
@@ -326,6 +370,11 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
     if (isFreeRoam) {
       const pos = freePosRef.current;
+      const motor = motion.current;
+      if (pos.revision !== state.roamRevision || pos.hydro !== state.hydrology || state.isSeated) {
+        motor.vx = motor.vz = 0;
+        motor.facing = smoothHeadingRef.current;
+      }
       if (pos.revision !== state.roamRevision) {
         pos.x = state.worldX;
         pos.z = state.worldZ;
@@ -353,27 +402,26 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         const inRight = Math.max(-1, Math.min(1, freeRoamInput.keyRight + freeRoamInput.joyRight));
         const inputMag = Math.min(1, Math.hypot(inFwd, inRight));
 
-        if (inputMag > 0.04) {
-          const moveCamYaw = camYawRef.current + lookYawOffsetRef.current;
-          const cfx = Math.sin(moveCamYaw);
-          const cfz = Math.cos(moveCamYaw);
-          // Right-hand cross product: forward (cfx, 0, cfz) × up (0, 1, 0) = (-cfz, 0, cfx)
-          const crx = -cfz;
-          const crz = cfx;
-          const dirX = cfx * inFwd + crx * inRight;
-          const dirZ = cfz * inFwd + crz * inRight;
-          const dirNorm = Math.hypot(dirX, dirZ) || 1;
-          const ux = dirX / dirNorm;
-          const uz = dirZ / dirNorm;
-
-          const baseWalkSpeed = freeRoamInput.sprint ? 7.8 : 4.9;
-          const next = walkGarden(pos.x, pos.z, ux, uz, baseWalkSpeed * inputMag, delta, state.hydrology);
+        const yaw = camYawRef.current + lookYawOffsetRef.current;
+        const fx = Math.sin(yaw), fz = Math.cos(yaw);
+        const cap = crossingSpeed(rimDistance(pos.x,pos.z),freeRoamInput.sprint ? 7.8 : 4.9);
+        const scale = inputMag > .04 ? cap / Math.max(1, Math.hypot(inFwd, inRight)) : 0;
+        driveRanger(motor, (fx * inFwd - fz * inRight) * scale,
+          (fz * inFwd + fx * inRight) * scale, Math.min(.05, delta), freeRoamInput.sprint);
+        targetHeading = motor.facing;
+        if (motor.vx || motor.vz) {
+          const effort = climbFactor(trailGrade(trailHeight, pos.x, pos.z, motor.vx, motor.vz));
+          const next = walkGarden(pos.x, pos.z, motor.vx, motor.vz, effort, delta, state.hydrology);
+          if (next.speed < .35 && Math.hypot(motor.vx, motor.vz) > 3.5 && !jumpHeightRef.current) {
+            pose.stumble = true;
+          }
+          if (pos.x === next.x) motor.vx = 0;
+          if (pos.z === next.z) motor.vz = 0;
           pos.x = next.x;
           pos.z = next.z;
           speed = next.speed;
           isWading = next.wading;
           if (next.water) waterWarningTimerRef.current = 2.4;
-          targetHeading = Math.atan2(ux, uz);
         } else {
           const curSurface = classifySurfaceAtPoint(
             freePosRef.current.x,
@@ -401,7 +449,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
                   state.runnerSpeed + delta * RUNNER_PHYSICS.ACCEL_PER_SEC
                 )
               : 0;
-          speed = state.surgeRemaining > 0 ? baseRunnerSpeed * 1.34 : baseRunnerSpeed;
+          const launch = launchFraction(launchTime.current, delta);
+          launchTime.current += delta;
+          speed = launch * baseRunnerSpeed * (state.surgeRemaining > 0 ? 1.34 : 1);
         } else {
           const edgeHydro = state.hydrology.edgeStatus[edge.id];
           const wetFactor =
@@ -430,6 +480,13 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
       // Advance along directed edge (directedProgress goes 0 -> 1)
       dirProgress = state.forward ? localProgressRef.current : 1 - localProgressRef.current;
+      if (state.mode === 'runner' && speed > 0 && jumpHeightRef.current <= .02) {
+        const grade = trailGrade(trailHeight, sample.x, sample.z,
+          Math.sin(sample.heading), Math.cos(sample.heading));
+        // Keep the base acceleration curve independent of local gradients.
+        speed *= climbFactor(grade);
+      }
+      if (!isLiveGPS) speed = crossingSpeed(rimDistance(sample.x,sample.z),speed);
       stepMeters = speed * delta;
       dirProgress += stepMeters / edgeLength;
 
@@ -540,9 +597,18 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         (cornerLeadTarget - cornerLookLeadRef.current) * expDampFactor(4.5, delta);
     }
 
-    const groundY = sampleElevation(wx, wz, gardensGIS.elevationGrid) + 0.12 + benchSeatLift;
-    const surgeLift = state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
-    const wy = groundY + jumpHeightRef.current + surgeLift;
+    const rim = isLiveGPS ? -Infinity : rimDistance(wx,wz);
+    pose.rim = rim;
+    pose.exiting = rim > -.65 && crossingExit(wx,wz,targetHeading);
+    const wet = rim > -.65;
+    if (wet) {
+      pose.resetTraversal = true;
+      jumpHeightRef.current = jumpVelRef.current = jumpBufferRef.current = slideTimerRef.current = 0;
+    }
+    const groundY = crossingHeight(rim,trailHeight(wx, wz)) + benchSeatLift;
+    const surgeLift = !wet && state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
+    const depth=immerse(swimmer,wx,wz,targetHeading,speed,delta,!isLiveGPS);
+    const wy = groundY + jumpHeightRef.current + surgeLift-depth;
 
     // Update 0ms live traversal snapshot for instant keyboard/touch fork-vs-lane disambiguation
     const activeEdgeLen = Math.max(4, activeEdge.length);
@@ -556,11 +622,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     liveTraversalSnapshot.worldX = wx;
     liveTraversalSnapshot.worldY = groundY;
     liveTraversalSnapshot.worldZ = wz;
-    liveTraversalSnapshot.heading = smoothHeadingRef.current;
 
     // Frame-rate independent smooth heading wrap
     const dh = wrapAngleRad(targetHeading - smoothHeadingRef.current);
-    smoothHeadingRef.current += dh * expDampFactor(state.mode === 'runner' ? 14 : 10.5, delta);
+    if (isFreeRoam && !state.isSeated) smoothHeadingRef.current = targetHeading;
+    else smoothHeadingRef.current += dh * expDampFactor(state.mode === 'runner' ? 14 : 10.5, delta);
+    liveTraversalSnapshot.heading = smoothHeadingRef.current;
 
     // Animate 3rd-person / Selfie Explorer Rig
     if (characterRef.current) {
@@ -568,8 +635,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       characterRef.current.position.set(wx, wy, wz);
       characterRef.current.rotation.set(0, smoothHeadingRef.current, 0);
 
-      if (speed > 0.2 && jumpHeightRef.current <= 0.02) {
-        stridePhaseRef.current += delta * speed * 1.45;
+      const isSliding = slideTimerRef.current > 0;
+      if (!wet && speed > 0.2 && !isSliding && jumpHeightRef.current <= 0.02) {
+        stridePhaseRef.current += delta * speed * strideRate(speed);
         const stepHalf = Math.floor(stridePhaseRef.current / Math.PI);
         if (stepHalf !== lastStepHalfRef.current) {
           lastStepHalfRef.current = stepHalf;
@@ -578,13 +646,36 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       }
 
       const swing = speed > 0.2 ? Math.sin(stridePhaseRef.current) * 0.72 : 0;
-      const isSliding = slideTimerRef.current > 0;
+      sampleFooting(glbLocomotionRef.current.terrain, trailHeight, wx, wz, smoothHeadingRef.current,
+        delta, !wet && !isSliding && !state.isSeated && jumpHeightRef.current < .02 && surgeLift < .02);
       glbLocomotionRef.current.speed = speed;
-      glbLocomotionRef.current.isJumping = jumpHeightRef.current > 0.08;
+      glbLocomotionRef.current.jumpPhase = jumpPhase(jumpVelRef.current,
+        RUNNER_PHYSICS.JUMP_VELOCITY, RUNNER_PHYSICS.FALL_GRAVITY / RUNNER_PHYSICS.GRAVITY);
+      pose.isJumping = jumpHeightRef.current > 0;
+      if (pose.isJumping && !isLiveGPS && state.mode === 'tour' && jumpVelRef.current > 0) {
+        pose.vault = benches.some(bench => crossesBench(wx, wz, smoothHeadingRef.current, speed, bench));
+      }
+      if (pose.isJumping && !isLiveGPS && state.mode === 'tour') {
+        for (const bench of benches) {
+          const dx=bench.x-wx, dz=bench.z-wz;
+          if (dx*dx+dz*dz>5) continue;
+          const normal=bench.id==='bench-heritage-lawn'?1.25:Math.PI/2;
+          const dot=Math.cos(smoothHeadingRef.current-normal);
+          if (Math.abs(dot)>.3) pose.contact={
+            distance:(dx*Math.sin(normal)+dz*Math.cos(normal)-.25)/dot,
+            height:trailHeight(bench.x,bench.z)+.95-wy,
+          };
+        }
+      }
+      if (surgeLift > 0) pose.resetTraversal = true;
       glbLocomotionRef.current.isSliding = isSliding;
       glbLocomotionRef.current.isSeated = state.isSeated;
       glbLocomotionRef.current.isWading = isWading;
-      glbLocomotionRef.current.lateralVelocity = lateralVelocity;
+      glbLocomotionRef.current.stridePhase = stridePhaseRef.current;
+      glbLocomotionRef.current.lateralVelocity = isFreeRoam
+        ? THREE.MathUtils.clamp(dh / Math.max(.001, delta), -6, 6) * Math.min(.6, speed / 7)
+        // Lane +1 is right, but the rig's local +X points left.
+        : THREE.MathUtils.clamp(dh * 2.4 - lateralVelocity * LANE_WIDTH_METERS, -6, 6);
 
       if (torsoRef.current) {
         torsoRef.current.position.y = isSliding ? 0.58 : 1.05;
@@ -620,7 +711,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         }
       }
       if (groundShadowRef.current) {
-        groundShadowRef.current.visible = state.pov !== 'first';
+        groundShadowRef.current.visible = !wet && state.pov !== 'first';
         groundShadowRef.current.position.set(wx, groundY + 0.03, wz);
         const s = Math.max(0.45, 1 - (jumpHeightRef.current + surgeLift) * 0.22);
         groundShadowRef.current.scale.set(s, s, 1);
@@ -638,7 +729,12 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       const hasSurge = state.surgeRemaining > 0;
 
       for (const obs of obstacles) {
-        const distAlong = Math.abs(storedProgress - obs.progress) * activeEdge.length;
+        const signedDistance = (obs.progress - storedProgress) * activeEdge.length * (activeForward ? 1 : -1);
+        const distAlong = Math.abs(signedDistance);
+        if (pose.isJumping && obs.kind === 'root_log' && obs.lanes.includes(state.lane)) {
+          if (signedDistance >= 0 && signedDistance < speed * .53) pose.vault = true;
+          if (distAlong < 2) pose.contact = {distance:signedDistance,height:obs.y+.7-wy};
+        }
 
         if (
           graceTimerRef.current <= 0 &&
@@ -660,6 +756,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
             // Clipped the top of a buttress root mid-jump -> Temple Run Stumble & Monkey Chase!
             graceTimerRef.current = 0.85;
             soundscape.playCrash();
+            pose.stumble = true;
             state.triggerStumble('Clipped a buttress root — Vervet troop closing in!');
           } else {
             soundscape.playCrash();
@@ -711,6 +808,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
             } else {
               graceTimerRef.current = 0.9;
               soundscape.playCrash();
+              pose.stumble = true;
               state.triggerStumble('Startled a Vervet Monkey — Troop chasing you!');
             }
           } else if (!collectedSeedIds.current.has(w.id)) {
@@ -804,8 +902,9 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       camLookRef.current.lerp(targetLook, expDampFactor(14, delta));
     } else {
       const isRunner = state.mode === 'runner';
-      const chaseBack = isRunner ? 4.65 : Math.max(3.2, 5.6 + camDistanceOffsetRef.current);
-      const chaseUp = isRunner ? 2.58 : Math.max(2.1, 3.1 + camDistanceOffsetRef.current * 0.25);
+      pullback.current = THREE.MathUtils.damp(pullback.current, isFreeRoam ? Math.min(1, speed / 7.8) : 0, 5, delta);
+      const chaseBack = isRunner ? 4.65 : Math.max(3.2, (isFreeRoam ? 4.05 + pullback.current * 1.1 : 5.6) + camDistanceOffsetRef.current);
+      const chaseUp = isRunner ? 2.58 : Math.max(2.1, (isFreeRoam ? 2.45 + pullback.current * .24 : 3.1) + camDistanceOffsetRef.current * 0.25);
       const slideDip = slideTimerRef.current > 0 ? -0.34 : 0;
 
       // Softly track 65% of lateral lane shift so lane dodges visibly snap across screen!
@@ -816,10 +915,11 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
           ? [wx, wz]
           : getLaneWorldXZ(sample, camLaneRef.current);
 
+      const framing = followTrail(view.current, trailHeight, wx, groundY, wz, fx, fz, delta);
       const targetCamY =
-        groundY + chaseUp + jumpHeightRef.current * 0.2 + surgeLift * 0.55 + slideDip;
+        framing.height + chaseUp + jumpHeightRef.current * 0.2 + surgeLift * 0.55 + slideDip;
       const targetLookY =
-        groundY +
+        framing.height + framing.lead * .85 +
         (isRunner ? 1.44 : 1.36) +
         jumpHeightRef.current * 0.48 +
         surgeLift * 0.75 +
@@ -832,7 +932,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       // Polar position directly behind anchor along smoothly damped camYaw — constant distance around corners!
       camPosRef.current.set(
         anchorX - fx * chaseBack,
-        camYRef.current,
+        Math.max(camYRef.current, trailHeight(anchorX - fx * chaseBack, anchorZ - fz * chaseBack) + .38),
         anchorZ - fz * chaseBack
       );
       camLookRef.current.set(
@@ -850,6 +950,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       camera.position.y += Math.cos(st * 1.3) * shakeMag * 0.7;
     }
     camera.lookAt(camLookRef.current);
+    swimView(swimmer,camera,state.pov==='first');
 
     if (camera instanceof THREE.PerspectiveCamera) {
       const surgeFov = state.mode === 'runner' && state.surgeRemaining > 0 ? 5.5 : 0;
@@ -857,7 +958,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       const targetFov =
         state.mode === 'runner'
           ? Math.min(76, 63 + Math.max(0, speed - 13.5) * 0.85 + surgeFov + slideFov)
-          : 56;
+          : 56 + (isFreeRoam && state.pov === 'third' ? pullback.current * 4 : 0);
       camera.fov += (targetFov - camera.fov) * expDampFactor(7.5, delta);
       camera.updateProjectionMatrix();
     }
@@ -923,7 +1024,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         distanceToLakeVictoria(wx, wz)
       );
     }
-  });
+  }, -0.5);
 
   return (
     <>
@@ -934,8 +1035,8 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         rotation={[-Math.PI / 2, 0, 0]}
         visible={pov !== 'first'}
       >
-        <circleGeometry args={[0.52, 16]} />
-        <meshBasicMaterial color="#05160c" transparent opacity={0.38} depthWrite={false} />
+        <circleGeometry args={[0.78, 16]} />
+        <FootShadow />
       </mesh>
       <group ref={characterRef} position={[-220, 2.5, -25]}>
         {activeGlbUrl ? (

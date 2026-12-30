@@ -3,35 +3,84 @@ import path from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createGait, poseExplorer } from '@/lib/adventure/rangerPose';
-import { spawn } from '@/lib/adventure/motor';
+import { ground, spawn } from '@/lib/adventure/motor';
 import {
   autoRigStaticHumanoidScene,
   computeHumanoidVertexSkinWeights,
   poseAutoRiggedHumanoid,
 } from '@/lib/character/autoRigHumanoid';
 
-function loadRangerGeometryFromGLB(): THREE.BufferGeometry {
-  const glbPath = path.join(process.cwd(), 'public', 'models', 'ranger.glb');
+function loadRangerGeometryFromGLB(file = 'ranger.glb'): THREE.BufferGeometry {
+  const glbPath = path.join(process.cwd(), 'public', 'models', file);
   const buf = fs.readFileSync(glbPath);
   const chunk0Len = buf.readUInt32LE(12);
   const json = JSON.parse(buf.toString('utf8', 20, 20 + chunk0Len));
   const binStart = 20 + chunk0Len + 8;
 
-  const pr = json.meshes[0].primitives[0];
-  const posAcc = json.accessors[pr.attributes.POSITION];
-  const posBv = json.bufferViews[posAcc.bufferView];
-  const posOff = binStart + (posBv.byteOffset || 0) + (posAcc.byteOffset || 0);
-
-  const positions = new Float32Array(posAcc.count * 3);
-  for (let i = 0; i < posAcc.count * 3; i++) {
-    positions[i] = buf.readFloatLE(posOff + i * 4);
+  const field = file.startsWith('ranger-field');
+  const body = json.nodes.find((node: { name: string }) => node.name === 'Ranger');
+  if (field) {
+    expect(json.nodes.some((node: { name: string }) => node.name === 'FieldKit')).toBe(true);
+    const primitive = json.meshes[body.mesh].primitives[0];
+    const uniform = json.materials[primitive.material];
+    const maps = [uniform.pbrMetallicRoughness.baseColorTexture,
+      uniform.normalTexture, uniform.pbrMetallicRoughness.metallicRoughnessTexture];
+    const sources = maps.map(map => json.textures[map.index].source);
+    expect(new Set(sources).size).toBe(3);
+    for (const source of sources) expect(json.images[source].bufferView).toBeDefined();
+    const materials = new Map<string, { baseColorFactor: number[]; metallicFactor: number }>(
+      json.materials.map((m: { name: string; pbrMetallicRoughness: object }) => [m.name, m.pbrMetallicRoughness])
+    );
+    const olive = materials.get('WaxedOlive')!.baseColorFactor;
+    expect(olive[1]).toBeGreaterThan(olive[0]);
+    expect(olive[1]).toBeLessThan(.3);
+    expect(materials.get('Brass')!.metallicFactor).toBeGreaterThan(.65);
+    expect(materials.get('Leather')!.baseColorFactor[0]).toBeLessThan(.2);
   }
+  // Normalize the assembled figure, including the separate skin, hands
+  // and hat. The removable field kit is attached after normalization.
+  const parts = field ? json.nodes.filter((n:{mesh?:number;name:string}) =>
+    n.mesh !== undefined && n.name !== 'FieldKit').map((n:{mesh:number}) => json.meshes[n.mesh])
+    : [json.meshes[0]];
+  const chunks: Float32Array[] = [];
+  for (const part of parts) for (const pr of part.primitives) {
+    const acc = json.accessors[pr.attributes.POSITION];
+    const view = json.bufferViews[acc.bufferView];
+    const offset = binStart+(view.byteOffset || 0)+(acc.byteOffset || 0);
+    const data = new Float32Array(acc.count*3);
+    for (let i=0;i<data.length;i++) data[i]=buf.readFloatLE(offset+i*4);
+    chunks.push(data);
+  }
+  const positions = new Float32Array(chunks.reduce((n,chunk)=>n+chunk.length,0));
+  let cursor=0;
+  for (const chunk of chunks) { positions.set(chunk,cursor); cursor+=chunk.length; }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   return geo;
 }
 
 describe('Automatic GPU Humanoid SkinnedMesh Rigger (ranger.glb)', () => {
+  it('plants the supporting boot and absorbs a landing without permanent drift', () => {
+    expect(computeHumanoidVertexSkinWeights(.14, .018, .1).indices[0]).toBe(11);
+    expect(computeHumanoidVertexSkinWeights(-.14, .018, .1).indices[0]).toBe(12);
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry()));
+    const rig = autoRigStaticHumanoidScene(root)!;
+    const pose = (speed: number, isJumping = false) => poseAutoRiggedHumanoid(rig, {
+      speed, isJumping, isSliding: false, stridePhase: 0, elapsedTime: 0, dt: 1 / 60,
+    });
+    for (let i = 0; i < 30; i++) pose(6);
+    const pitch = rig.rightUpLeg.rotation.x + rig.rightLeg.rotation.x + rig.rightFoot.rotation.x;
+    expect(pitch).toBeCloseTo(0, 4);
+    expect(rig.leftFoot.rotation.x).toBeGreaterThan(.1);
+    pose(6, true);
+    for (let i = 0; i < 6; i++) pose(0);
+    expect(rig.hips.position.y).toBeLessThan(rig.restHipsY - .04);
+    for (let i = 0; i < 60; i++) pose(0);
+    expect(rig.hips.position.y).toBeCloseTo(rig.restHipsY, 4);
+    expect(rig.leftFoot.rotation.x).toBeCloseTo(0, 4);
+  });
+
   it('assigns finite normalized 4-bone weights to every vertex without hat-brim or hand-thigh bleed', () => {
     // Hat brim at |x|=0.24, y=1.58 must stay 100% Head (bone 2), zero arm weight
     const brim = computeHumanoidVertexSkinWeights(0.24, 1.58, 0);
@@ -49,8 +98,8 @@ describe('Automatic GPU Humanoid SkinnedMesh Rigger (ranger.glb)', () => {
     expect(ankle.weights[0]).toBeGreaterThan(0.98);
   });
 
-  it('skins public/models/ranger.glb, lowers A-pose arms at idle, and swings limbs during sprint, jump, and slide', () => {
-    const rawGeo = loadRangerGeometryFromGLB();
+  it.each(['ranger.glb', 'ranger-field.glb', 'ranger-field-mobile.glb'])('skins %s and animates idle, sprint, jump, and slide', file => {
+    const rawGeo = loadRangerGeometryFromGLB(file);
     const mesh = new THREE.Mesh(rawGeo, new THREE.MeshStandardMaterial());
     const root = new THREE.Group();
     root.add(mesh);
@@ -69,6 +118,7 @@ describe('Automatic GPU Humanoid SkinnedMesh Rigger (ranger.glb)', () => {
 
     const rig = autoRigStaticHumanoidScene(root, 1.78);
     expect(rig).not.toBeNull();
+    expect(rig!.skeleton.bones).toHaveLength(13);
     const skinned = rig!.skinnedMeshes[0];
     expect(skinned).toBeInstanceOf(THREE.SkinnedMesh);
 
@@ -184,8 +234,28 @@ describe('Automatic GPU Humanoid SkinnedMesh Rigger (ranger.glb)', () => {
     settle();
     expect(Math.abs(gait.turn)).toBeLessThan(.001);
     player.x=6;
+    player.y=ground(player.x,player.z);
     player.facing=Math.PI/2;
     settle();
-    expect(gait.incline).toBeGreaterThan(.15);
+    expect(gait.terrain.grade).toBeGreaterThan(.15);
   });
+});
+
+it('preserves named motion channels in the compact ranger within its geometry budget', () => {
+  function profile(name: string) {
+    const b = fs.readFileSync(path.join(process.cwd(), 'public/models', name));
+    const glb = JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12)));
+    const channels: Record<string, string[]> = {};
+    let triangles = 0;
+    for (const mesh of glb.meshes) {
+      channels[mesh.name] = mesh.extras?.targetNames ?? [];
+      for (const primitive of mesh.primitives) triangles += glb.accessors[primitive.indices].count / 3;
+    }
+    return { channels, triangles, bytes: b.length };
+  }
+  const full = profile('ranger-field.glb'), mobile = profile('ranger-field-mobile.glb');
+  expect(mobile.channels).toEqual(full.channels);
+  expect(mobile.channels.Expression).toHaveLength(8);
+  expect(mobile.triangles).toBeLessThan(80000);
+  expect(mobile.bytes).toBeLessThan(.75 * full.bytes);
 });

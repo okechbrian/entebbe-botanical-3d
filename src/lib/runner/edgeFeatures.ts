@@ -1,3 +1,4 @@
+import { lane as swimLane, crossingHeight, rimDistance } from '../character/crossing';
 import type { GISEdge } from '../gis/types';
 import { getLaneWorldXZ, samplePolylineAtProgress } from '../gis/splineMath';
 import { sampleElevation } from '../gis/projection';
@@ -118,6 +119,18 @@ export function generateEdgeFeatures(edge: GISEdge): {
       z: sz,
     });
   };
+
+  // Keep the game-only swim crossing clear of land obstacles. Float a
+  // single ribbon over the water, reachable from either travel direction.
+  if (edge.id === swimLane.edge) {
+    for (let i=1; i<=9; i++) {
+      pushSeedAt(edge.id+'-swim-'+i,i/10,0,0,1);
+      const seed=seeds[seeds.length-1];
+      const d=rimDistance(seed.x,seed.z);
+      seed.y=crossingHeight(d,seed.y-.88)+(d>0?1.17:.95);
+    }
+    return { obstacles, seeds, powerUps, specimens, wildlife };
+  }
 
   // Action-packed Temple Run obstacle + guided coin-arc cadence on all trails >= 15m!
   if (edge.length >= 15) {
@@ -327,4 +340,18 @@ export function checkObstacleCollision(params: {
     return !isSliding;
   }
   return playerJumpHeight < 1.35;
+}
+
+// Only cull a beam intersecting the segment from the chase camera to
+// the ranger. The obstacle stays active for scoring and collisions.
+export function branchBlocksView(beam: { x: number; z: number }, yaw: number,
+  camera: { x: number; z: number }, player: { worldX: number; worldZ: number }) {
+  const dx = player.worldX - beam.x, dz = player.worldZ - beam.z;
+  if (dx * dx + dz * dz > 64) return false;
+  const nx = Math.sin(yaw), nz = Math.cos(yaw);
+  const cx = camera.x - beam.x, cz = camera.z - beam.z;
+  const end = dx * nx + dz * nz, start = cx * nx + cz * nz;
+  if (start * end > 0 || start === end) return false;
+  const t = start / (start - end);
+  return Math.abs((cx + t * (dx - cx)) * nz - (cz + t * (dz - cz)) * nx) < 2.5;
 }

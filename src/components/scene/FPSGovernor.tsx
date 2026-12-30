@@ -13,12 +13,13 @@ declare global {
 /**
  * 1. Registers an on-demand postcard capture helper (gl.render -> toDataURL) so WebGL can disable
  *    preserveDrawingBuffer for dramatically faster frame pacing on mobile & integrated GPUs.
- * 2. Auto-FPS Governor: quietly steps down quality to 'balanced' (Turbo 60 FPS) if frame rates dip
- *    below 38 FPS for 2.5 seconds on higher presets.
+ * 2. Auto-FPS Governor: reduces quality after sustained frames below 36 FPS.
+ * Scale only the 3D buffer under further load.
  */
 export function FPSGovernor() {
-  const { gl, scene, camera } = useThree();
+  const { gl, scene, camera, setDpr } = useThree();
   const slowAccumRef = useRef(0);
+  const level = useRef(1);
   const frameCountRef = useRef(0);
   const elapsedRef = useRef(0);
 
@@ -38,10 +39,7 @@ export function FPSGovernor() {
 
   useFrame((_, delta) => {
     const state = useGardenStore.getState();
-    if (state.quality === 'balanced') {
-      slowAccumRef.current = 0;
-      return;
-    }
+    if (document.hidden) return;
 
     frameCountRef.current += 1;
     elapsedRef.current += delta;
@@ -51,6 +49,17 @@ export function FPSGovernor() {
       frameCountRef.current = 0;
       elapsedRef.current = 0;
 
+      if (state.quality === 'balanced') {
+        slowAccumRef.current = 0;
+        const next = fps < 29 ? Math.max(.7, level.current - .1)
+          : fps > 52 ? Math.min(1, level.current + .05) : level.current;
+        if (next !== level.current) {
+          level.current = next;
+          setDpr(next);
+        }
+        return;
+      }
+      level.current = 1;
       if (fps < 36) {
         slowAccumRef.current += 0.65;
         if (slowAccumRef.current >= 2.6) {

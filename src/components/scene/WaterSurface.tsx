@@ -1,3 +1,4 @@
+import { useSwimmer } from './SwimContext';
 import { CycleContext } from './CycleContext';
 import { useContext, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -8,14 +9,24 @@ import { useGardenStore } from '@/lib/store/useGardenStore';
 // or lake gauge. The two short wavelengths fade out towards the horizon.
 export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
   const cycle=useContext(CycleContext);
+  const water=useSwimmer();
+  const pool=kind==='pool';
   const lake=kind==='lake';
   const measuredRain=useGardenStore(s=>s.weather==='rain');
   const rain=cycle?cycle.now.weather==='Rain':measuredRain;
   const surge=useGardenStore(s=>s.hydrology.lakeSurgeCm>=45);
   const uniforms=useMemo(()=>({
+    swimmerXZ:{value:new T.Vector2()},headingXZ:{value:new T.Vector2()},wakePower:{value:0},impact:{value:0},
     lightDir:{value:new T.Vector3(36,34,-12)},sunLevel:{value:1},waterTime:{value:0},chop:{value:1},scaleWave:{value:lake?1:kind==='stream'?2.6:3.4}
   }),[lake,kind]);
   useFrame((_,dt)=>{
+    if(pool && water){
+      dt=water.dt;
+      uniforms.swimmerXZ.value.set(water.x,water.z);
+      uniforms.headingXZ.value.set(Math.sin(water.yaw),Math.cos(water.yaw));
+      uniforms.wakePower.value=water.blend*(1-water.depth)*(.26+.74*Math.min(1,water.speed/2.5));
+      uniforms.impact.value=water.entry;
+    }
     if(cycle){
       const c=cycle.now;
       uniforms.lightDir.value.set(Math.cos(c.angle),c.elevation,-.15).multiplyScalar(c.night?-1:1);
@@ -26,8 +37,24 @@ export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
   });
   const waves=useMemo(()=> (s:Parameters<T.MeshStandardMaterial['onBeforeCompile']>[0])=>{
     Object.assign(s.uniforms,uniforms);
-    s.vertexShader='varying vec3 waterPos;\n'+s.vertexShader.replace('#include <begin_vertex>',
-      '#include <begin_vertex>\nwaterPos=(modelMatrix*vec4(transformed,1.)).xyz;');
+    const wake=pool?`
+      uniform vec2 swimmerXZ,headingXZ;
+      uniform float wakePower,impact;
+      float ripple(vec2 pos,float t){
+        vec2 v=pos-swimmerXZ;
+        float behind=-dot(v,headingXZ);
+        float width=abs(dot(v,vec2(-headingXZ.y,headingXZ.x)));
+        float r=length(v);
+        float crest=width-.32-.39*behind;
+        float trail=smoothstep(-.45,.55,behind)*exp(-3.8*abs(crest)-.48*max(behind,0.));
+        float ring=r-(1.-impact)*2.8;
+        return wakePower*(.125*trail*cos(crest*10.+sin(t*6.))+.058*sin(r*9.-t*7.)*exp(-1.2*r))
+          +.16*impact*cos(ring*9.)*exp(-4.*abs(ring));
+      }\n`:'';
+    s.vertexShader=wake+(pool?'uniform float waterTime;':'')+'varying vec3 waterPos;\n'+s.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nwaterPos=(modelMatrix*vec4(transformed,1.)).xyz;'+
+      (pool?'transformed.z+=ripple(waterPos.xz,waterTime);':''));
+    s.fragmentShader=wake+s.fragmentShader;
     s.fragmentShader='varying vec3 waterPos; uniform vec3 lightDir; uniform float sunLevel,waterTime,chop,scaleWave;\n'+s.fragmentShader
       .replace('#include <normal_fragment_maps>',`
         vec2 q=waterPos.xz*scaleWave;
@@ -38,7 +65,13 @@ export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
         vec2 gradient=vec2(.065,.034)*cos(a)+vec2(-.018,.072)*cos(b);
         gradient+=detail*(vec2(.048,-.028)*sin(dot(q,vec2(6.,-3.5))+waterTime*3.2+sin(b))+
           vec2(.012,.04)*sin(dot(q,vec2(4.,13.))+waterTime*4.6+cos(a)));
+        ${pool?`
+        float crest=ripple(waterPos.xz,waterTime);
+        gradient+=(vec2(ripple(waterPos.xz+vec2(.03,0.),waterTime),ripple(waterPos.xz+vec2(0.,.03),waterTime))-crest)/.03;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.96,.94),smoothstep(.023,.094,crest));
+        `:''}
         vec3 surfaceNormal=normalize(vec3(-gradient.x*chop,1.,-gradient.y*chop));
+        ${pool?'if(!gl_FrontFacing)surfaceNormal=-surfaceNormal;':''}
         normal=normalize(mat3(viewMatrix)*surfaceNormal);
         float grazing=pow(1.-clamp(dot(eyeDir,surfaceNormal),0.,1.),3.);
         float glint=pow(max(0.,dot(reflect(-eyeDir,surfaceNormal),normalize(lightDir))),92.);
@@ -46,8 +79,15 @@ export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
         totalEmissiveRadiance+=skyTint*sunLevel*(.055+.52*grazing)+mix(vec3(.4,.6,1.),vec3(1.,.83,.48),sunLevel)*glint*2.4/chop;
         diffuseColor.rgb*=.92+.12*sin(a)+.08*cos(b);
       `);
-  },[uniforms]);
-  return <meshStandardMaterial onBeforeCompile={waves}
+    if(pool)s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
+      if(!gl_FrontFacing){
+        outgoingLight=mix(vec3(.028,.23,.26),vec3(.23,.62,.59),.48+.21*sin(a)+.18*cos(b));
+        diffuseColor.a=.89;
+      }
+      #include <opaque_fragment>
+    `);
+  },[uniforms,pool]);
+  return <meshStandardMaterial onBeforeCompile={waves} customProgramCacheKey={()=>pool?'poolWake1':'lakeWave1'} side={pool?T.DoubleSide:T.FrontSide}
     color={rain||surge?'#22505c':lake?'#116379':kind==='pool'?'#268385':'#24695d'}
-    roughness={rain?.32:.21} metalness={.12} transparent={!lake} opacity={lake?1:.88}/>;
+    roughness={rain?.32:.21} metalness={.12} transparent={!lake} opacity={lake?1:pool?.73:.88}/>;
 }

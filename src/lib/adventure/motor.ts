@@ -1,3 +1,6 @@
+import { crossingHeight, crossingSpeed, rimDistance } from '../character/crossing';
+import { climbFactor, trailGrade } from '../character/trailMotion';
+import { driveRanger, strideRate } from '../character/groundMotion';
 import { gardensGIS, gardenZones, trailGraph } from '../gis/data';
 import { sampleElevation } from '../gis/projection';
 import { walkGarden } from '../gis/freeRoam';
@@ -17,7 +20,8 @@ export function ground(x:number,z:number) {
   const weight=clearingWeight(x,z);
   const local=Math.max(0, Math.min(2, (x-3)*0.24)) + Math.min(3,Math.max(0, -z-7))*.12;
   if(weight===1)return local;
-  const terrain=sampleElevation(origin.x+x,origin.z+z,gardensGIS.elevationGrid)+.12-origin.y;
+  const raw=sampleElevation(origin.x+x,origin.z+z,gardensGIS.elevationGrid)+.12;
+  const terrain=crossingHeight(rimDistance(origin.x+x,origin.z+z),raw)-origin.y;
   return local*weight+terrain*(1-weight);
 }
 export function zoneAt(x:number,z:number) {
@@ -43,7 +47,7 @@ export const step = 1/120;
 export const clamp = (a:number,b:number,c:number) => Math.max(b,Math.min(a,c));
 export const spawn = () => ({
   x:0,z:10,y:0,vx:0,vz:0,vy:0,yaw:0,pitch:.24,facing:Math.PI,
-  gliding:false,grounded:true,low:false,stride:0,travelled:0,stage:0,elapsed:0,landing:0,
+  gliding:false,grounded:true,low:false,stride:0,travelled:0,stage:0,elapsed:0,landing:0,stumble:0,
   climb:0,fromZ:0,fromY:0,toZ:0,slip:0,balancing:false,lean:0,lastBank:-12,
   clues:0,route:'',scared:0,aim:false,ready:false
 });
@@ -89,6 +93,7 @@ export function grip(p:Player) {
 export function advance(p:Player,i:Input,hydro?:ParkHydrologyState,platform?:(x:number,z:number,y:number)=>number,wings=false,flight?:{brake:boolean;windX:number;windZ:number;sky?:boolean;dash?:boolean}) {
   if(i.paused) return;
   p.elapsed+=step;
+  p.stumble=Math.max(0,p.stumble-step);
   p.landing=Math.max(0,p.landing-step);
   p.scared=Math.max(0,p.scared-step);
   const target=i.interact?grip(p):0;
@@ -104,7 +109,14 @@ export function advance(p:Player,i:Input,hydro?:ParkHydrologyState,platform?:(x:
     const rise=smooth(Math.min(1,p.climb/.72));
     const pull=smooth(Math.max(0,(p.climb-.54)/.46));
     p.y=p.fromY+(deck-p.fromY)*rise;
-    p.z=p.fromZ+(p.toZ-p.fromZ)*pull;
+    // Close the gap and square the shoulders before the palms take weight.
+    const direction=p.toZ>-13?-1:1;
+    const hold=p.toZ-direction*(.85+.39);
+    const reach=smooth(Math.min(1,p.climb/.24));
+    const approach=p.fromZ+(hold-p.fromZ)*reach;
+    const yaw=direction===1?0:Math.PI;
+    p.facing+=Math.atan2(Math.sin(yaw-p.facing),Math.cos(yaw-p.facing))*reach;
+    p.z=approach+(p.toZ-approach)*pull;
     if(p.climb===1){
       p.climb=0;p.grounded=true;p.landing=.23;
       if(p.toZ>-13 && p.stage===3)p.stage=4;
@@ -127,22 +139,29 @@ export function advance(p:Player,i:Input,hydro?:ParkHydrologyState,platform?:(x:
   const b=i.forward+pressed('KeyW')-pressed('KeyS');
   const under=overlaps(p.x,p.z,branch,radius);
   p.low=i.crouch || (under && p.y<1.46);
+  const rim=rimDistance(origin.x+p.x,origin.z+p.z);
+  if(rim>-.75){p.low=false;i.jump=false;}
   const fast=i.sprint||pressed('ShiftLeft')||pressed('ShiftRight');
-  const speed=flight?.sky?(fast&&flight.dash?5.25:3):flight?(fast?9.5:7):p.aim?1.25:p.balancing?1.85:p.low?1.9:pressed('KeyQ')?1.65:fast?7:4;
+  const desired=flight?.sky?(fast&&flight.dash?5.25:3):flight?(fast?9.5:7):p.aim?1.25:p.balancing?1.85:p.low?1.9:pressed('KeyQ')?1.65:fast?7:4;
+  const speed=flight ? desired : crossingSpeed(rim,desired);
   const scale=speed/Math.max(1,Math.hypot(a,b));
   const s=Math.sin(p.yaw), c=Math.cos(p.yaw);
   const forward=flight?(flight.brake?0:Math.max(0,1+Math.min(0,b))*speed):b*scale;
   const lateral=flight?Math.max(-1,Math.min(1,a))*5:a*scale;
   const dx=c*lateral+s*forward+(flight?.windX??0),dz=s*lateral-c*forward+(flight?.windZ??0);
-  // Short braking step on release, gentler drive into a sprint. Retain
-  // mid-air momentum and keep the precision controls on the log.
-  const response=p.balancing?18:!dx&&!dz?23:speed>5?12:18;
-  const ease=1-Math.exp(-step*(p.grounded?response:6));
-  p.vx+=(dx-p.vx)*ease;
-  p.vz+=(dz-p.vz)*ease;
-  if(dx||dz) {
-    const turn=Math.atan2(dx,dz)-p.facing;
-    p.facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-step*16));
+  if(p.grounded && !flight && !p.balancing && !p.low && !p.aim) {
+    const effort = rim<-.75 && Math.abs(p.y-ground(p.x,p.z)) < .12
+      ? climbFactor(trailGrade(ground,p.x,p.z,dx,dz)) : 1;
+    driveRanger(p,dx*effort,dz*effort,step,Boolean(fast));
+  } else {
+    const response=p.low?26:p.balancing?18:!dx&&!dz?23:speed>5?12:18;
+    const ease=1-Math.exp(-step*(p.grounded?response:6));
+    p.vx+=(dx-p.vx)*ease;
+    p.vz+=(dz-p.vz)*ease;
+    if(dx||dz) {
+      const turn=Math.atan2(dx,dz)-p.facing;
+      p.facing+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-step*16));
+    }
   }
   if(!wings||p.low||p.aim||p.grounded)p.gliding=false;
   else if(i.jump)p.gliding=!p.gliding;
@@ -159,12 +178,18 @@ export function advance(p:Player,i:Input,hydro?:ParkHydrologyState,platform?:(x:
   }
   if(!solid(x,p.y,p.z,radius,height)) p.x=x;
   if(!solid(p.x,p.y,z,radius,height)) p.z=z;
+  // A blocked axis cannot store a sprint for the next opening.
+  if(p.grounded){
+    const impact=Math.hypot(p.vx,p.vz);
+    if(Math.abs(p.x-oldX)<1e-9)p.vx=0;
+    if(Math.abs(p.z-oldZ)<1e-9)p.vz=0;
+    if(impact>3.5 && Math.hypot(p.vx,p.vz)<.35)p.stumble=.14;
+  }
   const travel=Math.hypot(p.x-oldX,p.z-oldZ);
   if(p.grounded){
     p.travelled+=travel;
     // Lengthen steps at speed. The same phase triggers the footfall audio.
-    const run=clamp((travel/step-3)/4,0,1);
-    p.stride+=travel*(p.low?4.45:3.65-run*1.17);
+    if(rim<=0)p.stride+=travel*(p.low?4.45:strideRate(travel/step));
   }
   if(bank(oldX,oldZ) && p.y===deck)p.lastBank=oldZ> -16.5?-12:-21;
   p.balancing=Math.abs(p.x)<1 && logSpan(p.z)&&p.y>=deck&&p.grounded;
@@ -205,10 +230,10 @@ export function advance(p:Player,i:Input,hydro?:ParkHydrologyState,platform?:(x:
 }
 
 // Probe a camera-sized volume along the orbit arm, including terrain.
-export function cameraReach(p:Player,eye:number) {
-  const x=-Math.sin(p.yaw)*Math.cos(p.pitch),z=Math.cos(p.yaw)*Math.cos(p.pitch);
+export function cameraReach(p:Player,eye:number,pitch=p.pitch) {
+  const x=-Math.sin(p.yaw)*Math.cos(pitch),z=Math.cos(p.yaw)*Math.cos(pitch);
   for(let n=1;n<=48;n++) {
-    const d=n*.1,px=p.x+x*d,pz=p.z+z*d,py=eye+Math.sin(p.pitch)*d;
+    const d=n*.1,px=p.x+x*d,pz=p.z+z*d,py=eye+Math.sin(pitch)*d;
     if(py<ground(px,pz)+.22 || solid(px,py-.2,pz,.2,.4)) return (n-1)*.1;
   }
   return 4.8;

@@ -5,9 +5,11 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { gardensGIS, trailGraph } from '@/lib/gis/data';
 import {
+  branchBlocksView,
   computeWildlifeLaneOffset,
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
+import { crossingHeight, rimDistance } from '@/lib/character/crossing';
 import { liveTraversalSnapshot } from '@/lib/runner/inputPhysics';
 import { useGardenStore, type PowerUpKind } from '@/lib/store/useGardenStore';
 import { expDampFactor, LANE_WIDTH_METERS, samplePolylineAtProgress } from '@/lib/gis/splineMath';
@@ -34,6 +36,7 @@ const WIND_STREAK_OFFSETS: [number, number, number][] = [
 
 export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
   const { camera } = useThree();
+  const beams = useRef(new Set<THREE.Group>());
   const mode = useGardenStore((s) => s.mode);
   const currentEdgeId = useGardenStore((s) => s.currentEdgeId);
   const forward = useGardenStore((s) => s.forward);
@@ -120,6 +123,10 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
       if (speedLinesRef.current) speedLinesRef.current.visible = false;
       return;
     }
+    for (const beam of beams.current) {
+      beam.visible = state.pov !== 'third' ||
+        !branchBlocksView(beam.position, beam.rotation.y, camera.position, liveTraversalSnapshot);
+    }
     gameplayTimeRef.current += dt;
     const t = gameplayTimeRef.current;
 
@@ -183,7 +190,8 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
       const chasing =
         state.mode === 'runner' &&
         state.runnerState === 'playing' &&
-        state.chaserRemaining > 0.05;
+        state.chaserRemaining > 0.05 &&
+        rimDistance(liveTraversalSnapshot.worldX,liveTraversalSnapshot.worldZ)<0;
       chaserTroopRef.current.visible = chasing;
       if (chasing) {
         // Sit 1.05m - 2.15m right behind the ranger's boots so all 3 monkeys are clearly visible in mobile & desktop chase frame!
@@ -194,7 +202,7 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
         const fz = Math.cos(heading);
         const cx = liveTraversalSnapshot.worldX - fx * followDist;
         const cz = liveTraversalSnapshot.worldZ - fz * followDist;
-        const baseY = sampleElevation(cx, cz, gardensGIS.elevationGrid) + 0.12;
+        const baseY = crossingHeight(rimDistance(cx,cz),sampleElevation(cx, cz, gardensGIS.elevationGrid) + 0.12);
         chaserTroopRef.current.position.set(cx, baseY, cz);
         chaserTroopRef.current.rotation.set(0, heading, 0);
         chaserTroopRef.current.children.forEach((m, idx) => {
@@ -287,6 +295,12 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
               if (obs.kind === 'low_branch') {
                 return (
                   <group
+                    ref={beam => {
+                      if (!beam) return;
+                      const active = beams.current;
+                      active.add(beam);
+                      return () => { active.delete(beam); };
+                    }}
                     key={obs.id}
                     position={[obs.x, obs.y, obs.z]}
                     rotation={[0, obs.heading, 0]}

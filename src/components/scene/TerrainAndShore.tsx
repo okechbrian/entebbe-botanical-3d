@@ -1,5 +1,6 @@
 'use client';
 
+import { useGardenSurfaces } from '@/components/scene/useGardenSurfaces';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -37,6 +38,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
   const satelliteEnabled = useGardenStore((s) => s.satelliteEnabled);
 
   const textures = useMemo(() => getProceduralTextures(), []);
+  const { soil, grit, grass } = useGardenSurfaces();
   const satelliteTexture = useTexture('/textures/entebbe-satellite.jpg');
   const waterMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const waterMeshRef = useRef<THREE.Mesh | null>(null);
@@ -97,10 +99,15 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
       colors[i * 3 + 2] = color.b;
     }
 
+    // The satellite overlay needs the original, unscaled UV coordinates.
+    if (!satelliteEnabled) {
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * width / 5, uv.getY(i) * depth / 5);
+    }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     return geo;
-  }, [quality]);
+  }, [quality, satelliteEnabled]);
 
   useEffect(() => {
     return () => {
@@ -301,7 +308,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
   );
   const terrainRoughness = 0.89 - wetnessNorm * 0.42;
   const murramRoughness = 0.88 - wetnessNorm * 0.56;
-  const murramTint = wetnessNorm > 0.62 ? '#9e5934' : wetnessNorm > 0.35 ? '#b86b40' : '#c87a4b';
+  const murramTint = new THREE.Color().setScalar(1.12 - .56 * wetnessNorm);
 
   return (
     <group>
@@ -311,16 +318,32 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
           <meshStandardMaterial
             key="sat-mat"
             map={satelliteTexture}
-            bumpMap={textures.murramBump}
-            bumpScale={0.075}
+            bumpMap={grass}
+            bumpScale={0.045}
+            onBeforeCompile={shader => {
+              // Keep the GIS mosaic at world scale, adding texture only near the camera.
+              shader.uniforms.tileCount = { value: new THREE.Vector2(
+                (satelliteMeta.maxX - satelliteMeta.minX) / 5,
+                (satelliteMeta.maxZ - satelliteMeta.minZ) / 5
+              ) };
+              shader.vertexShader = 'uniform vec2 tileCount;\n' + shader.vertexShader.replace(
+                '#include <uv_vertex>', '#include <uv_vertex>\nvBumpMapUv *= tileCount;');
+              shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+                #include <map_fragment>
+                vec3 detail = texture2D(bumpMap, vBumpMapUv).rgb;
+                float nearby = 1.0 - smoothstep(12.0, 52.0, length(vViewPosition));
+                diffuseColor.rgb *= mix(vec3(1.), clamp(detail * vec3(9.,6.,28.), .38, 1.85), .65 * nearby);
+              `);
+            }}
             roughness={terrainRoughness}
             metalness={wetnessNorm * 0.08}
           />
         ) : (
           <meshStandardMaterial
             key="turf-mat"
-            map={textures.grassMap}
-            bumpMap={textures.murramBump}
+            map={grass}
+            color={new THREE.Color(4, 3.4, 6)}
+            bumpMap={grass}
             bumpScale={0.09}
             vertexColors
             roughness={terrainRoughness}
@@ -333,13 +356,25 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
       {batchedTrails.murram && (
         <mesh geometry={batchedTrails.murram} receiveShadow>
           <meshStandardMaterial
-            map={textures.murramMap}
-            bumpMap={textures.murramBump}
-            bumpScale={0.11}
+            map={soil}
+            bumpMap={grit}
+            bumpScale={0.055}
+            onBeforeCompile={shader => {
+              // Break up the cut edge of the trail with granular, irregular shoulders.
+              shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+                #include <map_fragment>
+                float grain = texture2D(bumpMap, vBumpMapUv * 2.7).r;
+                float edgeDist = min(vMapUv.x, 1.0 - vMapUv.x);
+                float shoulder = smoothstep(0.0, .12, edgeDist + .13 * (grain - .65));
+                diffuseColor.rgb *= mix(vec3(.61,.81,.52), vec3(1.), shoulder) * (.7 + .6 * grain);
+                diffuseColor.a *= smoothstep(0.0, .06, edgeDist + .1 * (grain - .66));
+              `);
+            }}
             color={murramTint}
             roughness={murramRoughness}
             metalness={wetnessNorm * 0.14}
-            transparent={satelliteEnabled}
+            transparent
+            alphaTest={.05}
             opacity={satelliteEnabled ? 0.92 : 1}
           />
         </mesh>

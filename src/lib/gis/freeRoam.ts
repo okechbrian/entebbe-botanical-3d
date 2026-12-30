@@ -45,7 +45,7 @@ export function walkGarden(x: number, z: number, ux: number, uz: number,
   const ahead = roamSurface(x + dx, z + dz, hydro);
   const water = ahead.surface === 'deep_water';
   const wading = ground.surface === 'shallow_water';
-  if (!ahead.blocked) return { x: x + dx, z: z + dz, speed: distance / (delta || 1), water, wading };
+  if (!ahead.blocked) return { x: x + dx, z: z + dz, speed: Math.hypot(dx, dz) / (delta || 1), water, wading };
   // Slide along the perimeter, including when a component is exactly zero.
   if (dx && !roamSurface(x + dx, z, hydro).blocked)
     return { x: x + dx, z, speed: Math.abs(dx) / delta, water, wading };

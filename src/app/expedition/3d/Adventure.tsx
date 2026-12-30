@@ -188,7 +188,7 @@ export default function Adventure({active}:{active:boolean}) {
   const hintRef=useRef('');
   const report=useCallback((n:number,c:boolean,h:string)=>{
     setStage(n);setLow(c);setHint(h);hintRef.current=h;setAim(p.aim);
-    if(p.elapsed>7)setIntro(false);
+    if(p.elapsed>7 || p.travelled>.55)setIntro(false);
     setTask(guide(book,p));
     setReward(book.celebrate>0 && book.prize ? chapters[book.prize].note : '');
     savePaths();
@@ -450,9 +450,9 @@ export default function Adventure({active}:{active:boolean}) {
         <div><small>Hidden wings · {found}/5</small><p>{wings[secrets.prize].find}{finaleOpen?' · The curator’s song unlocked':''}{!wingsSaved?' · This visit only':''}</p></div>
         <button onClick={()=>{openJournal(true);stop(true);}}>View find</button>
       </div>}
-      {!trail&&!paths.active&&!aim&&intro&&pages.size===0&&forest&&<div className="discovery">
+      {!trail&&!paths.active&&!aim&&intro&&pages.size===0&&forest&&<div className="discovery fieldbook-intro">
         <small>THE LOST FIELDBOOK</small>
-        <p>The wind scattered five pages. Follow the gold diamonds to recover the ranger’s story in any order.</p>
+        <p>Follow the gold diamonds to find five scattered pages in any order.</p>
       </div>}
       {!trail&&!paths.active&&!aim && (reward || !bookSaved)&&<div className="discovery" role="status">
         <small>{pages.size===5?'FIELDBOOK COMPLETE':'THE LOST FIELDBOOK · '+pages.size+' / 5'}</small>
