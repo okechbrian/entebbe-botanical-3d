@@ -16,6 +16,7 @@ import { SwimContext, DiveControl } from './SwimContext';
 import { SwimCrossing } from './SwimCrossing';
 import { TerrainAndShore } from './TerrainAndShore';
 import { ParkLandmarks } from './ParkLandmarks';
+import { UgandanWildlife3D } from './UgandanWildlife3D';
 import { FloodHazards3D } from './FloodHazards3D';
 import { BotanicalFoliage } from './BotanicalFoliage';
 import { ExplorerCharacter } from './ExplorerCharacter';
@@ -155,21 +156,22 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
       <FloodHazards3D />
       <RouteGuidanceRibbon />
       <BotanicalFoliage adventure={Boolean(children)} />
+      <UgandanWildlife3D isNight={atm.isNight} isRain={isRain} />
       <WeatherAndShoreEffects />
       <RunnerEntities collectedSeedIds={collectedSeedIds} />
       {children ?? <ExplorerCharacter collectedSeedIds={collectedSeedIds} />}
       <group visible={!solo}><RemotePlayers /></group>
       <InteractiveMarkers />
 
-      {/* Multi-Pass Bloom & Vignette strictly on Ultra preset for 60 FPS mobile/laptop speed */}
-      {!compact && !children && isUltra && (
+      {/* Luminous Backlit Mist Bloom & Vignette on High and Ultra desktop presets */}
+      {!compact && !children && quality !== 'balanced' && (
         <EffectComposer>
           <Bloom
-            intensity={timeOfDay === 'sunset' ? 0.5 : 0.32}
-            luminanceThreshold={0.82}
-            luminanceSmoothing={0.25}
+            intensity={timeOfDay === 'sunset' ? 0.56 : 0.42}
+            luminanceThreshold={0.76}
+            luminanceSmoothing={0.28}
           />
-          <Vignette eskil={false} offset={0.22} darkness={0.35} />
+          <Vignette eskil={false} offset={0.22} darkness={0.32} />
         </EffectComposer>
       )}
       </CycleContext.Provider>

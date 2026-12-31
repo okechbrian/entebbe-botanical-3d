@@ -67,6 +67,22 @@ export interface EdgeWildlife {
   baseY: number;
 }
 
+export interface EdgeBoostRamp {
+  id: string;
+  edgeId: string;
+  lane: -1 | 0 | 1;
+  rampProgress: number;
+  ringProgress: number;
+  rampX: number;
+  rampY: number;
+  rampZ: number;
+  rampHeading: number;
+  ringX: number;
+  ringY: number;
+  ringZ: number;
+  ringHeading: number;
+}
+
 function hashString(str: string): number {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -95,12 +111,14 @@ export function generateEdgeFeatures(edge: GISEdge): {
   powerUps: EdgePowerUp[];
   specimens: EdgeSpecimen[];
   wildlife: EdgeWildlife[];
+  boostRamps: EdgeBoostRamp[];
 } {
   const obstacles: EdgeObstacle[] = [];
   const seeds: EdgeSeed[] = [];
   const powerUps: EdgePowerUp[] = [];
   const specimens: EdgeSpecimen[] = [];
   const wildlife: EdgeWildlife[] = [];
+  const boostRamps: EdgeBoostRamp[] = [];
   const rand = createRng(hashString(edge.id) + 1898);
   const ALL_LANES: (-1 | 0 | 1)[] = [-1, 0, 1];
 
@@ -129,7 +147,7 @@ export function generateEdgeFeatures(edge: GISEdge): {
       const d=rimDistance(seed.x,seed.z);
       seed.y=crossingHeight(d,seed.y-.88)+(d>0?1.17:.95);
     }
-    return { obstacles, seeds, powerUps, specimens, wildlife };
+    return { obstacles, seeds, powerUps, specimens, wildlife, boostRamps };
   }
 
   // Action-packed Temple Run obstacle + guided coin-arc cadence on all trails >= 15m!
@@ -294,6 +312,69 @@ export function generateEdgeFeatures(edge: GISEdge): {
         baseY,
       });
     }
+
+    // Spawn kinetic mossy fallen-log boost ramps + glowing canopy woven-vine glide portal rings on edges >= 34m
+    if (edge.length >= 34) {
+      const rampRand = createRng(hashString(edge.id) + 4099);
+      // Search candidate positions in [0.22, 0.50] to pick the cleanest spot away from obstacles
+      let bestP = 0.34;
+      let bestClearance = -1;
+      for (let c = 0; c < 6; c++) {
+        const candP = 0.22 + (c / 5) * 0.28;
+        let minDist = Infinity;
+        for (const obs of obstacles) {
+          const d = Math.abs(obs.progress - candP) * edge.length;
+          if (d < minDist) minDist = d;
+        }
+        if (minDist > bestClearance) {
+          bestClearance = minDist;
+          bestP = candP;
+        }
+      }
+
+      // Pick a lane that isn't directly blocked by a nearby termite mound
+      const blockedNearRamp = new Set<number>();
+      for (const obs of obstacles) {
+        if (Math.abs(obs.progress - bestP) * edge.length < 4.5 && obs.kind === 'termite_mound') {
+          obs.lanes.forEach((l) => blockedNearRamp.add(l));
+        }
+      }
+      const openLanes = ALL_LANES.filter((l) => !blockedNearRamp.has(l));
+      const rampLane = openLanes[Math.floor(rampRand() * openLanes.length)] ?? 0;
+
+      const ringProgress = Math.min(0.86, bestP + 13.2 / edge.length);
+      const rampSample = samplePolylineAtProgress(edge.points, bestP);
+      const [rx, rz] = getLaneWorldXZ(rampSample, rampLane);
+      const ry = sampleElevation(rx, rz, gardensGIS.elevationGrid);
+
+      const ringSample = samplePolylineAtProgress(edge.points, ringProgress);
+      const [gx, gz] = getLaneWorldXZ(ringSample, rampLane);
+      const gy = sampleElevation(gx, gz, gardensGIS.elevationGrid) + 3.55;
+
+      boostRamps.push({
+        id: `${edge.id}-ramp-0`,
+        edgeId: edge.id,
+        lane: rampLane,
+        rampProgress: bestP,
+        ringProgress,
+        rampX: rx,
+        rampY: ry,
+        rampZ: rz,
+        rampHeading: rampSample.heading,
+        ringX: gx,
+        ringY: gy,
+        ringZ: gz,
+        ringHeading: ringSample.heading,
+      });
+
+      // Aerial 3-seed golden glide arc rising from the ramp right through the woven-vine ring
+      const aerialFracs = [0.35, 0.68, 1.0];
+      const aerialHeights = [2.65, 3.45, 3.55];
+      for (let k = 0; k < aerialFracs.length; k++) {
+        const sp = bestP + (ringProgress - bestP) * aerialFracs[k];
+        pushSeedAt(`${edge.id}-glide-seed-${k}`, sp, rampLane, rampLane, aerialHeights[k]);
+      }
+    }
   } else {
     // Short connector trails (< 15m): crisp 4-5 seed sprint ribbon so there are zero empty stretches!
     const count = Math.max(3, Math.floor(edge.length / 2.4));
@@ -304,7 +385,7 @@ export function generateEdgeFeatures(edge: GISEdge): {
     }
   }
 
-  return { obstacles, seeds, powerUps, specimens, wildlife };
+  return { obstacles, seeds, powerUps, specimens, wildlife, boostRamps };
 }
 
 const edgeCache = new Map<string, ReturnType<typeof generateEdgeFeatures>>();
@@ -340,6 +421,32 @@ export function checkObstacleCollision(params: {
     return !isSliding;
   }
   return playerJumpHeight < 1.35;
+}
+
+export function checkBoostRampHit(params: {
+  ramp: EdgeBoostRamp;
+  edgeLength: number;
+  progress: number;
+  lanePos: number;
+  playerJumpHeight: number;
+}): boolean {
+  const { ramp, edgeLength, progress, lanePos, playerJumpHeight } = params;
+  const distAlong = Math.abs(progress - ramp.rampProgress) * edgeLength;
+  if (distAlong > 1.45) return false;
+  if (Math.abs(lanePos - ramp.lane) > 0.68) return false;
+  return playerJumpHeight < 0.95;
+}
+
+export function checkVineRingHit(params: {
+  ramp: EdgeBoostRamp;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+}): boolean {
+  const { ramp, worldX, worldY, worldZ } = params;
+  const horiz = Math.hypot(worldX - ramp.ringX, worldZ - ramp.ringZ);
+  if (horiz > 2.25) return false;
+  return Math.abs(worldY + 1.05 - ramp.ringY) <= 1.85;
 }
 
 // Only cull a beam intersecting the segment from the chase camera to

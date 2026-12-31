@@ -4,6 +4,7 @@ import {advance,controls,spawn} from '../src/lib/adventure/motor';
 import {order,site} from '../src/lib/adventure/fieldbook';
 import {leafClump} from '../src/lib/geometry/understory';
 import {createHardwoodCanopyGeometry, createMultiLobeCanopyGeometry,createPalmCrownGeometry} from '../src/lib/geometry/botanicalGeometries';
+import {buildUgandanWildlifePlacements} from '../src/components/scene/UgandanWildlife3D';
 
 it('keeps the same bounded plant patches across approaches to all five field sites',()=>{
   for(const id of order){
@@ -48,4 +49,18 @@ it('uses longer sprint strides and stops footfalls when the ranger is blocked',(
     return p.travelled/phase;
   }
   expect(move(true)).toBeGreaterThan(move(false));
+});
+
+it('builds finite Ugandan wildlife & rainforest god-ray placements across Entebbe Botanical Gardens',()=>{
+  const w=buildUgandanWildlifePlacements();
+  expect(w.turacos.length).toBeGreaterThanOrEqual(6);
+  expect(w.cranes.length).toBeGreaterThanOrEqual(4);
+  expect(w.vervets.length).toBeGreaterThanOrEqual(6);
+  expect(w.colobus.length).toBeGreaterThanOrEqual(4);
+  expect(w.crocodiles.length).toBeGreaterThanOrEqual(3);
+  expect(w.monitors.length).toBeGreaterThanOrEqual(2);
+  expect(w.sunShafts.length).toBeGreaterThanOrEqual(10);
+  for(const pt of [...w.vervets,...w.colobus,w.marabou,...w.monitors,...w.sunShafts]){
+    expect(pt.every(Number.isFinite)).toBe(true);
+  }
 });

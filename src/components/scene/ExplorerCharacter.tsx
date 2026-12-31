@@ -27,7 +27,9 @@ import {
   samplePolylineAtProgress,
 } from '@/lib/gis/splineMath';
 import {
+  checkBoostRampHit,
   checkObstacleCollision,
+  checkVineRingHit,
   computeWildlifeLaneOffset,
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
@@ -115,6 +117,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const rightArmRef = useRef<THREE.Group>(null);
   const torsoRef = useRef<THREE.Group>(null);
   const shieldAuraRef = useRef<THREE.Mesh>(null);
+  const gliderWingRef = useRef<THREE.Group>(null);
 
   // Smooth physics state refs (avoid React re-renders at 60fps)
   const resetTraversal = useRef(false);
@@ -124,6 +127,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const jumpVelRef = useRef(0);
   const jumpBufferRef = useRef(0);
   const slideTimerRef = useRef(0);
+  const canopyGlideTimerRef = useRef(0);
   const groundShadowRef = useRef<THREE.Mesh>(null);
   const lastJumpNonce = useRef(0);
   const lastSlideNonce = useRef(0);
@@ -233,6 +237,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
         jumpHeightRef.current = 0;
         jumpVelRef.current = 0;
         slideTimerRef.current = 0;
+        canopyGlideTimerRef.current = 0;
         lanePosRef.current = 0;
         resetTraversal.current = true;
         launchTime.current = 0;
@@ -319,20 +324,33 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     if (state.slideNonce !== lastSlideNonce.current) {
       lastSlideNonce.current = state.slideNonce;
       slideTimerRef.current = RUNNER_PHYSICS.SLIDE_DURATION_SEC;
+      canopyGlideTimerRef.current = 0;
       if (jumpHeightRef.current > 0.15) {
         jumpVelRef.current = Math.min(jumpVelRef.current, RUNNER_PHYSICS.FAST_FALL_VELOCITY);
       }
     }
 
+    if (canopyGlideTimerRef.current > 0) {
+      canopyGlideTimerRef.current = Math.max(0, canopyGlideTimerRef.current - delta);
+    }
+
     if (jumpHeightRef.current > 0 || jumpVelRef.current > 0) {
       jumpHeightRef.current += jumpVelRef.current * delta;
-      // Snappy asymmetric Temple Run gravity: crisp rise, fast non-floaty descent!
-      const activeGravity =
-        jumpVelRef.current > 0 ? RUNNER_PHYSICS.GRAVITY : RUNNER_PHYSICS.FALL_GRAVITY;
+      // Snappy asymmetric Temple Run gravity, switching to floaty canopy leaf-kite glide after ramp launches!
+      const isGliding = canopyGlideTimerRef.current > 0 && jumpVelRef.current <= 0;
+      const activeGravity = isGliding
+        ? 7.5
+        : jumpVelRef.current > 0
+          ? RUNNER_PHYSICS.GRAVITY
+          : RUNNER_PHYSICS.FALL_GRAVITY;
       jumpVelRef.current -= activeGravity * delta;
+      if (isGliding && jumpVelRef.current < -2.25) {
+        jumpVelRef.current = -2.25;
+      }
       if (jumpHeightRef.current <= 0) {
         jumpHeightRef.current = 0;
         jumpVelRef.current = 0;
+        canopyGlideTimerRef.current = 0;
       }
     }
     if (slideTimerRef.current > 0) {
@@ -601,7 +619,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     const wet = rim > -.65;
     if (wet) {
       pose.resetTraversal = true;
-      jumpHeightRef.current = jumpVelRef.current = jumpBufferRef.current = slideTimerRef.current = 0;
+      jumpHeightRef.current = jumpVelRef.current = jumpBufferRef.current = slideTimerRef.current = canopyGlideTimerRef.current = 0;
     }
     const groundY = crossingHeight(rim,trailHeight(wx, wz)) + benchSeatLift + lakeLift(rim,state.hydrology.waterLevelY);
     const surgeLift = !wet && state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
@@ -708,6 +726,23 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
           shieldAuraRef.current.rotation.y += delta * 1.8;
         }
       }
+      if (gliderWingRef.current) {
+        const showGlider =
+          state.pov !== 'first' &&
+          state.mode === 'runner' &&
+          canopyGlideTimerRef.current > 0 &&
+          jumpHeightRef.current > 0.32;
+        gliderWingRef.current.visible = showGlider;
+        if (showGlider) {
+          const bank = THREE.MathUtils.clamp(-(targetLane - lanePosRef.current) * 0.45, -0.45, 0.45);
+          const pitch = THREE.MathUtils.clamp(-jumpVelRef.current * 0.022, -0.24, 0.24);
+          gliderWingRef.current.rotation.set(
+            pitch,
+            0,
+            bank + Math.sin(gameplayTimeRef.current * 8.5) * 0.045
+          );
+        }
+      }
       if (groundShadowRef.current) {
         groundShadowRef.current.visible = !wet && state.pov !== 'first';
         groundShadowRef.current.position.set(wx, groundY + 0.03, wz);
@@ -722,9 +757,48 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     }
 
     if (state.mode === 'runner' && state.runnerState === 'playing') {
-      const { obstacles, seeds, powerUps, specimens = [], wildlife } = getEdgeFeatures(activeEdge);
+      const { obstacles, seeds, powerUps, specimens = [], wildlife, boostRamps = [] } = getEdgeFeatures(activeEdge);
       const isSliding = slideTimerRef.current > 0;
       const hasSurge = state.surgeRemaining > 0;
+
+      // Mossy Fallen-Log Boost Ramp Launch & Woven-Vine Canopy Glide Portal Rings
+      for (const ramp of boostRamps) {
+        const launchKey = `${ramp.id}-launch`;
+        if (
+          !collectedSeedIds.current.has(launchKey) &&
+          checkBoostRampHit({
+            ramp,
+            edgeLength: activeEdge.length,
+            progress: storedProgress,
+            lanePos: lanePosRef.current,
+            playerJumpHeight: jumpHeightRef.current,
+          })
+        ) {
+          collectedSeedIds.current.add(launchKey);
+          jumpVelRef.current = 16.6;
+          slideTimerRef.current = 0;
+          canopyGlideTimerRef.current = 1.95;
+          graceTimerRef.current = Math.max(graceTimerRef.current, 0.55);
+          soundscape.playPowerUp();
+          state.recordStunt(75, '🚀 LOG RAMP LAUNCH!');
+        }
+
+        const ringKey = `${ramp.id}-ring`;
+        if (
+          !collectedSeedIds.current.has(ringKey) &&
+          checkVineRingHit({
+            ramp,
+            worldX: wx,
+            worldY: wy,
+            worldZ: wz,
+          })
+        ) {
+          collectedSeedIds.current.add(ringKey);
+          canopyGlideTimerRef.current = Math.max(canopyGlideTimerRef.current, 0.65);
+          soundscape.playPowerUp();
+          state.recordStunt(150, '🌿 CANOPY VINE RING!');
+        }
+      }
 
       for (const obs of obstacles) {
         const signedDistance = (obs.progress - storedProgress) * activeEdge.length * (activeForward ? 1 : -1);
@@ -952,10 +1026,11 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
     if (camera instanceof THREE.PerspectiveCamera) {
       const surgeFov = state.mode === 'runner' && state.surgeRemaining > 0 ? 5.5 : 0;
+      const glideFov = state.mode === 'runner' && canopyGlideTimerRef.current > 0 ? 4.2 : 0;
       const slideFov = state.mode === 'runner' && slideTimerRef.current > 0 ? 2.5 : 0;
       const targetFov =
         state.mode === 'runner'
-          ? Math.min(76, 63 + Math.max(0, speed - 13.5) * 0.85 + surgeFov + slideFov)
+          ? Math.min(78, 63 + Math.max(0, speed - 13.5) * 0.85 + surgeFov + glideFov + slideFov)
           : 56 + (isFreeRoam && state.pov === 'third' ? pullback.current * 4 : 0);
       camera.fov += (targetFov - camera.fov) * expDampFactor(7.5, delta);
       camera.updateProjectionMatrix();
@@ -1076,6 +1151,69 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
             shieldAuraRef={shieldAuraRef}
           />
         )}
+
+        {/* Canopy Leaf-Kite Glider Wing + Twin Vine Tow-Lines (activates on Mossy Log Ramp launches!) */}
+        <group ref={gliderWingRef} position={[0, 2.38, 0.06]} visible={false}>
+          {/* Swept Equatorial Marigold-Orange Delta Canopy Wing (left & right swept sails) */}
+          <mesh position={[-0.78, 0.08, -0.18]} rotation={[0.08, 0.34, -0.16]} castShadow>
+            <boxGeometry args={[1.65, 0.045, 0.92]} />
+            <meshStandardMaterial
+              color="#f97316"
+              emissive="#c2410c"
+              emissiveIntensity={0.45}
+              roughness={0.38}
+            />
+          </mesh>
+          <mesh position={[0.78, 0.08, -0.18]} rotation={[0.08, -0.34, 0.16]} castShadow>
+            <boxGeometry args={[1.65, 0.045, 0.92]} />
+            <meshStandardMaterial
+              color="#f97316"
+              emissive="#c2410c"
+              emissiveIntensity={0.45}
+              roughness={0.38}
+            />
+          </mesh>
+          {/* Golden-Yellow Sunlit Leading Center Nose & Tail Spine */}
+          <mesh position={[0, 0.16, 0.35]} rotation={[Math.PI / 2, 0, 0]}>
+            <coneGeometry args={[0.42, 0.92, 4]} />
+            <meshStandardMaterial
+              color="#fbbf24"
+              emissive="#d97706"
+              emissiveIntensity={0.4}
+              roughness={0.34}
+            />
+          </mesh>
+          {/* Botanical Leaf-Green Accent Wingtip Ribs */}
+          {[-1.42, 1.42].map((wxOff, wi) => (
+            <mesh
+              key={wi}
+              position={[wxOff, -0.02, -0.42]}
+              rotation={[0.08, wi === 0 ? 0.34 : -0.34, wi === 0 ? -0.18 : 0.18]}
+            >
+              <boxGeometry args={[0.42, 0.052, 0.72]} />
+              <meshStandardMaterial
+                color="#22c55e"
+                emissive="#15803d"
+                emissiveIntensity={0.35}
+                roughness={0.45}
+              />
+            </mesh>
+          ))}
+          {/* Bamboo Cross-Spreader Bar */}
+          <mesh position={[0, 0.02, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.028, 0.028, 2.35, 6]} />
+            <meshStandardMaterial color="#d4a359" roughness={0.68} />
+          </mesh>
+          {/* Twin Taut Woven-Vine Tow Lines down to Ranger Harness */}
+          <mesh position={[-0.42, -0.46, 0.04]} rotation={[0, 0, -0.34]}>
+            <cylinderGeometry args={[0.014, 0.014, 1.02, 5]} />
+            <meshStandardMaterial color="#ecfccb" roughness={0.8} />
+          </mesh>
+          <mesh position={[0.42, -0.46, 0.04]} rotation={[0, 0, 0.34]}>
+            <cylinderGeometry args={[0.014, 0.014, 1.02, 5]} />
+            <meshStandardMaterial color="#ecfccb" roughness={0.8} />
+          </mesh>
+        </group>
       </group>
     </>
   );

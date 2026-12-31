@@ -23,7 +23,6 @@ import {
   Send,
   Shield,
   Sparkles,
-  Target,
   Trophy,
 } from 'lucide-react';
 import { getZoneById, trailGraph } from '@/lib/gis/data';
@@ -221,7 +220,7 @@ export function RunnerHUD() {
         <>
           <div className="pointer-events-none fixed left-2.5 top-16 z-20 flex max-w-[calc(100vw-4.5rem)] flex-col gap-1.5 sm:left-4 sm:top-20 sm:max-w-sm">
             {/* Compact Score, Streak, Speed & Pause Strip */}
-            <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-amber-400/30 bg-emerald-950/88 px-3 py-2 shadow-xl backdrop-blur-md sm:gap-3 sm:px-4">
+            <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-amber-400/25 bg-emerald-950/72 px-3 py-1.5 shadow-xl backdrop-blur-md sm:gap-3 sm:px-3.5 sm:py-2">
               <button
                 type="button"
                 onClick={togglePause}
@@ -283,32 +282,39 @@ export function RunnerHUD() {
               </div>
             </div>
 
-            {/* Collapsible Ranger Rank & Active Field Missions Pill */}
+            {/* Collapsible Ranger Rank & Active Field Missions Pill (single ultra-clean line during active run!) */}
             {activeMission && (
               <button
                 type="button"
                 onClick={() => setMissionsExpanded((v) => !v)}
-                className="pointer-events-auto flex w-fit max-w-full cursor-pointer flex-col gap-1.5 rounded-2xl border border-emerald-400/25 bg-emerald-950/82 px-3 py-1.5 text-left text-[11px] text-emerald-100 shadow-lg backdrop-blur-md hover:border-emerald-300/45"
+                className="pointer-events-auto flex w-fit max-w-full cursor-pointer flex-col gap-1 rounded-full border border-emerald-400/20 bg-emerald-950/64 px-3 py-1 text-left text-[11px] text-emerald-100 shadow-lg backdrop-blur-md hover:border-emerald-300/45"
               >
                 <div className="flex items-center gap-2">
-                  <Award className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <Award className="h-3 w-3 shrink-0 text-amber-300" />
                   <span className="font-semibold text-amber-200">
-                    Rank {rankLevel} · {rankTitle}
+                    R{rankLevel}
                   </span>
-                  <span className="text-[10px] text-emerald-300/80">
-                    ({missions.filter((m) => m.completed).length}/3)
-                  </span>
+                  {runnerState === 'playing' && !isPaused && !missionsExpanded ? (
+                    <>
+                      <span className="text-white/30">·</span>
+                      <span className="max-w-[140px] truncate text-[10px] text-emerald-100/90 sm:max-w-[190px]">
+                        {activeMission.title}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10px] font-bold text-amber-300">
+                        {activeMission.progress}/{activeMission.target}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-amber-200">· {rankTitle}</span>
+                      <span className="text-[10px] text-emerald-300/80">
+                        ({missions.filter((m) => m.completed).length}/3)
+                      </span>
+                    </>
+                  )}
                 </div>
-                {!missionsExpanded ? (
-                  <div className="flex items-center gap-2 text-[11px] text-emerald-100/90">
-                    <Target className="h-3 w-3 shrink-0 text-emerald-300" />
-                    <span className="truncate">{activeMission.title}</span>
-                    <span className="shrink-0 font-mono text-[10px] font-bold text-amber-300">
-                      {activeMission.progress}/{activeMission.target}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="space-y-1 pt-0.5">
+                {(missionsExpanded || isPaused) && (
+                  <div className="space-y-1 pb-0.5 pt-1">
                     {missions.map((m) => (
                       <div key={m.id} className="flex items-center justify-between gap-3 text-[11px]">
                         <span

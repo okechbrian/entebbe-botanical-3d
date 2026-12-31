@@ -6,7 +6,9 @@ import {
 } from '@/lib/gis/splineMath';
 import {
   branchBlocksView,
+  checkBoostRampHit,
   checkObstacleCollision,
+  checkVineRingHit,
   computeWildlifeLaneOffset,
   generateEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
@@ -200,6 +202,53 @@ describe('Temple Run 3-Lane Spline & Obstacle Collision Math', () => {
       expect(allFinite).toBe(true);
       geo.dispose();
     }
+  });
+  it('spawns mossy log boost ramps + canopy vine glide rings on long trails and resolves hits accurately', () => {
+    let totalRamps = 0;
+    for (const edge of gardensGIS.edges) {
+      const { boostRamps } = generateEdgeFeatures(edge);
+      totalRamps += boostRamps.length;
+      for (const ramp of boostRamps) {
+        expect(Number.isFinite(ramp.rampX)).toBe(true);
+        expect(Number.isFinite(ramp.ringY)).toBe(true);
+        expect(ramp.ringY).toBeGreaterThan(ramp.rampY + 2.5);
+        expect(
+          checkBoostRampHit({
+            ramp,
+            edgeLength: edge.length,
+            progress: ramp.rampProgress,
+            lanePos: ramp.lane,
+            playerJumpHeight: 0,
+          })
+        ).toBe(true);
+        expect(
+          checkBoostRampHit({
+            ramp,
+            edgeLength: edge.length,
+            progress: ramp.rampProgress,
+            lanePos: ramp.lane === 0 ? 1 : 0,
+            playerJumpHeight: 0,
+          })
+        ).toBe(false);
+        expect(
+          checkVineRingHit({
+            ramp,
+            worldX: ramp.ringX,
+            worldY: ramp.ringY - 1.0,
+            worldZ: ramp.ringZ,
+          })
+        ).toBe(true);
+        expect(
+          checkVineRingHit({
+            ramp,
+            worldX: ramp.ringX,
+            worldY: ramp.ringY - 3.55,
+            worldZ: ramp.ringZ,
+          })
+        ).toBe(false);
+      }
+    }
+    expect(totalRamps).toBeGreaterThan(4);
   });
 });
 

@@ -91,6 +91,10 @@ export function ParkLandmarks() {
     const historicRuins = posAtLatLon(0.062299, 32.480032); // NODE 11271635824 Historic Colonial Ruins
     const scenicBench = posAtLatLon(0.062236, 32.478652); // NODE 11271635855 Mapped Overlook Bench
     const heritageBench = posAtLatLon(0.06319, 32.47592); // Main Gate Heritage Lawn Mahogany Bench
+    const mainGate = posAtLatLon(0.06332, 32.47528); // Real Berkeley Rd UWA/NARO Main Gate & Check-In Tent
+    const lawnGazebo1 = posAtLatLon(0.06302, 32.47745); // Green-and-white octagonal park shelter on open lawn
+    const lawnGazebo2 = posAtLatLon(0.06195, 32.47935); // Second open-lawn green-and-white shelter
+    const lakeOverlook = posAtLatLon(0.06088, 32.48202); // White metal guardrail + dark-green bollards lake overlook
     const tarzanArch = posAtLatLon(0.06445, 32.4785); // Tarzan 1940s Rainforest Canopy Arch
     const victoriaMall = posAtLatLon(0.06615, 32.47605); // NW Perimeter Landmark (Zoom-19 Red Roof + Dome)
     const imperialHotel = posAtLatLon(0.05865, 32.48075); // SW Perimeter Landmark (Imperial Botanical Beach Hotel)
@@ -141,6 +145,10 @@ export function ParkLandmarks() {
       historicRuins,
       scenicBench,
       heritageBench,
+      mainGate,
+      lawnGazebo1,
+      lawnGazebo2,
+      lakeOverlook,
       tarzanArch,
       victoriaMall,
       imperialHotel,
@@ -355,19 +363,169 @@ export function ParkLandmarks() {
         ))}
       </group>
 
-      {/* 7. Tarzan 1940s Rainforest Giant Buttress Liana Archway */}
+      {/* 7. Tarzan 1940s Rainforest Giant Vine-Shrouded Buttress Archway (final_step_188.png) */}
       <group position={coords.tarzanArch} rotation={[0, 0.55, 0]}>
-        <mesh position={[-3.4, 3.8, 0]} rotation={[0, 0, -0.24]}>
-          <cylinderGeometry args={[0.45, 0.95, 8.2, 8]} />
-          <meshStandardMaterial color="#4a3525" roughness={0.95} />
+        {[-3.4, 3.4].map((tx, ti) => (
+          <group key={`tarzan-trunk-${ti}`} position={[tx, 0, 0]}>
+            <mesh position={[0, 4.6, 0]} rotation={[0, 0, ti === 0 ? -0.18 : 0.18]} castShadow>
+              <cylinderGeometry args={[0.48, 0.98, 10.2, 8]} />
+              <meshStandardMaterial color="#4a3525" roughness={0.95} />
+            </mesh>
+            {/* Floor-to-canopy dense creeping green vine sleeve wrapping the giant trunk */}
+            {[1.4, 3.2, 5.0, 6.8, 8.4].map((vy, vi) => (
+              <mesh key={vi} position={[ti === 0 ? vy * 0.08 : -vy * 0.08, vy, 0]}>
+                <dodecahedronGeometry args={[0.82 - vi * 0.06, 0]} />
+                <meshStandardMaterial color={vi % 2 === 0 ? '#2b5e24' : '#3d7a31'} roughness={0.9} />
+              </mesh>
+            ))}
+          </group>
+        ))}
+        <mesh position={[0, 7.6, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <torusGeometry args={[3.1, 0.42, 7, 16, Math.PI]} />
+          <meshStandardMaterial color="#2f5e24" roughness={0.9} />
         </mesh>
-        <mesh position={[3.4, 3.8, 0]} rotation={[0, 0, 0.24]}>
-          <cylinderGeometry args={[0.45, 0.95, 8.2, 8]} />
-          <meshStandardMaterial color="#4a3525" roughness={0.95} />
-        </mesh>
-        <mesh position={[0, 6.8, 0]} rotation={[0, 0, Math.PI / 2]}>
-          <torusGeometry args={[2.8, 0.35, 7, 14, Math.PI]} />
-          <meshStandardMaterial color="#365929" roughness={0.9} />
+        {/* Heavy braided hanging liana curtains descending into the trail frame */}
+        {[-2.2, -1.3, 1.3, 2.2].map((lx, li) => (
+          <mesh key={`liana-${li}`} position={[lx, 5.2 - (li % 2) * 0.5, 0.25]}>
+            <cylinderGeometry args={[0.045, 0.035, 4.2, 5]} />
+            <meshStandardMaterial color="#4f7a32" roughness={0.88} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* 7b. Real Entebbe Botanical Gardens Main Gate Complex (watched in wMxhxs89tm8 & eQvJ8obqz-0):
+          Cream vertical steel picket gate, white conical check-in tent + royal-blue chairs,
+          octagonal shingled ticket booth, dark-green UWA board, white PGRC NARO board & solar lamp */}
+      <group position={coords.mainGate} rotation={[0, 0.45, 0]}>
+        {/* Plastered masonry gate pillars + cream vertical steel picket open leaves */}
+        {[-3.6, 3.6].map((gx, gi) => (
+          <group key={`gate-pillar-${gi}`} position={[gx, 0, 0]}>
+            <mesh position={[0, 1.45, 0]} castShadow>
+              <boxGeometry args={[0.62, 2.9, 0.62]} />
+              <meshStandardMaterial color="#ebe5d5" roughness={0.85} />
+            </mesh>
+            <mesh position={[0, 2.98, 0]}>
+              <boxGeometry args={[0.78, 0.16, 0.78]} />
+              <meshStandardMaterial color="#c9c0ad" roughness={0.8} />
+            </mesh>
+            {/* Open swung-back cream spear-finial steel picket gate leaf */}
+            <group position={[gi === 0 ? 0.35 : -0.35, 0, 1.45]} rotation={[0, gi === 0 ? 1.48 : -1.48, 0]}>
+              {[-1.1, -0.7, -0.3, 0.1, 0.5, 0.9].map((px, pi) => (
+                <mesh key={pi} position={[px, 1.15, 0]}>
+                  <cylinderGeometry args={[0.025, 0.025, 2.2, 5]} />
+                  <meshStandardMaterial color="#f2efe4" roughness={0.45} metalness={0.35} />
+                </mesh>
+              ))}
+              <mesh position={[-0.1, 1.9, 0]}>
+                <boxGeometry args={[2.3, 0.06, 0.05]} />
+                <meshStandardMaterial color="#f2efe4" roughness={0.45} metalness={0.35} />
+              </mesh>
+            </group>
+          </group>
+        ))}
+        {/* Clipped bright-green perimeter hedges flanking gate */}
+        {[-7.2, 7.2].map((hx, hi) => (
+          <mesh key={`hedge-${hi}`} position={[hx, 0.78, -0.2]} castShadow>
+            <boxGeometry args={[6.4, 1.56, 1.15]} />
+            <meshStandardMaterial color="#2f7d32" roughness={0.92} />
+          </mesh>
+        ))}
+        {/* White pointed conical check-in canopy tent + royal-blue molded chairs */}
+        <group position={[5.6, 0, 3.8]}>
+          {[-1.4, 1.4].map((tx) =>
+            [-1.4, 1.4].map((tz) => (
+              <mesh key={`${tx}-${tz}`} position={[tx, 1.2, tz]}>
+                <cylinderGeometry args={[0.04, 0.04, 2.4, 6]} />
+                <meshStandardMaterial color="#d4d8dc" metalness={0.6} roughness={0.35} />
+              </mesh>
+            )),
+          )}
+          <mesh position={[0, 2.95, 0]} castShadow>
+            <coneGeometry args={[2.45, 1.35, 4]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.6} />
+          </mesh>
+          {[-0.65, 0.65].map((cx, ci) => (
+            <mesh key={ci} position={[cx, 0.42, 0.1]}>
+              <boxGeometry args={[0.48, 0.84, 0.48]} />
+              <meshStandardMaterial color="#1d4ed8" roughness={0.55} />
+            </mesh>
+          ))}
+        </group>
+        {/* Octagonal shingled ticket kiosk behind gate */}
+        <group position={[-6.2, 0, 4.2]}>
+          <mesh position={[0, 1.3, 0]} castShadow>
+            <cylinderGeometry args={[1.65, 1.7, 2.6, 8]} />
+            <meshStandardMaterial color="#ebe2cf" roughness={0.85} />
+          </mesh>
+          <mesh position={[0, 3.15, 0]} castShadow>
+            <coneGeometry args={[2.15, 1.25, 8]} />
+            <meshStandardMaterial color="#7a5230" roughness={0.9} />
+          </mesh>
+        </group>
+        {/* Dark-green UWA Welcome Board & White PGRC NARO Gate Rates Board */}
+        <group position={[-5.1, 0, -0.8]}>
+          <mesh position={[0, 1.65, 0]}>
+            <boxGeometry args={[2.4, 1.3, 0.1]} />
+            <meshStandardMaterial color="#14532d" roughness={0.6} />
+          </mesh>
+          <mesh position={[1.95, 1.55, 0]}>
+            <boxGeometry args={[1.25, 1.55, 0.08]} />
+            <meshStandardMaterial color="#f8fafc" roughness={0.55} />
+          </mesh>
+        </group>
+        {/* Tall silver galvanized dual-head solar streetlamp */}
+        <group position={[4.5, 0, -1.2]}>
+          <mesh position={[0, 3.6, 0]}>
+            <cylinderGeometry args={[0.07, 0.11, 7.2, 8]} />
+            <meshStandardMaterial color="#cbd5e1" metalness={0.7} roughness={0.32} />
+          </mesh>
+          <mesh position={[0, 7.3, 0]} rotation={[0.25, 0, 0]}>
+            <boxGeometry args={[0.95, 0.06, 0.6]} />
+            <meshStandardMaterial color="#1e3a5f" metalness={0.6} roughness={0.25} />
+          </mesh>
+        </group>
+      </group>
+
+      {/* 7c. Open-Lawn Green-and-White Octagonal Park Gazebos & Black Iron Benches (eQvJ8obqz-0) */}
+      {[coords.lawnGazebo1, coords.lawnGazebo2].map((gpos, gi) => (
+        <group key={`gazebo-${gi}`} position={gpos}>
+          <mesh position={[0, 0.12, 0]} receiveShadow>
+            <cylinderGeometry args={[2.45, 2.55, 0.24, 8]} />
+            <meshStandardMaterial color="#94a3b8" roughness={0.88} />
+          </mesh>
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((pi) => {
+            const a = (pi / 8) * Math.PI * 2;
+            return (
+              <mesh key={pi} position={[Math.cos(a) * 2.1, 1.45, Math.sin(a) * 2.1]}>
+                <cylinderGeometry args={[0.06, 0.07, 2.5, 6]} />
+                <meshStandardMaterial color="#f8fafc" roughness={0.55} />
+              </mesh>
+            );
+          })}
+          <mesh position={[0, 3.15, 0]} castShadow>
+            <coneGeometry args={[2.75, 1.15, 8]} />
+            <meshStandardMaterial color="#166534" roughness={0.65} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* 7d. Lake Victoria Elevated Viewpoint White Metal Guardrail + Dark-Green Concrete Bollards (eQvJ8obqz-0 10:51) */}
+      <group position={coords.lakeOverlook} rotation={[0, -0.35, 0]}>
+        {[-4, -2, 0, 2, 4].map((bx, bi) => (
+          <group key={`bollard-${bi}`} position={[bx, 0, 0]}>
+            <mesh position={[0, 0.45, 0]}>
+              <cylinderGeometry args={[0.09, 0.11, 0.9, 8]} />
+              <meshStandardMaterial color="#14532d" roughness={0.75} />
+            </mesh>
+            <mesh position={[0, 0.55, 0.28]}>
+              <cylinderGeometry args={[0.035, 0.035, 1.1, 6]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.45} metalness={0.3} />
+            </mesh>
+          </group>
+        ))}
+        <mesh position={[0, 1.05, 0.28]}>
+          <boxGeometry args={[8.4, 0.06, 0.06]} />
+          <meshStandardMaterial color="#f8fafc" roughness={0.45} metalness={0.3} />
         </mesh>
       </group>
 

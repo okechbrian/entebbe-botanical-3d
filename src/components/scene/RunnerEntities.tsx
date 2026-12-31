@@ -49,6 +49,8 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
   const powerUpGroupRef = useRef<THREE.Group>(null);
   const specimenGroupRef = useRef<THREE.Group>(null);
   const wildlifeGroupRef = useRef<THREE.Group>(null);
+  const boostRampGroupRef = useRef<THREE.Group>(null);
+  const vineRingGroupRef = useRef<THREE.Group>(null);
   const chaserTroopRef = useRef<THREE.Group>(null);
   const speedLinesRef = useRef<THREE.Group>(null);
   const gameplayTimeRef = useRef(0);
@@ -227,6 +229,40 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
       });
     }
 
+    // Animated Glowing Boost Chevrons on Mossy Log Launch Ramps
+    if (boostRampGroupRef.current) {
+      boostRampGroupRef.current.children.forEach((rampGroup) => {
+        const chevrons = rampGroup.getObjectByName('boost-chevrons');
+        if (!chevrons) return;
+        chevrons.children.forEach((bar, bi) => {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 9.5 - bi * 1.45);
+          bar.scale.setScalar(0.94 + pulse * 0.14);
+        });
+      });
+    }
+
+    // Hovering Woven-Vine Canopy Glide Portal Rings
+    if (vineRingGroupRef.current) {
+      vineRingGroupRef.current.children.forEach((ringGroup, ri) => {
+        const ringKey = ringGroup.userData.ringKey as string | undefined;
+        const cleared = !!(ringKey && collectedSeedIds.current.has(ringKey));
+        const baseY = (ringGroup.userData.baseY as number) ?? ringGroup.position.y;
+        ringGroup.position.y = baseY + Math.sin(t * 2.4 + ri * 1.3) * 0.14;
+        const portal = ringGroup.getObjectByName('portal-mist');
+        if (portal) {
+          portal.visible = !cleared;
+          if (!cleared) {
+            portal.rotation.z = t * 1.15;
+          }
+        }
+        const halo = ringGroup.getObjectByName('portal-halo');
+        if (halo) {
+          const s = cleared ? 1.14 : 0.96 + Math.sin(t * 5.2 + ri) * 0.05;
+          halo.scale.setScalar(s);
+        }
+      });
+    }
+
     // Camera-attached High-Speed Arcade Wind Streaks
     if (speedLinesRef.current) {
       const effectiveSpeed =
@@ -369,6 +405,139 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
               );
             })
           )}
+
+          {/* Mossy Fallen-Log Boost Launch Ramps with Animated Glowing Chevrons (>>) */}
+          <group ref={boostRampGroupRef}>
+            {features.map(({ boostRamps }) =>
+              (boostRamps ?? []).map((ramp) => (
+                <group
+                  key={ramp.id}
+                  position={[ramp.rampX, ramp.rampY, ramp.rampZ]}
+                  rotation={[0, ramp.rampHeading, 0]}
+                >
+                  {/* Angled 3-log mossy timber launch bed */}
+                  <group position={[0, 0.32, 0]} rotation={[-0.24, 0, 0]}>
+                    {[-0.44, 0, 0.44].map((lx, li) => (
+                      <mesh key={li} position={[lx, 0, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow receiveShadow>
+                        <cylinderGeometry args={[0.19, 0.22, 2.75, 8]} />
+                        <meshStandardMaterial color="#5c3a21" roughness={0.9} />
+                      </mesh>
+                    ))}
+                    {/* Lush emerald moss runners along both ramp edges */}
+                    {[-0.58, 0.58].map((mx, mi) => (
+                      <mesh key={`m-${mi}`} position={[mx, 0.11, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                        <cylinderGeometry args={[0.09, 0.11, 2.65, 6]} />
+                        <meshStandardMaterial
+                          color="#4ade80"
+                          emissive="#15803d"
+                          emissiveIntensity={0.45}
+                          roughness={0.8}
+                        />
+                      </mesh>
+                    ))}
+                    {/* Animated Triple Neon Boost Chevrons (>>) inspired by @kolifa06 */}
+                    <group name="boost-chevrons" position={[0, 0.21, 0]}>
+                      {[-0.75, 0, 0.75].map((cz, ci) => (
+                        <group key={ci} position={[0, 0, cz]}>
+                          <mesh position={[-0.24, 0, -0.1]} rotation={[0, 0.58, 0]}>
+                            <boxGeometry args={[0.56, 0.045, 0.14]} />
+                            <meshStandardMaterial
+                              color="#fb7185"
+                              emissive="#f43f5e"
+                              emissiveIntensity={1.65}
+                              roughness={0.2}
+                            />
+                          </mesh>
+                          <mesh position={[0.24, 0, -0.1]} rotation={[0, -0.58, 0]}>
+                            <boxGeometry args={[0.56, 0.045, 0.14]} />
+                            <meshStandardMaterial
+                              color="#fde047"
+                              emissive="#f59e0b"
+                              emissiveIntensity={1.55}
+                              roughness={0.2}
+                            />
+                          </mesh>
+                        </group>
+                      ))}
+                    </group>
+                  </group>
+                </group>
+              ))
+            )}
+          </group>
+
+          {/* Giant Hovering Woven-Vine Circular Canopy Glide Portal Rings (+150 pts) */}
+          <group ref={vineRingGroupRef}>
+            {features.map(({ boostRamps }) =>
+              (boostRamps ?? []).map((ramp) => (
+                <group
+                  key={`${ramp.id}-ring`}
+                  position={[ramp.ringX, ramp.ringY, ramp.ringZ]}
+                  rotation={[0, ramp.ringHeading, 0]}
+                  userData={{ ringKey: `${ramp.id}-ring`, baseY: ramp.ringY }}
+                >
+                  {/* Primary braided woody liana hoop */}
+                  <mesh castShadow>
+                    <torusGeometry args={[1.95, 0.16, 9, 28]} />
+                    <meshStandardMaterial color="#4a311c" roughness={0.9} />
+                  </mesh>
+                  {/* Entwined glowing living emerald vine wrap */}
+                  <mesh rotation={[0, 0, 0.35]}>
+                    <torusGeometry args={[1.95, 0.11, 7, 24]} />
+                    <meshStandardMaterial
+                      color="#4ade80"
+                      emissive="#16a34a"
+                      emissiveIntensity={0.8}
+                      roughness={0.5}
+                    />
+                  </mesh>
+                  {/* Protruding tropical leaf clusters around the ring */}
+                  {[0, 1, 2, 3, 4, 5, 6, 7].map((li) => {
+                    const ang = (li / 8) * Math.PI * 2;
+                    return (
+                      <mesh
+                        key={li}
+                        position={[Math.cos(ang) * 2.08, Math.sin(ang) * 2.08, 0]}
+                        rotation={[0, 0, ang]}
+                      >
+                        <dodecahedronGeometry args={[0.24, 0]} />
+                        <meshStandardMaterial
+                          color={li % 2 === 0 ? '#22c55e' : '#84cc16'}
+                          emissive="#15803d"
+                          emissiveIntensity={0.35}
+                          roughness={0.72}
+                        />
+                      </mesh>
+                    );
+                  })}
+                  {/* Glowing inner halo ring */}
+                  <mesh name="portal-halo">
+                    <ringGeometry args={[1.64, 1.84, 28]} />
+                    <meshBasicMaterial
+                      color="#86efac"
+                      transparent
+                      opacity={0.75}
+                      blending={THREE.AdditiveBlending}
+                      depthWrite={false}
+                      side={THREE.DoubleSide}
+                    />
+                  </mesh>
+                  {/* Shimmering emerald canopy energy mist disc */}
+                  <mesh name="portal-mist">
+                    <circleGeometry args={[1.72, 24]} />
+                    <meshBasicMaterial
+                      color="#34d399"
+                      transparent
+                      opacity={0.22}
+                      blending={THREE.AdditiveBlending}
+                      depthWrite={false}
+                      side={THREE.DoubleSide}
+                    />
+                  </mesh>
+                </group>
+              ))
+            )}
+          </group>
 
           {/* Golden Botanical Seed Collectibles (0ms useFrame Visibility + Magnet Flight) */}
           <group ref={seedGroupRef}>
