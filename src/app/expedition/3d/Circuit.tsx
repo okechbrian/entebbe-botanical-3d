@@ -1,7 +1,7 @@
 'use client';
 import { useSwimmer } from '@/components/scene/SwimContext';
 import { immerse, swimView } from '@/lib/character/immersion';
-import { rimDistance } from '@/lib/character/crossing';
+import { rimDistance,surgeLift } from '@/lib/character/crossing';
 
 import { useGardenSurfaces } from '@/components/scene/useGardenSurfaces';
 import { useMemo, useRef } from 'react';
@@ -173,7 +173,8 @@ function Ranger({secrets,book,player:p,input,report,capture,audio}:Props) {
       advanceBook(book,p,step);
       t.remaining-=step;
     }
-    const depth=immerse(swimmer,p.x+origin.x,p.z+origin.z,p.facing,Math.hypot(p.vx,p.vz),delta,p.grounded&&!p.gliding);
+    const depth=immerse(swimmer,p.x+origin.x,p.z+origin.z,p.facing,Math.hypot(p.vx,p.vz),delta,p.grounded&&!p.gliding,state.hydrology.waterLevelY)
+      -surgeLift(rimDistance(p.x+origin.x,p.z+origin.z),state.hydrology.waterLevelY);
     const f=secrets.finale;
     const last=f.lit;
     tickFinale(f,p,Math.min(delta,.1));
@@ -297,7 +298,7 @@ function Ranger({secrets,book,player:p,input,report,capture,audio}:Props) {
         driveRig={(rig,dt)=>{
           if(fallback.current)fallback.current.visible=false;
           const state=useGardenStore.getState();
-          if(!input.paused)poseExplorer(rig,p,gait.current,dt,state.isSeated,state.currentSurface==='shallow_water',swimmer.tilt);
+          if(!input.paused)poseExplorer(rig,p,gait.current,dt,state.isSeated,state.currentSurface==='shallow_water',swimmer.tilt,swimmer.depth);
         }}/>
       <group ref={fallback}>
       <mesh ref={hips} scale={[.23,.17,.19]}><sphereGeometry args={[1,14,10]}/><meshStandardMaterial color={WARDROBE_PALETTES.park_ranger.trousers}/></mesh>

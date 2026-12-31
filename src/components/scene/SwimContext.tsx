@@ -8,7 +8,7 @@ export function useSwimmer(){
   return shared??local;
 }
 
-export function DiveControl({button}:{button:React.RefObject<HTMLButtonElement|null>}){
+export function DiveControl({button,log}:{log:React.RefObject<HTMLOutputElement|null>;button:React.RefObject<HTMLButtonElement|null>}){
   const w=useSwimmer();
   const running=useRef(false);
   useEffect(()=>{
@@ -23,11 +23,19 @@ export function DiveControl({button}:{button:React.RefObject<HTMLButtonElement|n
     };
     el.addEventListener('click',toggle);
     window.addEventListener('keydown',key);
-    return ()=>{el.hidden=true;el.removeEventListener('click',toggle);window.removeEventListener('keydown',key);};
-  },[button,w]);
+    return ()=>{if(log.current)log.current.hidden=true;el.hidden=true;el.removeEventListener('click',toggle);window.removeEventListener('keydown',key);};
+  },[button,w,log]);
   useFrame(()=>{
     const el=button.current;
     running.current=w.dt>0;
+    if(log.current){
+      const hide=!running.current||(!w.available && w.time>w.until);
+      if(log.current.hidden!==hide)log.current.hidden=hide;
+      const count=(w.found&1)+((w.found>>1)&1)+((w.found>>2)&1);
+      const hint=w.time<w.until?w.notice:count===3?'Cove explored':w.diving?'Follow the gold rings':'Dive for relics';
+      const label=hint+' · '+count+'/3';
+      if(!hide && log.current.textContent!==label)log.current.textContent=label;
+    }
     if(el){
       const hide=!running.current||!w.available;
       if(el.hidden!==hide)el.hidden=hide;

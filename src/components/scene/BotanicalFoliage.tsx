@@ -9,6 +9,7 @@ import { gardensGIS } from '@/lib/gis/data';
 import { site, order, type Point } from '@/lib/adventure/fieldbook';
 import { leafClump, leafMaterial } from '@/lib/geometry/understory';
 import { clearingWeight, origin } from '@/lib/adventure/motor';
+import { rimDistance } from '@/lib/character/crossing';
 import { pointInPolygon2D, sampleElevation } from '@/lib/gis/projection';
 import { useGardenSurfaces } from '@/components/scene/useGardenSurfaces';
 import {
@@ -141,6 +142,7 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
     };
   }, [assets]);
 
+  const live = useGardenStore(s=>s.mode==='tour' && s.gpsMode==='live');
   const placements = useMemo(() => {
     const rand = createRng(20261898);
     const trees: TreePlacement[] = [];
@@ -293,8 +295,8 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
 
     // Keep the specimen silhouettes and the sprint line clear, even on Ultra.
     const sites=order.filter(id=>id!=='rainforest').map(id=>({...site(id),id}));
-    const outsideSite=(p:Point)=>!adventure||!sites.some(s=>
-      Math.abs(p.x-s.x)<9 && p.z<s.z+6 && p.z>s.z-(s.id==='arboretum'?30:11));
+    const outsideSite=(p:Point)=>(live||rimDistance(p.x,p.z)<-5) && (!adventure||!sites.some(s=>
+      Math.abs(p.x-s.x)<9 && p.z<s.z+6 && p.z>s.z-(s.id==='arboretum'?30:11)));
     const canopy=trees.filter(outsideSite);
     return {
       figs: canopy.filter((t) => t.kind === 'rainforest_fig'),
@@ -302,9 +304,9 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
       arbs: canopy.filter((t) => t.kind === 'arboretum' || t.kind === 'medicinal'),
       shrubs:shrubs.filter(outsideSite),
       blossoms:blossoms.filter(outsideSite),
-      papyrus,
+      papyrus:papyrus.filter(outsideSite),
     };
-  }, [quality, adventure]);
+  }, [quality, adventure,live]);
 
   useEffect(() => {
     const dummy = new THREE.Object3D();

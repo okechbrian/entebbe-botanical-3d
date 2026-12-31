@@ -32,8 +32,10 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
   // Set MSAA when the context is created. Switching it later requires
   // rebuilding WebGL and re-uploading the entire garden.
   const [water]=useState(swimmer);
+  const log=useRef<HTMLOutputElement>(null);
   const dive=useRef<HTMLButtonElement>(null);
   const [compact] = useState(compactDisplay);
+  const runner=useGardenStore(s=>s.mode==='runner');
   const live = useGardenStore(s=>s.mode==='tour' && s.gpsMode==='live');
   const quality = useGardenStore((s) => s.quality);
   // Adventure uses its own clock; the guided tour retains Entebbe time.
@@ -56,7 +58,8 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
   const isRain = weather === 'rain';
 
   return (
-    <><button type="button" ref={dive} hidden className="fixed right-3 top-[36%] z-40 rounded-full border border-cyan-100/60 bg-teal-950/90 px-4 py-3 text-sm font-bold text-white shadow-lg" onPointerDown={e=>e.stopPropagation()}>↓ Dive · U</button>
+    <><output hidden ref={log} aria-live="polite" style={runner?{right:12,top:'25%',left:'auto',translate:'none',transform:'none'}:undefined} className="pointer-events-none fixed left-1/2 top-[25%] z-30 -translate-x-1/2 whitespace-nowrap rounded-full bg-teal-950/90 px-3 py-1 text-xs font-semibold text-amber-100"/>
+    <button type="button" ref={dive} hidden className="fixed right-3 top-[36%] z-40 rounded-full border border-cyan-100/60 bg-teal-950/90 px-4 py-3 text-sm font-bold text-white shadow-lg" onPointerDown={e=>e.stopPropagation()}>↓ Dive · U</button>
     <Canvas
       shadows={quality !== 'balanced' ? 'soft' : false}
       dpr={[1, maxDpr]}
@@ -76,7 +79,7 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
     >
       {/* Equatorial Sky & Atmospheric Fog */}
       <SwimContext.Provider value={water}>
-      {!live && <DiveControl button={dive}/>}
+      {!live && <DiveControl button={dive} log={log}/>}
       <CycleContext.Provider value={cycle}>
       {cycle ? (
         <GardenSky cycle={cycle} />

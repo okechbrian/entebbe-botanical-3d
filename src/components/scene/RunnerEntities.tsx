@@ -9,7 +9,7 @@ import {
   computeWildlifeLaneOffset,
   getEdgeFeatures,
 } from '@/lib/runner/edgeFeatures';
-import { crossingHeight, rimDistance } from '@/lib/character/crossing';
+import { crossingHeight, rimDistance, surgeLift } from '@/lib/character/crossing';
 import { liveTraversalSnapshot } from '@/lib/runner/inputPhysics';
 import { useGardenStore, type PowerUpKind } from '@/lib/store/useGardenStore';
 import { expDampFactor, LANE_WIDTH_METERS, samplePolylineAtProgress } from '@/lib/gis/splineMath';
@@ -144,7 +144,7 @@ export function RunnerEntities({ collectedSeedIds }: RunnerEntitiesProps) {
         child.rotation.y = t * 3.1 + (child.userData.phase ?? 0);
 
         const bx = child.userData.baseX as number;
-        const by = child.userData.baseY as number;
+        const by = (child.userData.baseY as number)+surgeLift(rimDistance(child.userData.baseX,child.userData.baseZ),state.hydrology.waterLevelY);
         const bz = child.userData.baseZ as number;
         if (magnetActive && Math.hypot(bx - state.worldX, bz - state.worldZ) < 7.5) {
           child.position.x += (state.worldX - child.position.x) * pullAlpha;

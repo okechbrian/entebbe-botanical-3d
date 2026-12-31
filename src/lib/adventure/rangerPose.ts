@@ -1,4 +1,4 @@
-import { crossingExit, rimDistance } from '../character/crossing';
+import { rimDistance } from '../character/crossing';
 import { footing, sampleFooting } from '../character/trailMotion';
 import { jumpPhase } from '../character/fieldMotion';
 import { MathUtils } from 'three';
@@ -12,7 +12,7 @@ export function createGait() {
 // The motor owns displacement. Synchronize the legs with distance actually
 // travelled, including short steps against a wall and slow bridge crossings.
 export function poseExplorer(rig: AutoRiggedHumanoid, p: Player,
-  gait: ReturnType<typeof createGait>, dt: number, isSeated=false, isWading=false, swimTilt=0) {
+  gait: ReturnType<typeof createGait>, dt: number, isSeated=false, isWading=false, swimTilt=0, swimDepth=0) {
   const climb = Math.sin(Math.PI * p.climb);
   const landing = Math.sin(Math.PI * p.landing / .24);
   gait.crouch = MathUtils.damp(gait.crouch, Number(p.low), 24, dt);
@@ -35,7 +35,7 @@ export function poseExplorer(rig: AutoRiggedHumanoid, p: Player,
   const face=p.toZ>-13?-10:-23;
   const direction=p.toZ>-13?-1:1;
   poseAutoRiggedHumanoid(rig, {
-    swimTilt, rim, exiting:rim>-.65 && crossingExit(origin.x+p.x,origin.z+p.z,p.facing),
+    swimDepth, swimTilt, rim,
     climbPhase:p.climb,
     contact:p.climb ? {distance:(face-p.z)*direction,height:deck-p.y}
       : !p.grounded && Math.abs(p.z-root)<2 ? {distance:(root-p.z)*Math.cos(p.facing),height:.6-p.y} : undefined,
@@ -46,7 +46,7 @@ export function poseExplorer(rig: AutoRiggedHumanoid, p: Player,
     expression: p.aim ? 'wildlife_awe' : p.low || p.balancing ? 'sprint_focus' : undefined,
     jumpPhase: p.gliding || p.climb || p.slip ? undefined : jumpPhase(p.vy, 7.2),
     terrain: gait.terrain, speed, stridePhase:p.stride, lateralVelocity:gait.turn*3.4, isJumping: !p.grounded && !p.climb && !p.slip,
-    isSliding: false, isSeated, isWading, elapsedTime: p.elapsed, dt,
+    isSliding: false, isSeated, isWading:isWading || (rim>0 && rim<2.55), elapsedTime: p.elapsed, dt,
   });
   if(p.climb || (rim>-.65 && p.grounded)) return;
   // Each call starts from the base pose. Never accumulate bone rotations.

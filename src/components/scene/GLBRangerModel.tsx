@@ -27,7 +27,7 @@ let bundledModelCheckPromise: Promise<boolean> | null = null;
 
 export const BUNDLED_RANGER_GLB_PATH = '/models/ranger-field.glb';
 
-export interface LiveLocomotionSample extends Pick<AutoRigPoseInput, 'rim' | 'exiting' | 'contact'> {
+export interface LiveLocomotionSample extends Pick<AutoRigPoseInput, 'rim' | 'contact'> {
   terrain?: AutoRigPoseInput['terrain'];
   speed: number;
   isJumping: boolean;
@@ -298,8 +298,7 @@ export function GLBRangerModel({
       if (state.isPaused && (state.mode === 'runner' || state.tourControlMode === 'free_roam')) return;
       poseAutoRiggedHumanoid(autoRigRef.current, {
         expression: state.expression,
-        swimTilt:water?.tilt, rim: live?.rim,
-        exiting: live?.exiting,
+        swimDepth:water.depth, swimTilt:water.tilt, rim: live?.rim,
         contact: live?.contact,
         terrain: live?.terrain,
         speed: curSpeed,

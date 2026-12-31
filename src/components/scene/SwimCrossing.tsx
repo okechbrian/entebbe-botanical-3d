@@ -1,92 +1,87 @@
+import { covePlane,waterHaze } from './lakeWaves';
 import { useFrame } from '@react-three/fiber';
 import { useSwimmer } from './SwimContext';
 import { useMemo, useRef, useEffect } from 'react';
 import * as T from 'three';
-import { lane, deckHeight } from '@/lib/character/crossing';
+import { CoveHabitat } from './CoveHabitat';
+import { useGardenStore } from '@/lib/store/useGardenStore';
+import { useGardenSurfaces } from './useGardenSurfaces';
+import { lane, bank, shoreDistance, lakeBed, surgeLift, toWorld } from '@/lib/character/crossing';
 import { gardensGIS } from '@/lib/gis/data';
 import { sampleElevation } from '@/lib/gis/projection';
+import { FloatingLilies } from './FloatingLilies';
+import { waterOptics } from './waterOptics';
 import { WaterSurface } from './WaterSurface';
 
 export function SwimCrossing() {
-  // Four tessellated apron faces follow the same elevation curve as the motor.
-  const apron = useMemo(() => {
-    const vertices: number[] = [], indices: number[] = [], colors: number[] = [];
-    const c=Math.cos(lane.yaw), s=Math.sin(lane.yaw);
-    for(let side=0;side<4;side++){
-      const start=vertices.length/3;
-      for(let i=0;i<=24;i++){
-        const t=i*lane.apron/24;
-        const w=lane.halfWidth+t, h=lane.halfLength+t;
-        for(let j=0;j<=24;j++){
-          const k=j/12-1;
-          const x=[w*k,w,-w*k,-w][side], z=[-h,h*k,h,-h*k][side];
-          const ground=sampleElevation(lane.x+x*c+z*s,lane.z+z*c-x*s,gardensGIS.elevationGrid);
-          vertices.push(x,deckHeight(-t,ground+.1),z);
-          const shade=i%2 ? .82 : 1;
-          colors.push(.38*shade,.21*shade,.09*shade);
-          if(i && j){
-            const b=start+i*25+j;
-            indices.push(b-26,b-25,b,b-26,b,b-1);
-          }
-        }
-      }
-    }
-    const geo=new T.BufferGeometry();
-    geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
-    geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return geo;
-  },[]);
-  return <><Spray/><group position={[lane.x,0,lane.z]} rotation-y={lane.yaw}>
-    <mesh geometry={apron} receiveShadow><meshStandardMaterial vertexColors side={T.DoubleSide}/></mesh>
-    <mesh position-y={lane.water} rotation-x={-Math.PI/2}>
-      <planeGeometry args={[lane.halfWidth*2,lane.halfLength*2,56,148]}/><WaterSurface kind="pool"/>
-    </mesh>
-    <mesh position-y={lane.water-1.04}>
-      <boxGeometry args={[7.6,2.08,22]}/>
-      <Basin/>
-    </mesh>
-    {[-1,1].map(sign=><group key={sign}>
-      <mesh position={[sign*(lane.halfWidth+.1),lane.deck-.29,0]}>
-        <boxGeometry args={[.2,.6,22.4]}/><meshStandardMaterial color="#99603b"/>
-      </mesh>
-      <mesh position={[0,lane.deck-.29,sign*(lane.halfLength+.1)]}>
-        <boxGeometry args={[7.6,.6,.2]}/><meshStandardMaterial color="#eda94c"/>
-      </mesh>
-      <mesh position={[sign*3.25,lane.water+.02,0]}>
-        <boxGeometry args={[.065,.065,22]}/><meshStandardMaterial color="#f7ddae"/>
-      </mesh>
-      {Array.from({length:11},(_,i)=><mesh key={i} position={[sign*3.25,lane.water+.06,i*2-10]}>
-        <sphereGeometry args={[.13,8,6]}/><meshStandardMaterial color={i%2?'#f79438':'#fff3cf'}/>
-      </mesh>)}
-    </group>)}
-  </group></>;
-}
-
-// Open-topped liner. Only the inside faces of the box are visible.
-function Basin(){
+  const surface=useMemo(covePlane,[]);
+  useEffect(()=>()=>surface.dispose(),[surface]);
+  const view=useMemo(waterOptics,[]);
+  useEffect(()=>()=>view.dispose(),[view]);
+  const level=useGardenStore(s=>s.hydrology.waterLevelY);
   const w=useSwimmer();
-  const uniforms=useMemo(()=>({time:{value:0}}),[]);
-  const liner=useRef<T.ShaderMaterial>(null);
-  useFrame(()=>{if(liner.current)liner.current.uniforms.time.value=w.time;});
-  return <shaderMaterial ref={liner} side={T.BackSide} uniforms={uniforms}
-    vertexShader={`varying vec3 p;
-      void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
-    fragmentShader={`varying vec3 p;uniform float time;
-      void main(){
-        if(p.y>1.039)discard;
-        vec2 q=p.xz+vec2(.54,.82)*p.y;
-        float a=sin(q.x*4.+sin(q.y*3.+time)+time*.65);
-        float b=cos(q.y*5.+sin(q.x*2.-time)-time*.78);
-        float caustic=pow(max(0.,1.-abs(a+b)),8.);
-        float grout=smoothstep(.015,.036,min(abs(fract(q.x*1.5)-.5),abs(fract(q.y*1.5)-.5)));
-        float paint=1.-smoothstep(.045,.06,abs(abs(p.x)-2.1));
-        vec3 color=mix(vec3(.035,.21,.2),vec3(.07,.35,.31),.5+.5*p.y);
-        gl_FragColor=vec4((color*(.76+.24*grout)+caustic*vec3(.08,.19,.16))*(1.-.62*paint),1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`}/>;
+  const {grit}=useGardenSurfaces();
+  const time=useMemo(()=>({value:0}),[]);
+  useFrame(()=>{time.value=w.time;});
+  const width=bank.right-bank.left,center=(bank.right+bank.left)/2;
+  const bed=useMemo(()=>{
+    const g=new T.PlaneGeometry(width,bank.end*2,156,144);
+    g.rotateX(-Math.PI/2);
+    g.translate(center,0,0);
+    const pos=g.attributes.position;
+    const colors=new Float32Array(pos.count*3);
+    const color=new T.Color(),dry=new T.Color(0x627133),silt=new T.Color(0x658378);
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i),z=pos.getZ(i);
+      const p=toWorld(x,z),d=shoreDistance(x,z);
+      const ground=sampleElevation(p.x,p.z,gardensGIS.elevationGrid)+.1;
+      const grain=Math.sin(x*2.1+z*.6)*Math.cos(z*2.7)+.5*Math.sin(x*5.-z*3.);
+      const rough=T.MathUtils.smoothstep(d,3,6);
+      pos.setY(i,lakeBed(d,ground)+surgeLift(d,level)+rough*.095*grain);
+      color.set(0xc9a674)
+        .lerp(dry,T.MathUtils.smoothstep(-d+grain*.37,.5,4))
+        .lerp(silt,T.MathUtils.smoothstep(d+grain*.3,0,3.8));
+      color.multiplyScalar(.85+grain*.14+.08*Math.sin(i*2.3)).toArray(colors,i*3);
+      g.attributes.uv.setXY(i,x*.38,z*.38);
+    }
+    g.setAttribute('color',new T.BufferAttribute(colors,3));
+    g.computeVertexNormals();
+    return g;
+  },[width,center,level]);
+  useEffect(()=>()=>bed.dispose(),[bed]);
+  return <><Spray/><group position={[lane.x,0,lane.z]} rotation-y={lane.yaw}>
+    <mesh geometry={bed} receiveShadow>
+      <meshStandardMaterial vertexColors bumpMap={grit} bumpScale={.085} roughness={.88}
+        onBeforeCompile={shader=>{
+          waterHaze(shader,level);
+          shader.uniforms.lakeTime=time;
+          shader.uniforms.waterY={value:level};
+          shader.vertexShader='varying vec3 bedPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\n bedPoint=position;');
+          shader.fragmentShader='varying vec3 bedPoint;uniform float lakeTime,waterY;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+            #include <map_fragment>
+            vec2 q=bedPoint.xz;
+            q+=.34*vec2(sin(q.y*1.67+lakeTime*.35)+cos(q.x*2.3-q.y),cos(q.x*1.12+lakeTime*.61)+sin(q.y*2.55));
+            float a=sin(q.x*4.+sin(q.y*3.+lakeTime)+lakeTime*.65);
+            float b=cos(q.y*5.+sin(q.x*2.-lakeTime)-lakeTime*.78);
+            float caustic=pow(max(0.,1.-abs(a+b)),8.);
+            float wet=smoothstep(-.15,1.,waterY-bedPoint.y);
+            float grain=texture2D(bumpMap,vBumpMapUv).r;
+            float mottling=texture2D(bumpMap,vBumpMapUv*.3).g;
+            diffuseColor.rgb*=.29+.81*grain+.45*mottling;
+            diffuseColor.rgb*=mix(vec3(1.),vec3(.39,.74,.78),wet);
+            totalEmissiveRadiance+=wet*(vec3(.014,.074,.06)*(.38+grain*1.1)+caustic*vec3(.05,.12,.09));
+          `);
+        }}/>
+    </mesh>
+    <mesh geometry={surface} onBeforeRender={view.capture} position={[center,level,0]} rotation-x={-Math.PI/2}>
+      <WaterSurface kind="cove" view={view}/>
+    </mesh>
+    <group position-y={level-lane.water}>
+      <FloatingLilies/>
+      <CoveHabitat/>
+    </group>
+  </group></>;
 }
 
 function Spray(){
@@ -104,7 +99,7 @@ function Spray(){
   const veil=useMemo(()=>({amount:{value:0},time:{value:0}}),[]);
   useFrame(({camera})=>{
     const dt=w.dt;
-    veil.amount.value=w.blend*T.MathUtils.smoothstep(lane.water-camera.position.y,-.05,.38);
+    veil.amount.value=w.blend*T.MathUtils.smoothstep(w.level-camera.position.y,-.05,.38);
     if(filter.current){
       filter.current.uniforms.amount.value=veil.amount.value;
       filter.current.uniforms.time.value=w.time;
@@ -124,7 +119,7 @@ function Spray(){
       const angle=burst?i*2.4:w.yaw+side*1.48+(Math.random()-.5);
       const x=Math.sin(angle),z=Math.cos(angle);
       p.age=0;p.bubble=below&&!burst;
-      p.pos.set(w.x+x*.32,lane.water+(p.bubble?-w.depth:.025),w.z+z*.32);
+      p.pos.set(w.x+x*.32,w.level+(p.bubble?-w.depth:.025),w.z+z*.32);
       p.v.set(x*(burst?1.7:.82),p.bubble?.8:1.1+Math.random()*(burst?2.25:1),z*(burst?1.7:.82));
     }
     let n=0;
@@ -133,7 +128,7 @@ function Spray(){
       p.age+=dt;
       p.v.y-=dt*(p.bubble?-.44:9.81);
       p.pos.addScaledVector(p.v,dt);
-      if(p.bubble?p.pos.y>lane.water:p.pos.y<lane.water-.04){p.age=1;continue;}
+      if(p.bubble?p.pos.y>w.level:p.pos.y<w.level-.04){p.age=1;continue;}
       const r=.032*(1-p.age);
       drops.setMatrixAt(n++,m.makeScale(r,r*(p.bubble?1:1.65),r).setPosition(p.pos));
     }
@@ -152,7 +147,7 @@ function Spray(){
             float beams=pow(.5+.5*sin(u*17.+time*.8+sin(u*9.-time*.5)),6.);
             float light=smoothstep(-.8,1.,v.y)*beams;
             gl_FragColor=vec4(vec3(.015,.35,.43)+vec3(.24,.34,.29)*light,
-              amount*(.19+.14*dot(v,v)+.09*v.y+.12*light));
+              amount*(.065+.105*dot(v,v)+.045*v.y+.12*light));
           }`}/>
     </mesh>
   </>;

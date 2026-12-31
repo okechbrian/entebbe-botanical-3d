@@ -3,7 +3,7 @@
 import { useSwimmer } from './SwimContext';
 import { immerse, swimView } from '@/lib/character/immersion';
 import { FootShadow } from './GardenLight';
-import { crossingHeight, crossingExit, crossingSpeed, rimDistance } from '@/lib/character/crossing';
+import { crossingHeight, surgeLift as lakeLift, crossingSpeed, rimDistance } from '@/lib/character/crossing';
 import type { Contact } from '@/lib/character/surfaceMotion';
 import { crossesBench } from '@/lib/character/capturedTraversal';
 import { jumpPhase } from '@/lib/character/fieldMotion';
@@ -158,7 +158,6 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
   const glbLocomotionRef = useRef({
     terrain: footing(),
     rim: -Infinity,
-    exiting: false,
     contact: undefined as Contact | undefined,
     speed: 0,
     isJumping: false,
@@ -599,15 +598,14 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
 
     const rim = isLiveGPS ? -Infinity : rimDistance(wx,wz);
     pose.rim = rim;
-    pose.exiting = rim > -.65 && crossingExit(wx,wz,targetHeading);
     const wet = rim > -.65;
     if (wet) {
       pose.resetTraversal = true;
       jumpHeightRef.current = jumpVelRef.current = jumpBufferRef.current = slideTimerRef.current = 0;
     }
-    const groundY = crossingHeight(rim,trailHeight(wx, wz)) + benchSeatLift;
+    const groundY = crossingHeight(rim,trailHeight(wx, wz)) + benchSeatLift + lakeLift(rim,state.hydrology.waterLevelY);
     const surgeLift = !wet && state.mode === 'runner' && state.surgeRemaining > 0 ? 1.55 : 0;
-    const depth=immerse(swimmer,wx,wz,targetHeading,speed,delta,!isLiveGPS);
+    const depth=immerse(swimmer,wx,wz,targetHeading,speed,delta,!isLiveGPS,state.hydrology.waterLevelY);
     const wy = groundY + jumpHeightRef.current + surgeLift-depth;
 
     // Update 0ms live traversal snapshot for instant keyboard/touch fork-vs-lane disambiguation
@@ -670,7 +668,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       if (surgeLift > 0) pose.resetTraversal = true;
       glbLocomotionRef.current.isSliding = isSliding;
       glbLocomotionRef.current.isSeated = state.isSeated;
-      glbLocomotionRef.current.isWading = isWading;
+      glbLocomotionRef.current.isWading = isWading || (rim>0 && rim<2.55);
       glbLocomotionRef.current.stridePhase = stridePhaseRef.current;
       glbLocomotionRef.current.lateralVelocity = isFreeRoam
         ? THREE.MathUtils.clamp(dh / Math.max(.001, delta), -6, 6) * Math.min(.6, speed / 7)
@@ -847,7 +845,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       for (const seed of seeds) {
         if (collectedSeedIds.current.has(seed.id)) continue;
         const d = Math.hypot(seed.x - wx, seed.z - wz);
-        const dy = Math.abs(seed.y - (wy + 0.9));
+        const dy = Math.abs(seed.y + lakeLift(rimDistance(seed.x,seed.z),state.hydrology.waterLevelY) - (wy + 0.9));
         if (d < pickupRadius && (state.magnetRemaining > 0 || dy < 1.55)) {
           collectedSeedIds.current.add(seed.id);
           soundscape.playSeedPickup();
@@ -932,7 +930,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
       // Polar position directly behind anchor along smoothly damped camYaw — constant distance around corners!
       camPosRef.current.set(
         anchorX - fx * chaseBack,
-        Math.max(camYRef.current, trailHeight(anchorX - fx * chaseBack, anchorZ - fz * chaseBack) + .38),
+        Math.max(camYRef.current, (rim>0?groundY:trailHeight(anchorX - fx * chaseBack, anchorZ - fz * chaseBack)) + .38),
         anchorZ - fz * chaseBack
       );
       camLookRef.current.set(

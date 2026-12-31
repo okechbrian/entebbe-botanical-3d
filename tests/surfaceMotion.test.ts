@@ -1,7 +1,8 @@
+import { swimmer, immerse } from '../src/lib/character/immersion';
 import { expect, it } from 'vitest';
 import * as T from 'three';
 import { autoRigStaticHumanoidScene, poseAutoRiggedHumanoid } from '../src/lib/character/autoRigHumanoid';
-import { crossingHeight, crossingSpeed, crossingExit, lane, rimDistance } from '../src/lib/character/crossing';
+import { crossingSpeed, lane, rimDistance } from '../src/lib/character/crossing';
 import { advance, controls, ground, origin, spawn } from '../src/lib/adventure/motor';
 import { createGait, poseExplorer } from '../src/lib/adventure/rangerPose';
 import { gardensGIS } from '../src/lib/gis/data';
@@ -31,11 +32,11 @@ it('keeps the whole three-lane course reachable in both directions',()=>{
       const [x,z]=getLaneWorldXZ(sample,offset);
       const rim=rimDistance(x,z);
       const speed=crossingSpeed(rim,15);
-      poseAutoRiggedHumanoid(rig,{...idle,rim,exiting:crossingExit(x,z,sample.heading),speed,dt:.1/speed});
+      poseAutoRiggedHumanoid(rig,{...idle,rim,speed,dt:.1/speed});
       actions.add(rig.surfaceMotion.last);
       expect(rig.skeleton.bones.every(b=>Math.abs(b.quaternion.length()-1)<1e-5)).toBe(true);
     }
-    for(const take of ['enter','swim','grab','pull','climb'])expect(actions.has(take)).toBe(true);
+    for(const take of ['enter','swim'])expect(actions.has(take)).toBe(true);
     expect(rig.surfaceMotion.last).toBe('');
   }
 });
@@ -59,21 +60,16 @@ it('crosses the marked water and returns to dry ground through Story and Explore
   }
   expect(pos.z).toBeGreaterThan(lane.z+11);
   expect(p.z+origin.z).toBeGreaterThan(lane.z+11);
-  expect(actions).toEqual(new Set(['','enter','swim','grab','pull','climb']));
+  expect(actions).toEqual(new Set(['','enter','swim']));
 });
 
-it('keeps palm contact over a root and an exit ledge within reach',()=>{
-  for(const vault of [true,false]){
-    const rig=ranger();
-    const d=vault?.28:.46;
-    const h=vault?-.53:lane.deck-crossingHeight(d,0);
-    for(let i=0;i<18;i++) poseAutoRiggedHumanoid(rig,{...idle,vault,contact:{distance:d,height:h},
-      isJumping:vault,jumpPhase:.5,rim:vault?undefined:d,exiting:true});
-    for(const side of [1,-1]){
-      const forearm=side===1?rig.leftForeArm:rig.rightForeArm;
-      const hand=forearm.localToWorld(new T.Vector3(side*.18,-.20,.01));
-      expect(hand.distanceTo(new T.Vector3(side*.235,h+.025,d)),`vault=${vault}, side=${side}`).toBeLessThan(.06);
-    }
+it('keeps palm contact over a root',()=>{
+  const rig=ranger(),d=.28,h=-.53;
+  for(let i=0;i<18;i++)poseAutoRiggedHumanoid(rig,{...idle,vault:true,contact:{distance:d,height:h},isJumping:true,jumpPhase:.5});
+  for(const side of [1,-1]){
+    const forearm=side===1?rig.leftForeArm:rig.rightForeArm;
+    const hand=forearm.localToWorld(new T.Vector3(side*.18,-.20,.01));
+    expect(hand.distanceTo(new T.Vector3(side*.235,h+.025,d))).toBeLessThan(.06);
   }
 });
 it('keeps the stroke cyclic and retargeted without root motion',()=>{
@@ -111,5 +107,38 @@ it('closes the full approach gap before loading either Story ledge',()=>{
     }
     expect(frames).toBeGreaterThan(30);
     expect(p.grounded).toBe(true);
+  }
+});
+
+it('blends submerged pulls, kicks and glides without contaminating freestyle',()=>{
+  const diving=ranger(),surface=ranger();
+  let spread=0,glide=0,kick=0;
+  for(let i=0;i<240;i++){
+    const input={...idle,speed:2,rim:3};
+    poseAutoRiggedHumanoid(surface,input);
+    poseAutoRiggedHumanoid(diving,{...input,swimDepth:Math.min(i/30,1),swimTilt:i<30?.27:0});
+    const {underwater:p,sample}=diving.surfaceMotion;
+    expect(sample).toEqual(surface.surfaceMotion.sample);
+    expect(diving.skeleton.bones.every(b=>Math.abs(b.quaternion.length()-1)<1e-5)).toBe(true);
+    if(i<30)continue;
+    spread=Math.max(spread,p[3]-p[15]);
+    kick=Math.max(kick,p[12]-p[24]);
+    glide=Math.max(glide,Math.min(p[5],p[17],-p[11],-p[23]));
+  }
+  expect(spread).toBeGreaterThan(1.4);
+  expect(kick).toBeGreaterThan(.9);
+  expect(glide).toBeGreaterThan(.96);
+});
+
+it('can collect all three finds along the centre trail in either direction',()=>{
+  for(const reverse of [false,true]){
+    const w=swimmer(),points=reverse?[...edge.points].reverse():edge.points;
+    for(let i=0;i<=500;i++){
+      const p=samplePolylineAtProgress(points,i/500);
+      if(w.available)w.diving=true;
+      immerse(w,p.x,p.z,p.heading,2.55,.04);
+    }
+    expect(w.found).toBe(7);
+    expect(w.depth).toBe(0);
   }
 });

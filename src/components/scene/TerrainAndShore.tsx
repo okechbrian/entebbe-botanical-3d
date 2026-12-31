@@ -1,5 +1,6 @@
 'use client';
 
+import { useCoveCutout } from './useCoveCutout';
 import { useGardenSurfaces } from '@/components/scene/useGardenSurfaces';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
@@ -30,6 +31,7 @@ function buildShorelineEastXLookup(): (z: number) => number {
 }
 
 export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boolean;shower?:boolean}) {
+  const cut=useCoveCutout();
   const mode = useGardenStore((s) => s.mode);
   const quality = useGardenStore((s) => s.quality);
   const weather = useGardenStore((s) => s.weather);
@@ -321,6 +323,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
             bumpMap={grass}
             bumpScale={0.045}
             onBeforeCompile={shader => {
+              cut(shader);
               // Keep the GIS mosaic at world scale, adding texture only near the camera.
               shader.uniforms.tileCount = { value: new THREE.Vector2(
                 (satelliteMeta.maxX - satelliteMeta.minX) / 5,
@@ -340,7 +343,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
           />
         ) : (
           <meshStandardMaterial
-            key="turf-mat"
+            key="turf-mat" onBeforeCompile={cut}
             map={grass}
             color={new THREE.Color(4, 3.4, 6)}
             bumpMap={grass}
@@ -360,6 +363,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
             bumpMap={grit}
             bumpScale={0.055}
             onBeforeCompile={shader => {
+              cut(shader);
               // Break up the cut edge of the trail with granular, irregular shoulders.
               shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
                 #include <map_fragment>
@@ -382,7 +386,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
       {batchedTrails.steps && (
         <mesh geometry={batchedTrails.steps} receiveShadow>
           <meshStandardMaterial
-            map={textures.murramMap}
+            onBeforeCompile={cut} map={textures.murramMap}
             bumpMap={textures.murramBump}
             bumpScale={0.14}
             color="#9c8c78"
@@ -395,7 +399,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
       {batchedTrails.boardwalk && (
         <mesh geometry={batchedTrails.boardwalk} receiveShadow>
           <meshStandardMaterial
-            map={textures.murramMap}
+            onBeforeCompile={cut} map={textures.murramMap}
             bumpMap={textures.murramBump}
             bumpScale={0.08}
             color="#8c6239"
@@ -408,7 +412,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
       {mode === 'runner' && batchedTrails.laneStripes && (
         <mesh geometry={batchedTrails.laneStripes}>
           <meshBasicMaterial
-            color="#fef08a"
+            onBeforeCompile={cut} color="#fef08a"
             transparent
             opacity={0.28}
             depthWrite={false}
@@ -420,7 +424,7 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
       <mesh ref={waterMeshRef} position={[850, hydrology.waterLevelY, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[2600, 2600]} />
         {adventure?<WaterSurface kind="lake"/>:<meshStandardMaterial
-          ref={waterMatRef}
+          ref={waterMatRef} onBeforeCompile={cut}
           color={
             hydrology.lakeSurgeCm >= 45
               ? '#11475c'

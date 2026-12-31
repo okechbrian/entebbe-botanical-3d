@@ -1,3 +1,6 @@
+import { swellVertex } from './lakeWaves';
+import { useCoveCutout } from './useCoveCutout';
+import { opticalInputs, opticalMix, type waterOptics } from './waterOptics';
 import { useSwimmer } from './SwimContext';
 import { CycleContext } from './CycleContext';
 import { useContext, useMemo } from 'react';
@@ -7,10 +10,12 @@ import { useGardenStore } from '@/lib/store/useGardenStore';
 
 // Crossed waves in world metres: no change to the terrain, collision surface
 // or lake gauge. The two short wavelengths fade out towards the horizon.
-export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
+export function WaterSurface({kind,view}:{kind:'lake'|'stream'|'pool'|'cove';view?:ReturnType<typeof waterOptics>}){
+  const cut=useCoveCutout();
   const cycle=useContext(CycleContext);
   const water=useSwimmer();
-  const pool=kind==='pool';
+  const pool=kind==='cove'||kind==='pool';
+  const cove=kind==='cove';
   const lake=kind==='lake';
   const measuredRain=useGardenStore(s=>s.weather==='rain');
   const rain=cycle?cycle.now.weather==='Rain':measuredRain;
@@ -32,7 +37,8 @@ export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
       uniforms.lightDir.value.set(Math.cos(c.angle),c.elevation,-.15).multiplyScalar(c.night?-1:1);
       uniforms.sunLevel.value=.09+c.daylight*.91;
     }
-    uniforms.waterTime.value+=Math.min(.1,dt)*(kind==='stream'?1.55:1);
+    if(cove)uniforms.waterTime.value=water.time;
+    else uniforms.waterTime.value+=Math.min(.1,dt)*(kind==='stream'?1.55:1);
     uniforms.chop.value=T.MathUtils.damp(uniforms.chop.value,rain?1.7:surge?1.32:1,2,dt);
   });
   const waves=useMemo(()=> (s:Parameters<T.MeshStandardMaterial['onBeforeCompile']>[0])=>{
@@ -54,6 +60,16 @@ export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
     s.vertexShader=wake+(pool?'uniform float waterTime;':'')+'varying vec3 waterPos;\n'+s.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\nwaterPos=(modelMatrix*vec4(transformed,1.)).xyz;'+
       (pool?'transformed.z+=ripple(waterPos.xz,waterTime);':''));
+    if(cove){
+      s.vertexShader='attribute float shoreWeight; varying vec2 swellSlope; varying float bankWeight;\n'+s.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        vec2 localSlope=vec2(0.);
+        ${swellVertex}
+        swellSlope=mat2(modelMatrix[0].xz,-modelMatrix[1].xz)*localSlope;
+        bankWeight=shoreWeight;
+      `);
+      s.fragmentShader='varying vec2 swellSlope; varying float bankWeight;\n'+s.fragmentShader;
+    }
     s.fragmentShader=wake+s.fragmentShader;
     s.fragmentShader='varying vec3 waterPos; uniform vec3 lightDir; uniform float sunLevel,waterTime,chop,scaleWave;\n'+s.fragmentShader
       .replace('#include <normal_fragment_maps>',`
@@ -65,6 +81,7 @@ export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
         vec2 gradient=vec2(.065,.034)*cos(a)+vec2(-.018,.072)*cos(b);
         gradient+=detail*(vec2(.048,-.028)*sin(dot(q,vec2(6.,-3.5))+waterTime*3.2+sin(b))+
           vec2(.012,.04)*sin(dot(q,vec2(4.,13.))+waterTime*4.6+cos(a)));
+        ${cove?'gradient=gradient*(.2+.33*bankWeight)+swellSlope;':''}
         ${pool?`
         float crest=ripple(waterPos.xz,waterTime);
         gradient+=(vec2(ripple(waterPos.xz+vec2(.03,0.),waterTime),ripple(waterPos.xz+vec2(0.,.03),waterTime))-crest)/.03;
@@ -86,8 +103,14 @@ export function WaterSurface({kind}:{kind:'lake'|'stream'|'pool'}){
       }
       #include <opaque_fragment>
     `);
-  },[uniforms,pool]);
-  return <meshStandardMaterial onBeforeCompile={waves} customProgramCacheKey={()=>pool?'poolWake1':'lakeWave1'} side={pool?T.DoubleSide:T.FrontSide}
-    color={rain||surge?'#22505c':lake?'#116379':kind==='pool'?'#268385':'#24695d'}
+    if(lake)cut(s);
+    if(view){
+      Object.assign(s.uniforms,view.uniforms);
+      s.fragmentShader=opticalInputs+s.fragmentShader.replace('#include <dithering_fragment>',
+        '#include <dithering_fragment>\n'+opticalMix);
+    }
+  },[uniforms,pool,view,lake,cut,cove]);
+  return <meshStandardMaterial onBeforeCompile={waves} customProgramCacheKey={()=>view?'refractedCove3':pool?'poolWake1':lake?'inletLake':'lakeWave1'} forceSinglePass={pool} side={pool?T.DoubleSide:T.FrontSide}
+    color={rain||surge?'#22505c':lake?'#116379':kind==='cove'?'#268385':'#24695d'}
     roughness={rain?.32:.21} metalness={.12} transparent={!lake} opacity={lake?1:pool?.73:.88}/>;
 }

@@ -74,7 +74,7 @@ The [CMU Graphics Lab Motion Capture Database](https://mocap.cs.cmu.edu/) suppli
 - 125_01 supplies the simulated swimming entry. 126_10 supplies a repeating freestyle stroke.
 - 127_23 supplies a forward reach combined with the existing obstacle jump and the support pose.
 
-These are composite actions. The game controls displacement, blends clips by distance from the timber rim and solves arm contact to reachable targets. The fictional training crossing follows e13 in Runner, Explore and Story. It does not represent a real swimming location. In the deeper section, tap Dive or press U to submerge by up to one metre. Tap Surface or press U to come up. The edge forces resurfacing before hand contact. This visual depth offset is shared by the character, camera and world pose. The Story motor keeps its original ground reference. See tests/surfaceMotion.test.ts and tests/immersion.test.ts for coverage.
+The game blends captured entry and freestyle with a procedural submerged kick and glide. Story ledges and vaults retain hand contact. On e13 in Runner, Explore and Story, a fictional inlet slopes from wading depth into a 2.75 m lake bed. This scenery has no effect on GPS navigation or real-world water safety. In deeper water, tap Dive or press U. Swim near the gold rings to find three objects per session. Tap Surface or press U to come up. Shallow water automatically ends the dive. See tests/surfaceMotion.test.ts and tests/immersion.test.ts for coverage.
 
 ### Ranger expressions and secondary motion
 
