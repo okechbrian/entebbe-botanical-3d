@@ -1,4 +1,5 @@
 import { cityCourse, GARDEN_SPAWN, locate, roadGrade, type City, type Street } from './city';
+import { clearRoad, recoveryPose, recoveryRadius, type RoadPose } from './recovery';
 import { electrics, park, electricalStep, engineRuns } from './poloElectrics';
 import { btsDrive, btsRatios, runningGear, selectGear, suspension } from './poloDrive';
 import { climate, tickWeather } from './weather';
@@ -401,6 +402,8 @@ export function race(track: Track, id: number, start = 0, cold = false) {
     splits: [] as number[],
     hit: 0,
     reset: 0,
+    lastSafe: undefined as RoadPose | undefined,
+    trafficOccupied: undefined as ((x: number, z: number) => boolean) | undefined,
     trace: [] as number[][],
   };
 }
@@ -453,16 +456,17 @@ function measure(t: Track, v: Driver) {
 }
 export function recover(r: Race) {
   if (r.time < 0 || r.paused || r.player.finish) return;
-  const d = Math.max(0, r.player.d - 3);
+  const city = r.track.city;
+  const radius = recoveryRadius(chassis(r.player.id));
+  const occupied = (x: number, z: number) => Boolean(r.trafficOccupied?.(x,z)) ||
+    r.drivers.some(b => b !== r.player && Math.hypot(b.x-x,b.z-z) <= radius + recoveryRadius(chassis(b.id)));
+  const safe = city && recoveryPose(city, r.player, radius, occupied, r.lastSafe);
+  if (city && !safe) return;
+  const d = safe && city ? city.distanceAlong(safe.x,safe.z) : Math.max(0, r.player.d - 3);
   for (const offset of [0, -3, 3]) {
     const pose = vehicle(r.track, r.player.id, offset, d);
-    if (r.track.city) {
-      const {road,x,z} = locate(r.player.x,r.player.z);
-      const backwards = Math.cos(r.player.yaw + road.heading) < 0;
-      const yaw = -road.heading + (backwards ? Math.PI : 0);
-      Object.assign(pose, { x, z, yaw, lane: 0, street: road, d: r.player.d });
-    }
-    if (r.drivers.slice(1).every((b) => Math.hypot(b.x - pose.x, b.z - pose.z) > 4.6)) {
+    if (safe) Object.assign(pose, safe);
+    if (safe || r.drivers.slice(1).every((b) => Math.hypot(b.x - pose.x, b.z - pose.z) > 4.6)) {
       Object.assign(r.player, pose, {
         electric: r.player.electric,
         rpm: r.player.rpm,
@@ -865,7 +869,17 @@ export function tick(r: Race, input: Input) {
     }
   }
   r.hit = player.impact;
-  if (track.city) return;
+  if (track.city) {
+    // Keep a validated centreline fallback, sampled once a second rather than per tyre tick.
+    if (Math.floor(r.time) !== Math.floor(r.time-step) && Math.abs(player.lane) < 1) {
+      const { x,z,road } = locate(player.x,player.z);
+      if (clearRoad(track.city,{x,z},recoveryRadius(chassis(player.id)))) {
+        const yaw = -road.heading + (Math.cos(player.yaw+road.heading)<0 ? Math.PI : 0);
+        r.lastSafe = { x,z,street:road,yaw };
+      }
+    }
+    return;
+  }
   if (player.d >= track.splits[r.splits.length]) r.splits.push(r.time + r.penalty);
   if (!track.loop && r.trace.length < 6000 && r.time >= r.trace.length * 0.1)
     r.trace.push([player.d, player.x, player.z, player.yaw, player.travel]);

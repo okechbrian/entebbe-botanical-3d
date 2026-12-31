@@ -294,6 +294,10 @@ export default function Scene({
     };
   }, [r, player, assets, pilotModel, trHiace, trPrado, trPremio, trForester, trHarrier, session.garage, session.ghost.length, session.custom, profile, world, track, noonSky, eveningSky]);
   useEffect(() => {
+    r.trafficOccupied = scene.traffic?.occupied;
+    return () => { r.trafficOccupied = undefined; };
+  }, [r, scene]);
+  useEffect(() => {
     if (session.sound && (r.paused || player.finish)) session.sound.silence();
   }, [session, r.paused, player.finish]);
   useEffect(

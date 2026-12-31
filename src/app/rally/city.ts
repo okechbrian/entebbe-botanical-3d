@@ -186,7 +186,7 @@ export function locate(x: number, z: number) {
 
 export function cityNetwork() {
   const walls: Wall[] = [],
-    gates: Wall[] = [];
+    gates: (Wall & { road: Street; start: boolean })[] = [];
   for (const house of buildings) {
     for (let i = 1; i < house.length; i += 2) {
       const j = i + 2 < house.length ? i + 2 : 1;
@@ -200,7 +200,7 @@ export function cityNetwork() {
         z = start ? s.z : s.endZ;
       const dx = Math.cos(s.heading) * s.width * 0.55,
         dz = -Math.sin(s.heading) * s.width * 0.55;
-      gates.push({ x: x - dx, z: z - dz, endX: x + dx, endZ: z + dz, y: 0 });
+      gates.push({ road:s, start, x: x - dx, z: z - dz, endX: x + dx, endZ: z + dz, y: 0 });
     }
   }
   walls.push(...gates);

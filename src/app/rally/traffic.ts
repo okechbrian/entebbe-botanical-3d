@@ -579,5 +579,13 @@ export function createEntebbeTraffic(fleet: TrafficFleetAssets) {
     pedHeadMat.dispose();
   }
 
-  return { root, update, dispose, vehicleCount: active.length, pedestrianCount: pedCount };
+  // Query route positions even when a distant vehicle is culled from the scene.
+  function occupied(x: number, z: number) {
+    return active.some(v => {
+      const p = sampleTrafficRoute(v.route, v.dist, v.direction, v.laneOffset);
+      return Math.hypot(x-p.x,z-p.z) < 6;
+    });
+  }
+
+  return { root, update, dispose, occupied, vehicleCount: active.length, pedestrianCount: pedCount };
 }
