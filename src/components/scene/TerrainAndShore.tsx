@@ -8,7 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { useFrame } from '@react-three/fiber';
 import { WaterSurface } from './WaterSurface';
 import { useTexture } from '@react-three/drei';
-import { gardensGIS, satelliteMeta } from '@/lib/gis/data';
+import { ENTRY_GATES, gardensGIS, satelliteMeta } from '@/lib/gis/data';
 import { pointInPolygon2D, sampleElevation } from '@/lib/gis/projection';
 import { getProceduralTextures } from '@/lib/textures/proceduralPBR';
 import { useGardenStore } from '@/lib/store/useGardenStore';
@@ -50,6 +50,62 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
     satelliteTexture.anisotropy = 16;
     satelliteTexture.needsUpdate = true;
   }, [satelliteTexture]);
+
+  // Keep the survey UVs intact. The approach and soil use metres in both display modes.
+  function surface(shader: Parameters<THREE.MeshStandardMaterial['onBeforeCompile']>[0]) {
+    cut(shader);
+    const [north, south] = ENTRY_GATES;
+    if (satelliteEnabled) {
+      shader.uniforms.groundTiles = { value: new THREE.Vector2((satelliteMeta.maxX-satelliteMeta.minX)/5,(satelliteMeta.maxZ-satelliteMeta.minZ)/5) };
+      shader.vertexShader = 'uniform vec2 groundTiles;\n' + shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv /= groundTiles;');
+    }
+    shader.uniforms.entries = { value: new THREE.Vector4(north.x,north.z,south.x,south.z) };
+    shader.uniforms.laterite = { value: soil };
+    shader.uniforms.turf = { value: grass };
+    shader.uniforms.grainMap = { value: grit };
+    shader.vertexShader = 'varying vec2 groundXZ;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n groundXZ = position.xz;');
+    shader.fragmentShader = 'varying vec2 groundXZ; uniform vec4 entries; uniform sampler2D laterite, turf, grainMap;\n'
+      + shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        vec2 p = groundXZ - entries.xy;
+        vec2 q = groundXZ - entries.zw;
+        float distanceToGate = min(length(p),length(q));
+        float closeUp = 1. - smoothstep(18.,70.,length(vViewPosition));
+        float gritValue = texture2D(grainMap,groundXZ * .61).r;
+        float drift = texture2D(grainMap,groundXZ * .044).r - .5;
+        vec3 lawn = texture2D(turf,groundXZ*.24).rgb;
+        // The laterite texture includes two wheel tracks. Never tile them across the lane.
+        float across = p.y + .47*max(p.x,0.);
+        float radius = 2.5 + clamp(-p.x*.17,0.,2.2);
+        float trackU = clamp(.5 + across/(radius*2.35) + drift*.034,.12,.88);
+        vec3 dirt = texture2D(laterite,vec2(trackU,p.x*.25)).rgb;
+        vec3 vergeColor = mix(lawn, vec3(.19,.085,.035), smoothstep(.22,.57,drift+.16*gritValue));
+        #ifndef USE_COLOR
+          // Subdue low-resolution imagery along the western land edge, away from the lake.
+          float edge = 1. - smoothstep(.035,.165,vMapUv.x + drift*.04);
+          diffuseColor.rgb *= mix(vec3(1.),clamp(lawn*vec3(9.,6.,28.),.38,1.85),.58*closeUp);
+          diffuseColor.rgb = mix(diffuseColor.rgb,vergeColor,edge*.86);
+        #endif
+        float blend = 1.-smoothstep(12.,34.,distanceToGate+drift*6.);
+        // Follow the measured trail inside the gate and flare into the outside forecourt.
+        float lateral = abs(across);
+        float apron = 1.-smoothstep(radius-.65,radius+.85,lateral+drift*.73+.36*gritValue);
+        apron *= (1.-smoothstep(4.,10.,p.x))*(1.-smoothstep(17.,28.,-p.x));
+        // Berkeley Road chip seal breaks into crushed gravel and then exposed laterite.
+        float paving = smoothstep(4.5,9.,-p.x + 2.1*drift + gritValue);
+        vec3 chips = vec3(.26,.235,.20)*(.32+gritValue*1.03+drift*.24);
+        dirt = mix(dirt,chips,paving);
+        float shade = 1.-.48*(1.-smoothstep(.36,1.65,abs(p.x-.3)))
+          *smoothstep(2.9,3.7,abs(p.y))*(1.-smoothstep(12.,15.,abs(p.y)));
+        shade *= .37+.63*smoothstep(1.8,2.78,length(p-vec2(4.15,6.1)));
+        shade *= .64+.36*smoothstep(1.24,2.37,length(p-vec2(4.12,-6.08)));
+        shade *= .42+.58*smoothstep(.28,1.1,length(vec2(p.x,abs(p.y)-3.65)));
+        shade *= .45+.55*smoothstep(.38,1.17,length(vec2(abs(dot(q,vec2(.5,-.866)))-3.2,dot(q,vec2(.866,.5)))));
+        vec3 finish = mix(vergeColor,dirt,apron)*shade*(.76+.42*gritValue);
+        diffuseColor.rgb = mix(diffuseColor.rgb,finish,blend);
+      `);
+  }
 
   // 1. Displaced DEM terrain geometry aligned 1:1 with the Esri World Imagery satellite mosaic bounds
   const terrainGeometry = useMemo(() => {
@@ -101,15 +157,15 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
       colors[i * 3 + 2] = color.b;
     }
 
-    // The satellite overlay needs the original, unscaled UV coordinates.
-    if (!satelliteEnabled) {
+    // Ground detail repeats every five metres. Satellite UVs are restored in the shader.
+    {
       const uv = geo.attributes.uv;
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * width / 5, uv.getY(i) * depth / 5);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     return geo;
-  }, [quality, satelliteEnabled]);
+  }, [quality]);
 
   useEffect(() => {
     return () => {
@@ -322,28 +378,13 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
             map={satelliteTexture}
             bumpMap={grass}
             bumpScale={0.045}
-            onBeforeCompile={shader => {
-              cut(shader);
-              // Keep the GIS mosaic at world scale, adding texture only near the camera.
-              shader.uniforms.tileCount = { value: new THREE.Vector2(
-                (satelliteMeta.maxX - satelliteMeta.minX) / 5,
-                (satelliteMeta.maxZ - satelliteMeta.minZ) / 5
-              ) };
-              shader.vertexShader = 'uniform vec2 tileCount;\n' + shader.vertexShader.replace(
-                '#include <uv_vertex>', '#include <uv_vertex>\nvBumpMapUv *= tileCount;');
-              shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-                #include <map_fragment>
-                vec3 detail = texture2D(bumpMap, vBumpMapUv).rgb;
-                float nearby = 1.0 - smoothstep(12.0, 52.0, length(vViewPosition));
-                diffuseColor.rgb *= mix(vec3(1.), clamp(detail * vec3(9.,6.,28.), .38, 1.85), .65 * nearby);
-              `);
-            }}
+            onBeforeCompile={surface}
             roughness={terrainRoughness}
             metalness={wetnessNorm * 0.08}
           />
         ) : (
           <meshStandardMaterial
-            key="turf-mat" onBeforeCompile={cut}
+            key="turf-mat" onBeforeCompile={surface}
             map={grass}
             color={new THREE.Color(4, 3.4, 6)}
             bumpMap={grass}

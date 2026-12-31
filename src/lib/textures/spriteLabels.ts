@@ -28,28 +28,30 @@ export function getGateSignTexture(title: string, subtitle: string): THREE.Canva
   if (existing) return existing;
 
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 144;
+  canvas.width = 1024;
+  canvas.height = 368;
   const ctx = canvas.getContext('2d')!;
-
-  ctx.clearRect(0, 0, 512, 144);
-  roundRect(ctx, 10, 10, 492, 124, 24);
-  ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
-  ctx.fill();
-  ctx.lineWidth = 6;
-  ctx.strokeStyle = '#6ee7b7';
-  ctx.stroke();
-
+  ctx.fillStyle = '#103e32';
+  ctx.fillRect(0, 0, 1024, 368);
+  const main = title === 'MAIN ENTRY GATE';
+  ctx.strokeStyle = main ? '#faf7dc' : '#d4b879';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(16, 16, 992, 336);
   ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fde047';
-  ctx.font = 'bold 34px Inter, system-ui, sans-serif';
-  ctx.fillText(`★ ${title}`, 256, 54);
-
-  ctx.fillStyle = '#d1fae5';
-  ctx.font = '600 22px Inter, system-ui, sans-serif';
-  ctx.fillText(subtitle, 256, 98);
-
+  ctx.fillStyle = '#f6e4b7';
+  ctx.font = 'bold 41px Georgia, serif';
+  ctx.fillText(main ? 'UWA    /    WELCOME TO' : 'ENTEBBE BOTANICAL GARDENS', 512, 89);
+  ctx.fillRect(325, 122, 374, 3);
+  ctx.font = 'bold 82px Arial, sans-serif';
+  ctx.fillStyle = '#fff6dc';
+  ctx.fillText(main ? 'ENTEBBE BOTANICAL GARDENS' : title, 512, 224, 940);
+  ctx.fillStyle = '#e7d8ad';
+  ctx.font = '40px Arial, sans-serif';
+  ctx.fillText(main ? 'UWEC CONSERVATION AREA' : subtitle, 512, 303);
+  if (main) {
+    ctx.font = 'bold 24px Arial, sans-serif';
+    ctx.fillText(title + '  /  ' + subtitle, 512, 340);
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;

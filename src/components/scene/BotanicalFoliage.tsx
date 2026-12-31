@@ -5,7 +5,7 @@ import { useWoodland } from '@/components/scene/useWoodland';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { gardensGIS } from '@/lib/gis/data';
+import { ENTRY_GATES, gardensGIS } from '@/lib/gis/data';
 import { site, order, type Point } from '@/lib/adventure/fieldbook';
 import { leafClump, leafMaterial } from '@/lib/geometry/understory';
 import { clearingWeight, origin } from '@/lib/adventure/motor';
@@ -280,6 +280,31 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
       });
     }
 
+    // Broken background canopy beyond the west fence. Leave the road and gate axis open.
+    const [north,south] = ENTRY_GATES;
+    const groveRand = createRng(1898);
+    const groves = quality === 'balanced' ? 16 : 28;
+    for (let i=0; i<groves; i++) {
+      const cx = north.x - 32 - groveRand()*64;
+      const cz = north.z + (i%2 ? 1 : -1)*(24 + groveRand()*175);
+      for (let j=0; j<4; j++) {
+        const x = cx + groveRand()*16-8, z = cz + groveRand()*16-8;
+        if (pointInPolygon2D(x,z,gardensGIS.parkBoundary) || minDistToTrails(x,z)<8 ||
+            x > shoreXAtZ(z)-minShoreDist) continue;
+        trees.push({ x,z,y:sampleElevation(x,z,gardensGIS.elevationGrid),
+          kind:'arboretum',scale:.7+groveRand()*.68,rotY:groveRand()*Math.PI*2 });
+      }
+    }
+
+    // Stagger the avenue beyond the ticket office, keeping the mapped path clear.
+    for (let i=0; i<36; i++) {
+      const x = north.x + 10 + groveRand()*49;
+      const z = north.z + (i%2 ? 1 : -1)*(6 + groveRand()*24);
+      if (!pointInPolygon2D(x,z,gardensGIS.parkBoundary) || minDistToTrails(x,z)<6) continue;
+      trees.push({ x,z,y:sampleElevation(x,z,gardensGIS.elevationGrid),
+        kind:i%5 ? 'arboretum' : 'palm',scale:.74+groveRand()*.58,rotY:groveRand()*Math.PI*2 });
+    }
+
     const reedStep = quality === 'balanced' ? 3 : 1;
     for (let i = 0; i < gardensGIS.shoreline.length; i += reedStep) {
       const p = gardensGIS.shoreline[i];
@@ -295,7 +320,9 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
 
     // Keep the specimen silhouettes and the sprint line clear, even on Ultra.
     const sites=order.filter(id=>id!=='rainforest').map(id=>({...site(id),id}));
-    const outsideSite=(p:Point)=>(live||rimDistance(p.x,p.z)<-5) && (!adventure||!sites.some(s=>
+    const outsideSite=(p:Point)=>
+      !(Math.abs(p.x-north.x)<7 && Math.abs(p.z-north.z)<14) &&
+      Math.hypot(p.x-south.x,p.z-south.z)>8 && (live||rimDistance(p.x,p.z)<-5) && (!adventure||!sites.some(s=>
       Math.abs(p.x-s.x)<9 && p.z<s.z+6 && p.z>s.z-(s.id==='arboretum'?30:11)));
     const canopy=trees.filter(outsideSite);
     return {

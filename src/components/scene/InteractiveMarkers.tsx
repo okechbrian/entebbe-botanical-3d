@@ -2,6 +2,7 @@
 
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { BerkeleyGate, GateBoard } from './BerkeleyGate';
 import { CycleContext } from './CycleContext';
 import { useContext } from 'react';
 import { useFrame } from '@react-three/fiber';
@@ -99,116 +100,28 @@ export function InteractiveMarkers() {
           }}
         >
           {gate.id === 'gate-north-main' ? (
-            <>
-              {/* Real Entebbe Botanical Gardens Main Gate (watched in wMxhxs89tm8 & eQvJ8obqz-0):
-                  Cream plastered pillars + swung-open cream spear-finial vertical steel picket gates */}
-              {[-3.6, 3.6].map((gx, gi) => (
-                <group key={`pillar-${gi}`} position={[gx, 0, 0]}>
-                  <mesh position={[0, 1.45, 0]} castShadow>
-                    <boxGeometry args={[0.62, 2.9, 0.62]} />
-                    <meshStandardMaterial color="#ebe5d5" roughness={0.82} />
-                  </mesh>
-                  <mesh position={[0, 2.98, 0]}>
-                    <boxGeometry args={[0.78, 0.16, 0.78]} />
-                    <meshStandardMaterial color="#c9c0ad" roughness={0.78} />
-                  </mesh>
-                  {/* Open swung-back cream spear-finial steel picket gate leaf */}
-                  <group position={[gi === 0 ? 0.35 : -0.35, 0, 1.45]} rotation={[0, gi === 0 ? 1.48 : -1.48, 0]}>
-                    {[-1.1, -0.7, -0.3, 0.1, 0.5, 0.9].map((px, pi) => (
-                      <mesh key={pi} position={[px, 1.15, 0]}>
-                        <cylinderGeometry args={[0.025, 0.025, 2.2, 5]} />
-                        <meshStandardMaterial color="#f2efe4" roughness={0.45} metalness={0.35} />
-                      </mesh>
-                    ))}
-                    <mesh position={[-0.1, 1.9, 0]}>
-                      <boxGeometry args={[2.3, 0.06, 0.05]} />
-                      <meshStandardMaterial color="#f2efe4" roughness={0.45} metalness={0.35} />
-                    </mesh>
-                  </group>
-                </group>
-              ))}
-              {/* Clipped bright-green perimeter hedges flanking gate */}
-              {[-7.2, 7.2].map((hx, hi) => (
-                <mesh key={`hedge-${hi}`} position={[hx, 0.78, -0.2]} castShadow>
-                  <boxGeometry args={[6.4, 1.56, 1.15]} />
-                  <meshStandardMaterial color="#2f7d32" roughness={0.9} />
-                </mesh>
-              ))}
-              {/* White pointed conical check-in canopy tent + royal-blue molded chairs */}
-              <group position={[5.6, 0, 3.8]}>
-                {[-1.4, 1.4].map((tx) =>
-                  [-1.4, 1.4].map((tz) => (
-                    <mesh key={`${tx}-${tz}`} position={[tx, 1.2, tz]}>
-                      <cylinderGeometry args={[0.04, 0.04, 2.4, 6]} />
-                      <meshStandardMaterial color="#d4d8dc" metalness={0.6} roughness={0.35} />
-                    </mesh>
-                  )),
-                )}
-                <mesh position={[0, 2.95, 0]} castShadow>
-                  <coneGeometry args={[2.45, 1.35, 4]} />
-                  <meshStandardMaterial color="#f8fafc" roughness={0.55} />
-                </mesh>
-                {[-0.65, 0.65].map((cx, ci) => (
-                  <mesh key={ci} position={[cx, 0.42, 0.1]}>
-                    <boxGeometry args={[0.48, 0.84, 0.48]} />
-                    <meshStandardMaterial color="#1d4ed8" roughness={0.55} />
-                  </mesh>
-                ))}
-              </group>
-              {/* Octagonal shingled ticket kiosk behind gate */}
-              <group position={[-6.0, 0, 3.9]}>
-                <mesh position={[0, 1.3, 0]} castShadow>
-                  <cylinderGeometry args={[1.65, 1.7, 2.6, 8]} />
-                  <meshStandardMaterial color="#ebe2cf" roughness={0.85} />
-                </mesh>
-                <mesh position={[0, 3.15, 0]} castShadow>
-                  <coneGeometry args={[2.15, 1.25, 8]} />
-                  <meshStandardMaterial color="#7a5230" roughness={0.88} />
-                </mesh>
-              </group>
-              {/* Dark-green UWA Welcome Board & White PGRC NARO Gate Rates Board */}
-              <group position={[-5.1, 0, -0.8]}>
-                <mesh position={[0, 1.65, 0]}>
-                  <boxGeometry args={[2.4, 1.3, 0.1]} />
-                  <meshStandardMaterial color="#14532d" roughness={0.6} />
-                </mesh>
-                <mesh position={[1.95, 1.55, 0]}>
-                  <boxGeometry args={[1.25, 1.55, 0.08]} />
-                  <meshStandardMaterial color="#f8fafc" roughness={0.55} />
-                </mesh>
-              </group>
-              {/* Tall silver galvanized dual-head solar streetlamp */}
-              <group position={[4.5, 0, -1.2]}>
-                <mesh position={[0, 3.6, 0]}>
-                  <cylinderGeometry args={[0.07, 0.11, 7.2, 8]} />
-                  <meshStandardMaterial color="#cbd5e1" metalness={0.7} roughness={0.32} />
-                </mesh>
-                <mesh position={[0, 7.3, 0]} rotation={[0.25, 0, 0]}>
-                  <boxGeometry args={[0.95, 0.06, 0.6]} />
-                  <meshStandardMaterial color="#1e3a5f" metalness={0.6} roughness={0.25} />
-                </mesh>
-              </group>
-              <sprite position={[0, 5.2, 0]} scale={[6.6, 1.8, 1]}>
-                <spriteMaterial map={tex} transparent depthWrite={false} />
-              </sprite>
-            </>
+            <BerkeleyGate texture={tex} />
           ) : (
             <>
-              <mesh position={[-3.2, 2.2, 0]}>
-                <boxGeometry args={[0.85, 4.2, 0.85]} />
-                <meshStandardMaterial color="#d8cbb4" roughness={0.85} />
-              </mesh>
-              <mesh position={[3.2, 2.2, 0]}>
-                <boxGeometry args={[0.85, 4.2, 0.85]} />
-                <meshStandardMaterial color="#d8cbb4" roughness={0.85} />
-              </mesh>
+              {[-3.2, 3.2].map(x => (
+                <group key={x} position={[x,0,0]}>
+                  <mesh position={[0,1.86,0]} castShadow receiveShadow>
+                    <boxGeometry args={[.76,4.1,.76]} />
+                    <meshStandardMaterial color="#dfd6bf" roughness={.85} />
+                  </mesh>
+                  {[.16,3.53,3.78].map(y => (
+                    <mesh key={y} position={[0,y,0]} castShadow>
+                      <boxGeometry args={[.92,y < 1 ? .63 : .13,.92]} />
+                      <meshStandardMaterial color="#a89b82" />
+                    </mesh>
+                  ))}
+                </group>
+              ))}
               <mesh position={[0, 4.4, 0]}>
-                <boxGeometry args={[7.4, 0.8, 0.48]} />
+                <boxGeometry args={[7.4, 1.68, 0.14]} />
                 <meshStandardMaterial color="#14532d" roughness={0.7} />
               </mesh>
-              <sprite position={[0, 6.4, 0]} scale={[6.6, 1.8, 1]}>
-                <spriteMaterial map={tex} transparent depthWrite={false} />
-              </sprite>
+              <group position={[0,4.4,0]}><GateBoard texture={tex} width={4.35}/></group>
             </>
           )}
         </group>
@@ -218,6 +131,7 @@ export function InteractiveMarkers() {
       {markers.map(({ poi, x, y, z, tex }) => {
         const color = CATEGORY_COLORS[poi.category];
         const isSelected = selectedPoiId === poi.id;
+        const gate = ENTRY_GATES.find(entry => entry.poiId === poi.id);
         const matchesFilter =
           (poiCategoryFilter === 'all' || poi.category === poiCategoryFilter) &&
           (!q ||
@@ -239,30 +153,37 @@ export function InteractiveMarkers() {
               <meshBasicMaterial
                 color={color}
                 transparent
-                opacity={isSelected ? 0.95 : 0.55}
+                visible={!gate || isSelected} opacity={isSelected ? 0.95 : 0.55}
               />
             </mesh>
-            <mesh position={[0, 3.6, 0]}>
-              <cylinderGeometry args={[0.06, 0.18, 7.2, 6]} />
-              <meshBasicMaterial
-                color={color}
-                transparent
-                opacity={isSelected ? 0.55 : 0.22}
-              />
-            </mesh>
-            <mesh position={[0, 2.9, 0]}>
-              <octahedronGeometry args={[isSelected ? 0.65 : 0.45, 0]} />
-              <meshStandardMaterial
-                color={color}
-                emissive={color}
-                emissiveIntensity={0.8}
-              />
-            </mesh>
-            {mode === 'tour' && poi.id !== 'poi-north-gate' && poi.id !== 'poi-south-gate' && (
-              <sprite position={[0, 4.5, 0]} scale={[4.9, 0.95, 1]}>
-                <spriteMaterial map={tex} transparent depthWrite={false} />
-              </sprite>
-            )}
+            {gate ? (
+              <mesh position={[0,1.5,0]} rotation={[0,gate.headingRad,0]}>
+                <boxGeometry args={[5.6,3,.35]} />
+                <meshBasicMaterial visible={false} />
+              </mesh>
+            ) : (<>
+              <mesh position={[0, 3.6, 0]}>
+                <cylinderGeometry args={[0.06, 0.18, 7.2, 6]} />
+                <meshBasicMaterial
+                  color={color}
+                  transparent
+                  opacity={isSelected ? 0.55 : 0.22}
+                />
+              </mesh>
+              <mesh position={[0, 2.9, 0]}>
+                <octahedronGeometry args={[isSelected ? 0.65 : 0.45, 0]} />
+                <meshStandardMaterial
+                  color={color}
+                  emissive={color}
+                  emissiveIntensity={0.8}
+                />
+              </mesh>
+              {mode === 'tour' && (
+                <sprite position={[0, 4.5, 0]} scale={[4.9, 0.95, 1]}>
+                  <spriteMaterial map={tex} transparent depthWrite={false} />
+                </sprite>
+              )}
+            </>)}
           </group>
         );
       })}
