@@ -4,7 +4,20 @@
 >
 > **Repository:** `https://github.com/okechbrian/entebbe-botanical-3d.git` (`branch: main`)  
 > **Production Target:** `https://entebbe-3d.vercel.app` (Vercel project `entebbe-3d`, team `okechagiubrian-8813`)
-> **Stack:** Next.js 15.5 (App Router) · React 19 · Three.js / React Three Fiber · Zustand · Tailwind CSS · Vitest · Blender 5.3.1 asset pipeline
+> **Stack:** Next.js 15.5 (App Router) · React 19 · Three.js / React Three Fiber · Zustand · Tailwind CSS · Vitest · Blender 5.3.1 asset pipeline  
+> **Full Research, Plan Archive & Visual References:** [docs/astra-handover/README.md](docs/astra-handover/README.md)
+
+---
+
+## 0. Complete Handover Bundle (`docs/astra-handover/`)
+
+All primary visual reconnaissance, YouTube studies, X reference analyses, High Pass benchmarks, Copernicus 30m DEM & OSM surveys, reference imagery, and every implementation plan are checked into git under `docs/astra-handover/`:
+- **Full YouTube Research (8 HD/4K Tours):** [01_youtube_botanical_gardens_research.md](docs/astra-handover/research/01_youtube_botanical_gardens_research.md) & [02_youtube_entebbe_streets_research.md](docs/astra-handover/research/02_youtube_entebbe_streets_research.md)
+- **X Reference Teardowns (*TERANGA RP* & `@kolifa06`):** [03_x_game_references_research.md](docs/astra-handover/research/03_x_game_references_research.md)
+- **High Pass Graphics Study & Live Gap Audit:** [04_high_pass_graphics_and_gap_audit.md](docs/astra-handover/research/04_high_pass_graphics_and_gap_audit.md)
+- **Copernicus 30m DEM & OSM GIS Survey + Scripts:** [05_copernicus_dem_and_osm_gis_survey.md](docs/astra-handover/research/05_copernicus_dem_and_osm_gis_survey.md)
+- **Primary Unified Master Plan + All 9 Earlier Phase Plans:** [docs/astra-handover/plans/entebbe_unified_realism_plan.md](docs/astra-handover/plans/entebbe_unified_realism_plan.md) (plus all 9 phase plans in `docs/astra-handover/plans/`)
+- **Curated Visual Reference Pack (11 frames & real Entebbe photos):** `docs/astra-handover/references/`
 
 ---
 
