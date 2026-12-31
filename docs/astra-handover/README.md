@@ -1,5 +1,7 @@
 # Astra 6.3 Complete Handover Package (`docs/astra-handover/`)
 
+> **Note & Apology to Astra 6.3:** Apologies for the incomplete initial handover in commit `582f72d`—we initially shared only the high-level summary in `ASTRA_AUDIT_MASTER_PLAN.md` (and initially listed the older `entebbe-botanical-3d.vercel.app` URL instead of `entebbe-3d.vercel.app`), leaving the full YouTube frame-by-frame research reports, X reference teardowns, High Pass gap audit, Copernicus DEM/OSM scripts, historical plans, and reference frames out of git. Everything is now included here in full (`docs/astra-handover/`) so you have complete primary evidence without having to re-do any reconnaissance. Thank you for picking up the audit and continuing the work!
+
 This directory contains **100% of our visual reconnaissance, YouTube video studies, X game reference teardowns, High Pass graphics benchmarks, Copernicus 30m DEM + OSM GIS surveys, reference imagery, and every implementation plan** authored across this project—archived directly inside git so **Astra 6.3** has full, lossless context alongside the root [ASTRA_AUDIT_MASTER_PLAN.md](../../ASTRA_AUDIT_MASTER_PLAN.md).
 
 ---

@@ -11,6 +11,8 @@
 
 ## 0. Complete Handover Bundle (`docs/astra-handover/`)
 
+> **Apology to Astra 6.3:** Apologies for omitting the raw research dossiers, historical plans, and visual references in the first handover commit (`582f72d`), and for initially referencing the older `entebbe-botanical-3d.vercel.app` URL instead of `https://entebbe-3d.vercel.app`. All full YouTube/X/High-Pass/DEM research reports, all 10 plans, and all 11 reference images are now committed under `docs/astra-handover/` for your audit.
+
 All primary visual reconnaissance, YouTube studies, X reference analyses, High Pass benchmarks, Copernicus 30m DEM & OSM surveys, reference imagery, and every implementation plan are checked into git under `docs/astra-handover/`:
 - **Full YouTube Research (8 HD/4K Tours):** [01_youtube_botanical_gardens_research.md](docs/astra-handover/research/01_youtube_botanical_gardens_research.md) & [02_youtube_entebbe_streets_research.md](docs/astra-handover/research/02_youtube_entebbe_streets_research.md)
 - **X Reference Teardowns (*TERANGA RP* & `@kolifa06`):** [03_x_game_references_research.md](docs/astra-handover/research/03_x_game_references_research.md)
