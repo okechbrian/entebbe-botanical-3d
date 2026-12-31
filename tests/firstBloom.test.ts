@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import {walkRamp} from './rampDriver';
 import {order} from '../src/lib/adventure/fieldbook';
 import {advance,controls,spawn,step} from '../src/lib/adventure/motor';
 import {bloomReady,cast,coordinates,deckHeight,endPath,pathCue,pathPoint,pathState,ramp,restorePaths,updatePath} from '../src/lib/adventure/seedPaths';
@@ -26,21 +27,19 @@ for(const id of order)it('completes the five abilities on the '+id+' ramp',()=>{
   const s=pathState(),p=spawn(),i=controls();
   restorePaths(s,JSON.stringify({opened:order,visited:order}));
   Object.assign(p,pathPoint(id,18));p.y=ramp(id).top;
+  function tick(){
+    advance(p,i,dry,(x,z,y)=>deckHeight(s,x,z,y));
+    updatePath(s,p,step);
+  }
   function run(duration:number,until=()=>false){
-    for(let j=0;j<duration/step&&!until();j++){
-      advance(p,i,dry,(x,z,y)=>deckHeight(s,x,z,y));
-      updatePath(s,p,step);
-    }
+    for(let j=0;j<duration/step&&!until();j++)tick();
   }
   function play(name:string){
     expect(pathCue(s,p).action).toBe(name);
     cast(s,p,id,true);
   }
   function walk(to:number){
-    const along=()=>coordinates(id,p.x,p.z).along;
-    const up=along()<to;
-    i.forward=1;run(5,()=>up?along()>to-.2:along()<to+.2);i.forward=0;run(.3);
-    expect(along()).toBeCloseTo(to,0);
+    walkRamp(p,i,()=>coordinates(id,p.x,p.z).along,to,tick);
   }
   play('Awaken');play('');
   p.yaw+=.65;play('Reflect');

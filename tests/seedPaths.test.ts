@@ -1,4 +1,5 @@
 import {expect,it} from 'vitest';
+import {walkRamp} from './rampDriver';
 import {order} from '../src/lib/adventure/fieldbook';
 import {advance,controls,ground,origin,spawn,step} from '../src/lib/adventure/motor';
 import {cast,coordinates,deckHeight,endPath,gardens,pathCue,pathPoint,pathState,ramp,restorePaths,updatePath} from '../src/lib/adventure/seedPaths';
@@ -12,16 +13,15 @@ for(const id of order){
     Object.assign(p,pathPoint(id,0));
     p.y=ground(p.x,p.z);
     const floor=(x:number,z:number,y:number)=>deckHeight(s,x,z,y);
-    function run(seconds:number,until=Infinity){
-      for(let n=0;n<seconds/step;n++){
-        advance(p,i,dry,floor);
-        updatePath(s,p,step);
-        if(coordinates(id,p.x,p.z).along>=until)return;
-      }
+    function tick(){
+      advance(p,i,dry,floor);
+      updatePath(s,p,step);
+    }
+    function run(seconds:number){
+      for(let n=0;n<seconds/step;n++)tick();
     }
     function walk(d:number){
-      i.forward=1;run(5,d-.15);i.forward=0;run(.4);
-      expect(coordinates(id,p.x,p.z).along).toBeCloseTo(d,0);
+      walkRamp(p,i,()=>coordinates(id,p.x,p.z).along,d,tick);
     }
     cast(s,p,id,false);expect(s.active).toBeNull();
     cast(s,p,id,true);expect(s.active).toBe(id);

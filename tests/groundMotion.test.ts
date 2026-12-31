@@ -2,6 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { driveRanger, launchFraction, strideRate } from '../src/lib/character/groundMotion';
 
 describe('ranger ground motion', () => {
+  it('stops a full sprint within one stride without sliding or snapping to rest', () => {
+    const m = { vx: 0, vz: 7, facing: 0 };
+    let distance = 0;
+    for (let frame = 0; frame < 36; frame++) {
+      driveRanger(m, 0, 0, 1 / 120, true);
+      distance += m.vz / 120;
+    }
+    expect(m.vz).toBe(0);
+    expect(distance).toBeGreaterThan(.65);
+    expect(distance).toBeLessThan(.75);
+  });
+
   it.each([30, 60, 120])('brakes before pivoting at %i Hz', hz => {
     const m = { vx: 0, vz: 7, facing: 0 };
     for (let frame = 0; frame < hz / 2; frame++) {

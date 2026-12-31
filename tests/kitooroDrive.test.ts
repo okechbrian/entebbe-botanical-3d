@@ -57,8 +57,16 @@ it('blends back to standard handling before leaving the first 500 m', () => {
   expect(drivingWeight(track, vehicle(track, 0, 26, 30))).toBe(0);
 });
 
+// At 30 m the pavement edge is 3.70 m from centre and the Polo half-track is .72 m.
+it.each([[3.15, .352], [3.30, .648]])('blends the outer tyres at %f m from centre', (lane, weight) => {
+  const r = rolling(0, lane);
+  tick(r, coast);
+  expect(r.player.earth.slice(0, 2)).toEqual([0, 0]);
+  for (const tyre of r.player.earth.slice(2)) expect(tyre).toBeCloseTo(weight, 3);
+});
+
 it('samples the shoulder independently and repeats the same bumps on return', () => {
-  const a = rolling(0, 3.15), b = rolling(0, 3.15);
+  const a = rolling(0, 3.30), b = rolling(0, 3.30);
   b.player.travel = 124;
   tick(a, coast);
   tick(b, coast);
