@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Pause, Trophy } from 'lucide-react';
+import { Trophy } from 'lucide-react';
 import { GameShell } from '@/components/shell/GameShell';
 import { RunnerHUD } from '@/components/hud/RunnerHUD';
 import { useGardenStore } from '@/lib/store/useGardenStore';
@@ -24,8 +24,27 @@ export default function RunPage() {
   const rankTitle = useGardenStore((s) => s.rankTitle);
   const startRunner = useGardenStore((s) => s.startRunner);
 
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const touchFiredRef = useRef(false);
+  const touchStartRef = useRef<{ id: number; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (isPaused || runnerState !== 'playing') touchStartRef.current = null;
+  }, [isPaused, runnerState]);
+
+  function swipe(touch: React.Touch) {
+    const start = touchStartRef.current;
+    if (!start || start.id !== touch.identifier) return;
+    const dir = classifySwipeGesture(touch.clientX - start.x, touch.clientY - start.y, 22);
+    if (!dir) return;
+    touchStartRef.current = null; // one action per finger, including a quick flick on release
+    const s = useGardenStore.getState();
+    if (s.isPaused || s.runnerState !== 'playing') return;
+    if (dir === 'up') s.triggerJump();
+    else if (dir === 'down') s.triggerSlide();
+    else {
+      s.shiftLane(dir === 'left' ? -1 : 1);
+      if (liveTraversalSnapshot.hasMultiFork && liveTraversalSnapshot.remainingMeters <= 20 &&
+          s.availableTurns.some(turn => turn.slot === dir)) s.queueTurn(dir);
+    }
+  }
 
   useEffect(() => {
     useGardenStore.getState().startRunner();
@@ -47,22 +66,22 @@ export default function RunPage() {
         return;
       }
       const s = useGardenStore.getState();
-      if (s.isPaused) return;
+      if (s.isPaused || (e.code === 'Space' && e.target instanceof HTMLButtonElement)) return;
       const canQueueJunctionTurn =
-        liveTraversalSnapshot.hasMultiFork && liveTraversalSnapshot.remainingMeters <= 18;
+        liveTraversalSnapshot.hasMultiFork && liveTraversalSnapshot.remainingMeters <= 20;
 
       switch (e.code) {
         case 'KeyA':
         case 'ArrowLeft':
           e.preventDefault();
           s.shiftLane(-1);
-          if (canQueueJunctionTurn) s.queueTurn('left');
+          if (canQueueJunctionTurn && s.availableTurns.some(turn => turn.slot === 'left')) s.queueTurn('left');
           break;
         case 'KeyD':
         case 'ArrowRight':
           e.preventDefault();
           s.shiftLane(1);
-          if (canQueueJunctionTurn) s.queueTurn('right');
+          if (canQueueJunctionTurn && s.availableTurns.some(turn => turn.slot === 'right')) s.queueTurn('right');
           break;
         case 'KeyQ':
           e.preventDefault();
@@ -147,58 +166,23 @@ export default function RunPage() {
       <main
         className="relative h-screen w-screen overflow-hidden bg-[var(--bg-deep)]"
         onTouchStart={(e) => {
+          touchStartRef.current = null;
+          if (isPaused || runnerState !== 'playing' || e.touches.length !== 1 ||
+              (e.target as Element).closest('button, a, input, [data-runner-ui]')) return;
           const t = e.touches[0];
-          if (t) {
-            touchStartRef.current = { x: t.clientX, y: t.clientY };
-            touchFiredRef.current = false;
-          }
+          touchStartRef.current = { id: t.identifier, x: t.clientX, y: t.clientY };
         }}
         onTouchMove={(e) => {
-          if (!touchStartRef.current || touchFiredRef.current) return;
-          const t = e.touches[0];
-          if (!t) return;
-          const dir = classifySwipeGesture(
-            t.clientX - touchStartRef.current.x,
-            t.clientY - touchStartRef.current.y,
-            22
-          );
-          if (!dir) return;
-          touchFiredRef.current = true;
-          const s = useGardenStore.getState();
-          const canQueueJunctionTurn =
-            liveTraversalSnapshot.hasMultiFork && liveTraversalSnapshot.remainingMeters <= 18;
-          if (dir === 'left') {
-            s.shiftLane(-1);
-            if (canQueueJunctionTurn) s.queueTurn('left');
-          } else if (dir === 'right') {
-            s.shiftLane(1);
-            if (canQueueJunctionTurn) s.queueTurn('right');
-          } else if (dir === 'up') {
-            s.triggerJump();
-          } else {
-            s.triggerSlide();
-          }
+          if (e.touches.length === 1) swipe(e.touches[0]);
+          else touchStartRef.current = null;
         }}
-        onTouchEnd={() => {
+        onTouchEnd={(e) => {
+          if (e.changedTouches.length === 1) swipe(e.changedTouches[0]);
           touchStartRef.current = null;
-          touchFiredRef.current = false;
         }}
+        onTouchCancel={() => { touchStartRef.current = null; }}
       >
         <GardenCanvas />
-
-        {/* Clean Top-Right Pause Trigger (RunnerHUD renders score/combo/crash modal) */}
-        {runnerState === 'playing' && (
-          <button
-            type="button"
-            aria-label="Pause trail runner"
-            onClick={() => setPaused(true)}
-            className="fixed right-3 top-3 z-40 inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-accent)] bg-[var(--bg-panel)] px-3.5 py-2 text-xs font-bold text-[#ffda8a] shadow-lg backdrop-blur-md transition hover:bg-amber-400/20 sm:right-4 sm:top-4"
-          >
-            <Pause className="h-3.5 w-3.5" />
-            <span>Pause</span>
-          </button>
-        )}
-
         <RunnerHUD />
       </main>
     </GameShell>

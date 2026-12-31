@@ -44,8 +44,8 @@ export type GPSStatus =
   | 'unsupported';
 
 let calloutSeq = 1;
-export function nextCalloutId(): number {
-  return ++calloutSeq;
+export function newCallout() {
+  return { id: ++calloutSeq, remaining: 2.5 };
 }
 
 export function hydrologyRoutingOptions(hydrology: ParkHydrologyState) {
@@ -244,7 +244,7 @@ export interface RunnerSlice {
   specimensCollected: number;
   chaserRemaining: number;
   cameraShake: number;
-  calloutFeed: { id: number; text: string; tone: 'gold' | 'emerald' | 'rose' | 'sky' }[];
+  calloutFeed: { id: number; remaining: number; text: string; tone: 'gold' | 'emerald' | 'rose' | 'sky' }[];
   rankLevel: number;
   rankTitle: string;
   missions: FieldMission[];

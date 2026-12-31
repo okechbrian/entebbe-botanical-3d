@@ -1,0 +1,133 @@
+.top, .controls {
+  position: fixed;
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+}
+
+.top {
+  top: max(8px, env(safe-area-inset-top));
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.top button, .controls button {
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.top button:focus-visible, .controls button:focus-visible {
+  outline: 3px solid #ffda8a;
+  outline-offset: 2px;
+}
+
+.effects {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.fork svg { flex-shrink: 0; }
+.effects:empty { display: none; }
+.effects > div { padding-inline: 7px; }
+
+.fork, .notice, .hint, .controls button {
+  border: 1px solid rgb(255 255 255 / 22%);
+  background: rgb(4 40 32 / 92%);
+  color: #f7fffb;
+  box-shadow: 0 3px 12px #00191040;
+  backdrop-filter: blur(8px);
+}
+
+.fork {
+  pointer-events: auto;
+  text-align: center;
+  border-radius: 18px;
+  border-color: #f5ca6d85;
+  padding: 6px;
+  width: min(100%, 380px);
+}
+
+.notice, .hint {
+  padding: 5px 12px;
+  max-width: min(100%, 420px);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  border-radius: 16px;
+}
+
+.notice[data-tone="rose"] { background: #611931ed; color: #ffe3e9; }
+.notice[data-tone="sky"] { background: #093956ed; color: #dcf4ff; }
+.notice[data-tone="gold"] { color: #ffe290; }
+.hint { font-size: 11px; font-weight: 500; }
+
+.controls {
+  bottom: max(14px, calc(env(safe-area-inset-bottom) + 8px));
+  justify-content: space-between;
+}
+
+.controls > div {
+  display: flex;
+  gap: 7px;
+}
+
+.controls button {
+  width: clamp(48px, 14vw, 60px);
+  height: 52px;
+  border-radius: 17px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.controls > div:last-child button:first-child { color: #ffda8a; }
+.controls > div:last-child button:last-child { color: #9af5cd; }
+.controls button:active { background: #136248; transform: scale(.95); }
+
+@media (max-height: 480px) {
+  .top { gap: 3px; }
+  .top > button, .hint { display: none; }
+  .fork { padding: 4px; }
+  .controls { bottom: max(8px, env(safe-area-inset-bottom)); }
+}
+
+/* Keep the vanishing point clear when there is little vertical space. */
+@media (min-width: 568px) and (max-height: 480px) {
+  .top {
+    display: grid;
+    grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+    align-items: start;
+    column-gap: 8px;
+  }
+  .top [data-extra] { display: none; }
+  .top [data-score-strip] {
+    grid-area: 1 / 1;
+    justify-self: start;
+    padding-inline: 7px;
+    gap: 6px;
+  }
+  .effects { grid-area: 2 / 1; justify-content: flex-start; }
+  .effects > div { padding-inline: 4px; }
+  .fork, .notice { grid-area: 1 / 2 / 3; justify-self: end; }
+}
+
+@media (min-width: 768px) {
+  .hint { display: none; }
+  .controls { justify-content: flex-end; gap: 14px; }
+}
+
+@media (pointer: coarse) {
+  .controls { justify-content: space-between; }
+}

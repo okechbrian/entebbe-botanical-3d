@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import styles from './RunnerHUD.module.css';
 import {
   AlertTriangle,
   ArrowDown,
@@ -170,6 +171,7 @@ export function RunnerHUD() {
   const nearJunction = remainingToJunction <= 20;
   const nonUturns = availableTurns.filter((t) => t.slot !== 'uturn');
   const hasFork = nearJunction && nonUturns.length >= 2 && plannedRoute.length === 0;
+  const callout = calloutFeed.find(item => item.tone === 'rose') ?? calloutFeed.at(-1);
   const activeMission = missions.find((m) => !m.completed) ?? missions[0];
 
   return (
@@ -182,288 +184,223 @@ export function RunnerHUD() {
         />
       )}
 
-      {/* Approaching Trail Fork Prompt (High Top Center — Never Covers Character) */}
-      {hasFork && (
-        <div className="pointer-events-auto fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-2xl border border-amber-300/35 bg-emerald-950/88 px-3.5 py-1.5 text-center shadow-xl backdrop-blur-md">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-            Junction Ahead — Choose Branch
-          </div>
-          <div className="mt-1 flex items-center justify-center gap-1.5">
-            {(['left', 'straight', 'right'] as const).map((slot) => {
-              const exists = nonUturns.some((t) => t.slot === slot);
-              if (!exists) return null;
-              const active = queuedTurn === slot;
-              return (
-                <button
-                  key={slot}
-                  type="button"
-                  onClick={() => queueTurn(slot)}
-                  className={`flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-semibold capitalize transition ${
-                    active
-                      ? 'bg-amber-400 text-amber-950 shadow'
-                      : 'bg-white/10 text-emerald-100 hover:bg-white/20'
-                  }`}
-                >
-                  {slot === 'left' && <ArrowLeft className="h-3.5 w-3.5" />}
-                  {slot === 'straight' && <ArrowUp className="h-3.5 w-3.5" />}
-                  {slot === 'right' && <ArrowRight className="h-3.5 w-3.5" />}
-                  {slot}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {/* Temple Run Arcade HUD */}
       {mode === 'runner' && (
         <>
-          <div className="pointer-events-none fixed left-2.5 top-16 z-20 flex max-w-[calc(100vw-4.5rem)] flex-col gap-1.5 sm:left-4 sm:top-20 sm:max-w-sm">
-            {/* Compact Score, Streak, Speed & Pause Strip */}
-            <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-amber-400/25 bg-emerald-950/72 px-3 py-1.5 shadow-xl backdrop-blur-md sm:gap-3 sm:px-3.5 sm:py-2">
-              <button
-                type="button"
-                onClick={togglePause}
-                aria-label={isPaused ? 'Resume Run' : 'Pause Run'}
-                title="Pause / Resume (P)"
-                className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/10 text-amber-200 hover:bg-white/20"
-              >
-                {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-              </button>
+          {runnerState === 'playing' && !isPaused && <>
+            <div data-runner-ui="" className={styles.top}>
+              <div data-score-strip="" className="pointer-events-auto flex max-w-full items-center gap-2 rounded-2xl border border-amber-400/25 bg-emerald-950/72 px-2 py-1 shadow-xl backdrop-blur-md sm:gap-3 sm:px-3.5">
+                <button
+                  type="button"
+                  onClick={togglePause}
+                  aria-label="Pause trail runner"
+                  title="Pause / Resume (P)"
+                  className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white/10 text-amber-200 hover:bg-white/20"
+                >
+                  <Pause size={19} />
+                </button>
 
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
-                    Score
-                  </span>
-                  {comboMultiplier > 1 && (
-                    <span className="rounded-md bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-amber-950 shadow">
-                      {comboMultiplier}x
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                      Score
                     </span>
+                    {comboMultiplier > 1 && (
+                      <span className="rounded-md bg-amber-400 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-amber-950 shadow">
+                        {comboMultiplier}x
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono text-lg font-bold leading-tight text-white sm:text-xl">
+                    {score}
+                  </div>
+                  {comboStreak > 0 && (
+                    <div className="hidden text-[10px] font-medium text-amber-200/90 sm:block" data-extra="">
+                      Streak {comboStreak}
+                    </div>
                   )}
                 </div>
-                <div className="font-mono text-lg font-bold leading-tight text-white sm:text-xl">
-                  {score}
+
+                <div className="h-7 w-px bg-white/15" />
+
+                <div className="space-y-0.5 text-[11px] text-emerald-100 sm:text-xs">
+                  <div className="flex items-center gap-1">
+                    <Footprints className="h-3 w-3 text-emerald-300" />
+                    <span>{Math.floor(distanceMeters)} m</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Coins className="h-3 w-3 text-yellow-300" />
+                    <span>{seedsCollected}</span>
+                    {specimensCollected > 0 && (
+                      <span className="ml-1 text-emerald-300">· {specimensCollected}💎</span>
+                    )}
+                  </div>
                 </div>
-                {comboStreak > 0 && (
-                  <div className="text-[10px] font-medium text-amber-200/90">
-                    Streak {comboStreak}
+
+                <div className="hidden h-7 w-px bg-white/15 sm:block" data-extra="" />
+
+                <div className="hidden space-y-0.5 text-xs text-emerald-100 sm:block" data-extra="">
+                  <div className="flex items-center gap-1">
+                    <Trophy className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Best {highScore}</span>
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] text-emerald-300">
+                    <Gauge className="h-3 w-3" />
+                    <span>{runnerSpeed.toFixed(1)} m/s</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mission details yield to time-sensitive decisions. */}
+              {activeMission && !hasFork && !callout && (
+                <button
+                  type="button"
+                  aria-expanded={missionsExpanded}
+                  onClick={() => setMissionsExpanded((v) => !v)}
+                  className="pointer-events-auto flex min-h-11 w-fit max-w-full cursor-pointer flex-col justify-center gap-1 rounded-2xl border border-emerald-400/20 bg-emerald-950/64 px-3 py-1 text-left text-[11px] text-emerald-100 shadow-lg backdrop-blur-md hover:border-emerald-300/45"
+                >
+                  <div className="flex items-center gap-2">
+                    <Award className="h-3 w-3 shrink-0 text-amber-300" />
+                    <span className="font-semibold text-amber-200">
+                      R{rankLevel}
+                    </span>
+                    {runnerState === 'playing' && !isPaused && !missionsExpanded ? (
+                      <>
+                        <span className="text-white/30">·</span>
+                        <span className="max-w-[140px] truncate text-[10px] text-emerald-100/90 sm:max-w-[190px]">
+                          {activeMission.title}
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] font-bold text-amber-300">
+                          {activeMission.progress}/{activeMission.target}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-amber-200">· {rankTitle}</span>
+                        <span className="text-[10px] text-emerald-300/80">
+                          ({missions.filter((m) => m.completed).length}/3)
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {(missionsExpanded || isPaused) && (
+                    <div className="space-y-1 pb-0.5 pt-1">
+                      {missions.map((m) => (
+                        <div key={m.id} className="flex items-center justify-between gap-3 text-[11px]">
+                          <span
+                            className={`flex items-center gap-1.5 ${
+                              m.completed ? 'text-emerald-300 line-through' : 'text-white'
+                            }`}
+                          >
+                            <CheckCircle2
+                              className={`h-3 w-3 shrink-0 ${
+                                m.completed ? 'text-emerald-400' : 'text-white/30'
+                              }`}
+                            />
+                            {m.title}
+                          </span>
+                          <span className="font-mono text-[10px] text-amber-300">
+                            {m.progress}/{m.target}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </button>
+              )}
+
+              {/* Pursuing Vervet Monkey Troop Warning & Active Power-Up Timers */}
+              <div className={styles.effects}>
+                {chaserRemaining > 0.1 && runnerState === 'playing' && (
+                  <div className="flex animate-pulse items-center gap-1.5 rounded-full border border-rose-400/50 bg-rose-950/90 px-2.5 py-0.5 text-[11px] font-bold text-rose-200 shadow">
+                    <AlertTriangle className="h-3 w-3 text-amber-300" />
+                    <span><span data-extra="" className="hidden sm:inline">Vervet Troop </span>{chaserRemaining.toFixed(1)}s</span>
+                  </div>
+                )}
+                {magnetRemaining > 0 && (
+                  <div className="flex items-center gap-1 rounded-full border border-sky-300/40 bg-sky-950/85 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200 shadow">
+                    <Magnet className="h-3 w-3" />
+                    <span>{magnetRemaining.toFixed(1)}s</span>
+                  </div>
+                )}
+                {shieldRemaining > 0 && (
+                  <div className="flex items-center gap-1 rounded-full border border-emerald-300/40 bg-emerald-950/85 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200 shadow">
+                    <Shield className="h-3 w-3" />
+                    <span>{shieldRemaining.toFixed(1)}s</span>
+                  </div>
+                )}
+                {surgeRemaining > 0 && (
+                  <div className="flex items-center gap-1 rounded-full border border-orange-300/40 bg-orange-950/85 px-2.5 py-0.5 text-[11px] font-semibold text-orange-200 shadow">
+                    <Flame className="h-3 w-3" />
+                    <span><span data-extra="" className="hidden sm:inline">Surge </span>{surgeRemaining.toFixed(1)}s</span>
                   </div>
                 )}
               </div>
 
-              <div className="h-7 w-px bg-white/15" />
-
-              <div className="space-y-0.5 text-[11px] text-emerald-100 sm:text-xs">
-                <div className="flex items-center gap-1">
-                  <Footprints className="h-3 w-3 text-emerald-300" />
-                  <span>{Math.floor(distanceMeters)} m</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <Coins className="h-3 w-3 text-yellow-300" />
-                  <span>{seedsCollected}</span>
-                  {specimensCollected > 0 && (
-                    <span className="ml-1 text-emerald-300">· {specimensCollected}💎</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="hidden h-7 w-px bg-white/15 sm:block" />
-
-              <div className="hidden space-y-0.5 text-xs text-emerald-100 sm:block">
-                <div className="flex items-center gap-1">
-                  <Trophy className="h-3.5 w-3.5 text-amber-300" />
-                  <span>Best {highScore}</span>
-                </div>
-                <div className="flex items-center gap-1 text-[11px] text-emerald-300">
-                  <Gauge className="h-3 w-3" />
-                  <span>{runnerSpeed.toFixed(1)} m/s</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Collapsible Ranger Rank & Active Field Missions Pill (single ultra-clean line during active run!) */}
-            {activeMission && (
-              <button
-                type="button"
-                onClick={() => setMissionsExpanded((v) => !v)}
-                className="pointer-events-auto flex w-fit max-w-full cursor-pointer flex-col gap-1 rounded-full border border-emerald-400/20 bg-emerald-950/64 px-3 py-1 text-left text-[11px] text-emerald-100 shadow-lg backdrop-blur-md hover:border-emerald-300/45"
-              >
-                <div className="flex items-center gap-2">
-                  <Award className="h-3 w-3 shrink-0 text-amber-300" />
-                  <span className="font-semibold text-amber-200">
-                    R{rankLevel}
-                  </span>
-                  {runnerState === 'playing' && !isPaused && !missionsExpanded ? (
-                    <>
-                      <span className="text-white/30">·</span>
-                      <span className="max-w-[140px] truncate text-[10px] text-emerald-100/90 sm:max-w-[190px]">
-                        {activeMission.title}
-                      </span>
-                      <span className="shrink-0 font-mono text-[10px] font-bold text-amber-300">
-                        {activeMission.progress}/{activeMission.target}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="font-semibold text-amber-200">· {rankTitle}</span>
-                      <span className="text-[10px] text-emerald-300/80">
-                        ({missions.filter((m) => m.completed).length}/3)
-                      </span>
-                    </>
-                  )}
-                </div>
-                {(missionsExpanded || isPaused) && (
-                  <div className="space-y-1 pb-0.5 pt-1">
-                    {missions.map((m) => (
-                      <div key={m.id} className="flex items-center justify-between gap-3 text-[11px]">
-                        <span
-                          className={`flex items-center gap-1.5 ${
-                            m.completed ? 'text-emerald-300 line-through' : 'text-white'
+              {/* One message slot. Other events keep aging behind a branch decision. */}
+              {hasFork ? (
+                <div role="group" aria-label="Junction ahead" className={styles.fork}>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-300">
+                    Junction Ahead · Choose Branch
+                  </div>
+                  <div className="mt-1 flex items-center justify-center gap-1.5">
+                    {(['left', 'straight', 'right'] as const).map((slot) => {
+                      const branch = nonUturns.find((t) => t.slot === slot);
+                      if (!branch) return null;
+                      const active = queuedTurn === slot;
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          aria-pressed={active}
+                          title={branch.targetName}
+                          onClick={() => queueTurn(slot)}
+                          className={`flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-xl py-1 text-xs font-semibold capitalize transition ${
+                            active
+                              ? 'bg-amber-400 text-amber-950 shadow'
+                              : 'bg-white/10 text-emerald-100 hover:bg-white/20'
                           }`}
                         >
-                          <CheckCircle2
-                            className={`h-3 w-3 shrink-0 ${
-                              m.completed ? 'text-emerald-400' : 'text-white/30'
-                            }`}
-                          />
-                          {m.title}
-                        </span>
-                        <span className="font-mono text-[10px] text-amber-300">
-                          {m.progress}/{m.target}
-                        </span>
-                      </div>
-                    ))}
+                          {slot === 'left' && <ArrowLeft className="h-3.5 w-3.5" />}
+                          {slot === 'straight' && <ArrowUp className="h-3.5 w-3.5" />}
+                          {slot === 'right' && <ArrowRight className="h-3.5 w-3.5" />}
+                          <span className="min-w-0">
+                            {slot}
+                            {branch.targetName && <span className="block truncate text-[10px] font-normal">{branch.targetName}</span>}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                )}
-              </button>
-            )}
-
-            {/* Pursuing Vervet Monkey Troop Warning & Active Power-Up Timers */}
-            <div className="flex flex-wrap gap-1.5">
-              {chaserRemaining > 0.1 && runnerState === 'playing' && (
-                <div className="flex animate-pulse items-center gap-1.5 rounded-full border border-rose-400/50 bg-rose-950/90 px-2.5 py-0.5 text-[11px] font-bold text-rose-200 shadow">
-                  <AlertTriangle className="h-3 w-3 text-amber-300" />
-                  <span>Vervet Troop {chaserRemaining.toFixed(1)}s</span>
                 </div>
-              )}
-              {magnetRemaining > 0 && (
-                <div className="flex items-center gap-1 rounded-full border border-sky-300/40 bg-sky-950/85 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200 shadow">
-                  <Magnet className="h-3 w-3" />
-                  <span>{magnetRemaining.toFixed(1)}s</span>
+              ) : callout ? (
+                <div role="status" className={styles.notice} data-tone={callout.tone}>
+                  {callout.text}
                 </div>
-              )}
-              {shieldRemaining > 0 && (
-                <div className="flex items-center gap-1 rounded-full border border-emerald-300/40 bg-emerald-950/85 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200 shadow">
-                  <Shield className="h-3 w-3" />
-                  <span>{shieldRemaining.toFixed(1)}s</span>
-                </div>
-              )}
-              {surgeRemaining > 0 && (
-                <div className="flex items-center gap-1 rounded-full border border-orange-300/40 bg-orange-950/85 px-2.5 py-0.5 text-[11px] font-semibold text-orange-200 shadow">
-                  <Flame className="h-3 w-3" />
-                  <span>Surge {surgeRemaining.toFixed(1)}s</span>
-                </div>
+              ) : distanceMeters < 40 && !missionsExpanded && (
+                <div className={styles.hint}>Swipe ← → Dodge · ↑ Jump · ↓ Slide</div>
               )}
             </div>
 
-            {/* Flow-Stacked Arcade Callout Pills on Mobile (Zero Overlap at Any Width!) */}
-            {calloutFeed.length > 0 && runnerState === 'playing' && (
-              <div className="flex flex-col items-start gap-1 sm:hidden">
-                {calloutFeed.slice(-1).map((item) => (
-                  <div
-                    key={item.id}
-                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide shadow-lg backdrop-blur-md ${
-                      item.tone === 'rose'
-                        ? 'border-rose-400/60 bg-rose-950/90 text-rose-100'
-                        : item.tone === 'emerald'
-                          ? 'border-emerald-300/60 bg-emerald-900/90 text-emerald-100'
-                          : item.tone === 'sky'
-                            ? 'border-sky-300/60 bg-sky-950/90 text-sky-100'
-                            : 'border-amber-300/60 bg-amber-950/90 text-amber-200'
-                    }`}
-                  >
-                    {item.text}
-                  </div>
-                ))}
+            <div data-runner-ui="" role="group" aria-label="Runner controls" className={styles.controls}>
+              <div>
+                <button type="button" aria-label="Move left" onClick={() => shiftLane(-1)}>
+                  <ArrowLeft size={22} />
+                </button>
+                <button type="button" aria-label="Move right" onClick={() => shiftLane(1)}>
+                  <ArrowRight size={22} />
+                </button>
               </div>
-            )}
-
-            {/* Auto-Fading Mobile Swipe Hint Stacked Cleanly Below Pills */}
-            {runnerState === 'playing' && distanceMeters < 40 && (
-              <div className="w-fit rounded-full border border-white/15 bg-black/50 px-2.5 py-0.5 text-[10px] font-medium text-emerald-100/90 backdrop-blur-sm md:hidden">
-                Swipe ← → Dodge · ↑ Jump · ↓ Slide
+              <div>
+                <button type="button" onClick={triggerSlide}>
+                  <ArrowDown size={18} /> Slide
+                </button>
+                <button type="button" onClick={triggerJump}>
+                  <ArrowUp size={18} /> Jump
+                </button>
               </div>
-            )}
-          </div>
-
-          {/* Desktop Upper-Center Arcade Callout Feed */}
-          {calloutFeed.length > 0 && runnerState === 'playing' && (
-            <div className="pointer-events-none fixed left-1/2 top-20 z-20 hidden -translate-x-1/2 flex-col items-center gap-1 sm:flex">
-              {calloutFeed.slice(-2).map((item) => (
-                <div
-                  key={item.id}
-                  className={`rounded-full border px-3 py-1 text-[11px] font-extrabold tracking-wide shadow-lg backdrop-blur-md ${
-                    item.tone === 'rose'
-                      ? 'border-rose-400/60 bg-rose-950/90 text-rose-100'
-                      : item.tone === 'emerald'
-                        ? 'border-emerald-300/60 bg-emerald-900/90 text-emerald-100'
-                        : item.tone === 'sky'
-                          ? 'border-sky-300/60 bg-sky-950/90 text-sky-100'
-                          : 'border-amber-300/60 bg-amber-950/90 text-amber-200'
-                  }`}
-                >
-                  {item.text}
-                </div>
-              ))}
             </div>
-          )}
-
-          {/* Desktop-Only Helper Pad Docked in Bottom-Right Corner (Never Covers Center Character!) */}
-          <div className="pointer-events-auto fixed bottom-4 right-4 z-20 hidden items-center gap-1.5 rounded-2xl border border-white/15 bg-emerald-950/82 px-2.5 py-1.5 shadow-xl backdrop-blur-md md:flex">
-            <button
-              type="button"
-              onClick={() => {
-                if (nearJunction) queueTurn('left');
-                shiftLane(-1);
-              }}
-              className="cursor-pointer rounded-xl bg-white/10 p-2 text-white active:scale-95 hover:bg-white/20"
-              title="Lane Left / Turn Left (A / ←)"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={triggerJump}
-              className="cursor-pointer rounded-xl bg-emerald-500/30 px-2.5 py-1.5 text-xs font-semibold text-emerald-100 active:scale-95 hover:bg-emerald-500/45"
-              title="Jump (W / Space / ↑)"
-            >
-              <span className="flex items-center gap-1">
-                <ArrowUp className="h-3.5 w-3.5" /> Jump
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={triggerSlide}
-              className="cursor-pointer rounded-xl bg-amber-500/25 px-2.5 py-1.5 text-xs font-semibold text-amber-100 active:scale-95 hover:bg-amber-500/40"
-              title="Slide (S / ↓)"
-            >
-              <span className="flex items-center gap-1">
-                <ArrowDown className="h-3.5 w-3.5" /> Slide
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (nearJunction) queueTurn('right');
-                shiftLane(1);
-              }}
-              className="cursor-pointer rounded-xl bg-white/10 p-2 text-white active:scale-95 hover:bg-white/20"
-              title="Lane Right / Turn Right (D / →)"
-            >
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          </>}
 
           {/* Runner Crash, Field Missions & Ranger Leaderboard Modal */}
           {runnerState === 'crashed' && (
@@ -745,7 +682,7 @@ export function RunnerHUD() {
                 className="flex cursor-pointer items-center gap-1 rounded-xl bg-emerald-500 px-2 py-1.5 text-[11px] font-semibold text-emerald-950 transition hover:bg-emerald-400 sm:px-2.5 sm:text-xs"
               >
                 {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                <span className="hidden sm:inline">{isPaused ? 'Resume' : 'Pause'}</span>
+                <span data-extra="" className="hidden sm:inline">{isPaused ? 'Resume' : 'Pause'}</span>
               </button>
 
               <div className="hidden items-center rounded-xl bg-black/35 p-0.5 text-[11px] sm:flex sm:text-xs">

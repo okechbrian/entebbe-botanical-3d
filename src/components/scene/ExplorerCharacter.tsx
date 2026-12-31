@@ -183,7 +183,7 @@ export function ExplorerCharacter({ collectedSeedIds }: ExplorerCharacterProps) 
     let lastY = 0;
 
     const onDown = (e: PointerEvent) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || useGardenStore.getState().mode !== 'tour') return;
       isDraggingLookRef.current = true;
       lastX = e.clientX;
       lastY = e.clientY;

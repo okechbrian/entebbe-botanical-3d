@@ -1,5 +1,5 @@
 import { normalizeRoomCode, pruneStalePlayers } from '../../multiplayer/types';
-import { nextCalloutId, type GardenSliceCreator, type MultiplayerSlice } from './types';
+import { newCallout, type GardenSliceCreator, type MultiplayerSlice } from './types';
 
 function loadPlayerName(): string {
   if (typeof window === 'undefined') return 'Explorer';
@@ -116,7 +116,7 @@ export const createMultiplayerSlice: GardenSliceCreator<MultiplayerSlice> = (set
       specimensCollected: 0,
       chaserRemaining: 4.5,
       cameraShake: 0,
-      calloutFeed: [{ id: nextCalloutId(), text: '🐒 VERVET TROOP CHASE — GO!', tone: 'gold' }],
+      calloutFeed: [{ ...newCallout(), text: '🐒 VERVET TROOP CHASE — GO!', tone: 'gold' }],
       score: 0,
       crashReason: null,
       isPaused: race.startAt > Date.now(),

@@ -3,7 +3,7 @@ import {
   loadMissionProgress,
   saveMissionProgress,
 } from '../../runner/missions';
-import { nextCalloutId, type GardenSliceCreator, type RunnerSlice } from './types';
+import { newCallout, type GardenSliceCreator, type RunnerSlice } from './types';
 
 const INITIAL_MISSIONS = loadMissionProgress();
 
@@ -62,7 +62,7 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
       cameraShake: 0,
       calloutFeed:
         mode === 'runner'
-          ? [{ id: nextCalloutId(), text: '🐒 VERVET TROOP ON YOUR HEELS — SPRINT!', tone: 'gold' }]
+          ? [{ ...newCallout(), text: '🐒 VERVET TROOP ON YOUR HEELS — SPRINT!', tone: 'gold' }]
           : [],
       score: mode === 'runner' ? 0 : s.score,
       magnetRemaining: 0,
@@ -91,7 +91,7 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
       specimensCollected: 0,
       chaserRemaining: 4.5,
       cameraShake: 0,
-      calloutFeed: [{ id: nextCalloutId(), text: '🐒 VERVET TROOP CHASE — GO!', tone: 'gold' }],
+      calloutFeed: [{ ...newCallout(), text: '🐒 VERVET TROOP CHASE — GO!', tone: 'gold' }],
       score: 0,
       crashReason: null,
       lane: 0,
@@ -106,7 +106,7 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
 
   pushCallout: (text, tone = 'gold') =>
     set((s) => ({
-      calloutFeed: [...s.calloutFeed.slice(-3), { id: nextCalloutId(), text, tone }],
+      calloutFeed: [...s.calloutFeed.slice(-3), { ...newCallout(), text, tone }],
     })),
 
   reportMissionProgress: (metric, amount, isAbsoluteMax = false) =>
@@ -141,7 +141,7 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
         score,
         highScore,
         bonusToast: label,
-        calloutFeed: [...s.calloutFeed.slice(-3), { id: nextCalloutId(), text: label, tone: 'emerald' }],
+        calloutFeed: [...s.calloutFeed.slice(-3), { ...newCallout(), text: label, tone: 'emerald' }],
       };
     }),
 
@@ -167,7 +167,7 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
         highScore,
         calloutFeed: [
           ...s.calloutFeed.slice(-3),
-          { id: nextCalloutId(), text: `${label} +${gained}`, tone: 'sky' },
+          { ...newCallout(), text: `${label} +${gained}`, tone: 'sky' },
         ],
       };
     });
@@ -204,7 +204,7 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
         score,
         highScore,
         bonusToast: text,
-        calloutFeed: [...s.calloutFeed.slice(-3), { id: nextCalloutId(), text, tone: 'emerald' }],
+        calloutFeed: [...s.calloutFeed.slice(-3), { ...newCallout(), text, tone: 'emerald' }],
       };
     });
     get().reportMissionProgress('specimens', 1);
@@ -227,7 +227,7 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
       bonusToast: warningText,
       calloutFeed: [
         ...s.calloutFeed.slice(-3),
-        { id: nextCalloutId(), text: '⚠️ STUMBLED! VERVET TROOP CLOSING IN!', tone: 'rose' },
+        { ...newCallout(), text: '⚠️ STUMBLED! VERVET TROOP CLOSING IN!', tone: 'rose' },
       ],
     });
     return 'stumbled';
@@ -254,7 +254,7 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
         ? [
             ...s.calloutFeed.slice(-3),
             {
-              id: nextCalloutId(),
+              ...newCallout(),
               text: `🔥 ${comboMultiplier}x COMBO STREAK!`,
               tone: 'gold' as const,
             },
@@ -319,7 +319,9 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
 
   tickPowerUps: (dt) =>
     set((s) => {
+      if (s.isPaused) return s;
       if (
+        s.calloutFeed.length === 0 &&
         s.magnetRemaining <= 0 &&
         s.shieldRemaining <= 0 &&
         s.surgeRemaining <= 0 &&
@@ -328,10 +330,16 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
       ) {
         return s;
       }
+      // Expire even while a junction owns the message area. Pause freezes this clock.
+      const calloutFeed = s.calloutFeed.length
+        ? s.calloutFeed.filter(item => item.remaining > dt)
+          .map(item => ({ ...item, remaining: item.remaining - dt }))
+        : s.calloutFeed;
       const prevChaser = s.chaserRemaining;
       const nextChaser = Math.max(0, s.chaserRemaining - dt);
       const outran = prevChaser > 0 && nextChaser === 0 && s.distanceMeters > 55;
       return {
+        calloutFeed,
         magnetRemaining: Math.max(0, s.magnetRemaining - dt),
         shieldRemaining: Math.max(0, s.shieldRemaining - dt),
         surgeRemaining: Math.max(0, s.surgeRemaining - dt),
@@ -342,8 +350,8 @@ export const createRunnerSlice: GardenSliceCreator<RunnerSlice> = (set, get) => 
               bonusPoints: s.bonusPoints + 100,
               score: s.score + 100,
               calloutFeed: [
-                ...s.calloutFeed.slice(-3),
-                { id: nextCalloutId(), text: '🐒 OUTRAN VERVET TROOP! +100', tone: 'emerald' as const },
+                ...calloutFeed.slice(-3),
+                { ...newCallout(), text: '🐒 OUTRAN VERVET TROOP! +100', tone: 'emerald' as const },
               ],
             }
           : {}),
