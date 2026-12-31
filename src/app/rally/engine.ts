@@ -77,8 +77,10 @@ export function engineAudio() {
   noise.connect(valves.filter);
   const tyres = layer('bandpass', 680, 0.7),
     rush = layer('lowpass', 1200, 0.4),
-    clunk = layer('bandpass', 195, 1.3);
-  for (const bus of [tyres, rush, clunk]) noise.connect(bus.filter);
+    clunk = layer('bandpass', 195, 1.3),
+    cityHum = layer('bandpass', 240, 0.65),
+    canopyBreeze = layer('bandpass', 2450, 1.4);
+  for (const bus of [tyres, rush, clunk, cityHum, canopyBreeze]) noise.connect(bus.filter);
   const horns = [405, 505].map((hz) => {
     const bus = motor([0, 1, 0.6, 0.42, 0.35, 0.14, 0.09], 2750);
     bus.osc.frequency.value = hz;
@@ -148,6 +150,12 @@ export function engineAudio() {
     smooth(tyres.filter.frequency, 360 + grit * 360 + scrub * (1450 - grit * 920));
     smooth(tyres.gain, Math.min(1, speed / 14) * (.085 + .28 * scrub + .14 * grit));
     smooth(rush.gain, (polo ? 0.026 : 0.07) * load + 0.002 * speed);
+    // Subtle zone-aware Entebbe ambient soundscape: breezy Botanical Gardens vs lively Kitooro town hum
+    const inGardens = v.street?.garden ? 1 : 0;
+    const townBuzz = Math.min(1, v.district * 1.15);
+    const birdShimmer = 0.7 + 0.3 * Math.sin(ctx.currentTime * 3.1);
+    smooth(canopyBreeze.gain, inGardens * (inside ? 0.012 : 0.032) * (1 - 0.5 * rain) * birdShimmer, 0.25);
+    smooth(cityHum.gain, townBuzz * (inside ? 0.014 : 0.034), 0.25);
     smooth(cabin.frequency, inside ? (polo ? 1430 : 1900) : 5700);
     if ((last >= 0 && v.shiftCount > last) || (!impact && v.impact > 0)) {
       const now = ctx.currentTime;

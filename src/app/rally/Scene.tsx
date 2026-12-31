@@ -19,6 +19,8 @@ import { cockpit } from './cockpit';
 import type { engineAudio } from './engine';
 import {districtMaps} from './streetMaterials';
 import { town } from './town';
+import { createEntebbeTraffic } from './traffic';
+import { activeDispatchTarget, stepDispatch, type DispatchState } from './missions';
 import { boardVisibility, garden, gardenFrame } from './garden';
 import { cabins } from './fleetCabin';
 import { model, carAssets } from './cars';
@@ -34,6 +36,7 @@ export type Session = {
   keys: Set<string>;
   custom?: CarCustomization;
   sound?: ReturnType<typeof engineAudio>;
+  dispatch?: DispatchState;
 };
 export function read(keys: Set<string>): Input {
   const has = (a: string, b: string) => keys.has(a) || keys.has(b);
@@ -68,9 +71,18 @@ export default function Scene({
     GLTFLoader,
     (session.garage ? [player] : r.drivers).map((v) => carAssets[v.id] + (v.id===poloId ? '?v=bts2' : '?v=skin14')),
   );
-  const [pilotModel, fronts] = useLoader(GLTFLoader, [
+  const [pilotModel, fronts, trHiace, trPrado, trPremio, trForester, trHarrier] = useLoader(GLTFLoader, [
     '/rally/driver.glb',
-    ...(track.city ? ['/rally/entebbe-fronts.glb?v=kitooro3'] : []),
+    ...(track.city
+      ? [
+          '/rally/entebbe-fronts.glb?v=kitooro3',
+          carAssets[4] + '?v=skin14',
+          carAssets[5] + '?v=skin14',
+          carAssets[1] + '?v=skin14',
+          carAssets[2] + '?v=skin14',
+          carAssets[3] + '?v=skin14',
+        ]
+      : []),
   ]);
   const loadedTextures = useLoader(T.TextureLoader, [
     '/rally/laterite.webp?v=hp4',
@@ -213,9 +225,49 @@ export default function Scene({
       size: 1,
     }));
     const road = world.getObjectByName('rally-dirt') as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
+    const traffic =
+      track.city && trHiace && trPrado && trPremio && trForester && trHarrier
+        ? createEntebbeTraffic({
+            hiace: trHiace.scene,
+            prado: trPrado.scene,
+            premio: trPremio.scene,
+            forester: trForester.scene,
+            harrier: trHarrier.scene,
+          })
+        : null;
+    if (traffic) root.add(traffic.root);
+    // Glowing 3D Ugandan Special-Hire Dispatch Beacon (visible when a Free Drive dispatch job is active)
+    const beacon = new T.Group();
+    beacon.visible = false;
+    const beaconRingMat = new T.MeshBasicMaterial({
+      color: 0x22c55e,
+      transparent: true,
+      opacity: 0.78,
+      side: T.DoubleSide,
+      depthWrite: false,
+    });
+    const beaconBeamMat = new T.MeshBasicMaterial({
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.24,
+      blending: T.AdditiveBlending,
+      side: T.DoubleSide,
+      depthWrite: false,
+    });
+    const beaconRing = new T.Mesh(new T.RingGeometry(4.2, 5.4, 28), beaconRingMat);
+    beaconRing.rotation.x = -Math.PI / 2;
+    beaconRing.position.y = 0.22;
+    const beaconBeam = new T.Mesh(new T.CylinderGeometry(1.1, 3.8, 36, 16, 1, true), beaconBeamMat);
+    beaconBeam.position.y = 18;
+    beacon.add(beaconRing, beaconBeam);
+    root.add(beacon);
     return {
       root,
       flight,
+      traffic,
+      beacon,
+      beaconRingMat,
+      beaconBeamMat,
       pavilion,
       reflections: vehicleReflections(list[0].body, profile.probe, session.garage && !track.city),
       ground: trails(r, root),
@@ -240,7 +292,7 @@ export default function Scene({
       frameSeconds: 1 / 60,
       ui: 0,
     };
-  }, [r, player, assets, pilotModel, session.garage, session.ghost.length, session.custom, profile, world, track, noonSky, eveningSky]);
+  }, [r, player, assets, pilotModel, trHiace, trPrado, trPremio, trForester, trHarrier, session.garage, session.ghost.length, session.custom, profile, world, track, noonSky, eveningSky]);
   useEffect(() => {
     if (session.sound && (r.paused || player.finish)) session.sound.silence();
   }, [session, r.paused, player.finish]);
@@ -267,6 +319,7 @@ export default function Scene({
   );
   useEffect(
     () => () => {
+      scene.traffic?.dispose();
       scene.reflections?.dispose();
       scene.interior.views.dispose();
       scene.root.traverse((m) => {
@@ -434,6 +487,23 @@ export default function Scene({
       },
     );
     scene.flight.update(r.time, player.d, r.weather.sky.daylight, r.weather.sky.rain);
+    scene.traffic?.update(dt, player, power, r.time);
+    if (track.city && session.dispatch) {
+      if (running && stepDispatch(session.dispatch, player.x, player.z, player.speed, dt)) {
+        refresh();
+      }
+      const target = activeDispatchTarget(session.dispatch);
+      scene.beacon.visible = !!target && !session.garage;
+      if (target) {
+        const by = roadHeight(target.x, target.z);
+        scene.beacon.position.set(target.x, by, target.z);
+        const pulse = 0.92 + Math.sin(r.time * 4.2) * 0.12;
+        scene.beacon.scale.set(pulse, 1, pulse);
+        const isPickup = target.stage === 'pickup';
+        scene.beaconRingMat.color.setHex(isPickup ? 0x38bdf8 : 0x22c55e);
+        scene.beaconBeamMat.color.setHex(isPickup ? 0x38bdf8 : 0xfacc15);
+      }
+    }
     animateGarden(
       p,
       r.time,

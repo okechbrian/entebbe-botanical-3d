@@ -306,13 +306,16 @@ for pid, name, px, pz, kind in pois_raw:
 pois = pois[:44]
 
 assert sum(e[8] for e in streets) == len(route)
+dem_path = Path('.data/entebbe_dem.json')
+dem = json.loads(dem_path.read_text()) if dem_path.exists() else None
 data = dict(
-    source='© OpenStreetMap contributors, ODbL 1.0 https://www.openstreetmap.org/copyright',
+    source='© OpenStreetMap contributors, ODbL 1.0 https://www.openstreetmap.org/copyright; Copernicus 30m DEM via Open-Meteo',
     origin=[ORIGIN_LAT, ORIGIN_LON],
     spine=[nodes[i] for i in spine],
     eastSpine=[nodes[i] for i in east_spine],
     roundabouts=roundabouts,
     pois=pois,
+    dem=dem,
     streets=streets,
     buildings=buildings,
 )

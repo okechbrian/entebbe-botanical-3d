@@ -1,4 +1,5 @@
 import { GARDEN_GATE, eastSpine, gardenBoundary, osmPois, spine, streets } from './city';
+import { activeDispatchTarget, type DispatchState } from './missions';
 import { places } from './streetscape';
 import type { Driver } from './race';
 
@@ -46,7 +47,8 @@ export function streetHint(p: Driver) {
   return p.street.name || 'Entebbe street';
 }
 
-export function DriveMap({ player: p }: { player: Driver }) {
+export function DriveMap({ player: p, dispatch }: { player: Driver; dispatch?: DispatchState }) {
+  const target = dispatch ? activeDispatchTarget(dispatch) : null;
   return (
     <div className="rr-drive-map">
       <svg
@@ -102,6 +104,33 @@ export function DriveMap({ player: p }: { player: Driver }) {
           </g>
           <circle r="8" fill="white" />
           <circle cx={fx} cy={fz} r="10" fill="#60deee" />
+          {target && (
+            <>
+              <line
+                x1={p.x}
+                y1={p.z}
+                x2={target.x}
+                y2={target.z}
+                stroke={target.stage === 'pickup' ? '#38bdf8' : '#4ade80'}
+                strokeWidth="5"
+                strokeDasharray="10 8"
+                strokeOpacity="0.85"
+              />
+              <g
+                transform={`translate(${target.x} ${target.z}) rotate(${(p.yaw * 180) / Math.PI - 180})`}
+              >
+                <circle
+                  r="22"
+                  fill={target.stage === 'pickup' ? '#0284c7' : '#16a34a'}
+                  stroke="#fef08a"
+                  strokeWidth="4"
+                />
+                <text y="7" fontSize="18" fontWeight="bold" textAnchor="middle" fill="white">
+                  {target.stage === 'pickup' ? 'P' : '★'}
+                </text>
+              </g>
+            </>
+          )}
         </g>
         <path d="M0 -19L13 13L0 8L-13 13Z" fill="white" stroke="#0d2220" strokeWidth="3" />
       </svg>

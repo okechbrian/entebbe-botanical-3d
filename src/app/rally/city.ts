@@ -1,4 +1,4 @@
-import { elevation, reliefEnd } from './relief';
+import { reliefEnd, terrainHeight } from './relief';
 import { layout } from './streetscape';
 import { MathUtils, Vector3 } from 'three';
 import map from '../../../public/rally/entebbe-drive.json';
@@ -130,8 +130,8 @@ const nearby = index(streets, 32);
 // One shared surface for overlapping strips, junctions, markings and tyres.
 // A rounded crown falls about 6 cm to the gutter, fading at both ends.
 export function roadHeight(x: number, z: number) {
-  const base = elevation(z);
-  if (z >= 0 || z <= reliefEnd) return base;
+  const base = terrainHeight(x, z);
+  if (x > 260 || z >= 0 || z <= reliefEnd) return base;
   let crown = 0;
   for (const s of nearby(x, z)) {
     if (!s.main || !s.paved) continue;

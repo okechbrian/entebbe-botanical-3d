@@ -41,6 +41,12 @@ import Scene, { Session } from './Scene';
 import { mode as togglePolo, gearLabel } from './poloDrive';
 import { poloId, cars, race, shift, recover, clock, course, place, Mode } from './race';
 import { DriveMap, streetHint } from './DriveMap';
+import {
+  activeDispatchTarget,
+  cancelDispatch,
+  createDispatchState,
+  startNextDispatch,
+} from './missions';
 import './rally.css';
 import RallyLoading from './RallyLoading';
 
@@ -135,6 +141,7 @@ function RallyGame({ exit }: { exit?: () => void }) {
       view: 0,
       ghost: previous?.trace ?? [],
       custom,
+      dispatch: track.city ? createDispatchState() : undefined,
     };
     return { session, previous };
   }, [track, id, attempt, key, startIndex, custom]);
@@ -665,6 +672,35 @@ function RallyGame({ exit }: { exit?: () => void }) {
           {/* State-Based Contextual Action Chips (Auto-revealed only when needed) */}
           {!vehiclePanelOpen && !r.paused && !finished && (
             <div className="rr-context-strip">
+              {track.city && session.dispatch && (() => {
+                const jobTarget = activeDispatchTarget(session.dispatch);
+                const distM = jobTarget ? Math.round(Math.hypot(jobTarget.x - player.x, jobTarget.z - player.z)) : 0;
+                return jobTarget ? (
+                  <>
+                    <button
+                      className="rr-context-chip"
+                      onClick={() => {
+                        cancelDispatch(session.dispatch!);
+                        refresh();
+                      }}
+                      title="Cancel active Special-Hire dispatch job"
+                    >
+                      {jobTarget.stage === 'pickup' ? 'Pick up' : 'Drop off'} · {jobTarget.label} ({distM}m · UGX {jobTarget.fareUgx.toLocaleString()}) ✕
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="rr-context-chip"
+                    onClick={() => {
+                      startNextDispatch(session.dispatch!, player.x, player.z);
+                      refresh();
+                    }}
+                    title="Start an optional Ugandan Special-Hire / Matatu dispatch route around Entebbe"
+                  >
+                    🚕 Special-Hire Dispatch{session.dispatch.totalEarningsUgx > 0 ? ` · UGX ${session.dispatch.totalEarningsUgx.toLocaleString()}` : ''}
+                  </button>
+                );
+              })()}
               {polo && (eState.key !== 'running' || player.drive.stalled) && (
                 <button
                   className="rr-context-chip rr-context-urgent"
@@ -688,11 +724,13 @@ function RallyGame({ exit }: { exit?: () => void }) {
                 )}
             </div>
           )}
-          {track.city ? <DriveMap player={player} /> : <div className="rr-progress">
+          {track.city ? <DriveMap player={player} dispatch={session.dispatch} /> : <div className="rr-progress">
             <div style={{ width: Math.max(0, player.d / track.total) * 100 + '%' }} />
           </div>}
           <div className={track.city ? "rr-note rr-street" : "rr-note"}>
-            {polo && player.drive.timer > 0 ? (
+            {track.city && session.dispatch?.banner ? (
+              session.dispatch.banner
+            ) : polo && player.drive.timer > 0 ? (
               player.drive.notice
             ) : polo && eState.key !== 'running' ? (
               eState.key === 'off' ? (

@@ -7,22 +7,27 @@ import { coat } from './mud';
 import { gate } from './poloInstruments';
 
 function registration(label: string, front: boolean) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 86;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#fafaf2';
-  ctx.fillRect(0,0,384,86);
-  ctx.fillStyle = '#101318';
-  ctx.font = 'bold 70px Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText(label,192,68,368);
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
+  let map: T.CanvasTexture | null = null;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 384;
+    canvas.height = 86;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#fafaf2';
+      ctx.fillRect(0, 0, 384, 86);
+      ctx.fillStyle = '#101318';
+      ctx.font = 'bold 70px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, 192, 68, 368);
+      map = new T.CanvasTexture(canvas);
+      map.colorSpace = T.SRGBColorSpace;
+    }
+  }
   const g = new T.PlaneGeometry(.504,.106);
   if (front) g.rotateY(Math.PI);
   g.translate(0, front ? .428 : .345, front ? -2.012 : 1.986);
-  return new T.Mesh(g,new T.MeshStandardMaterial({ map, roughness:.54 }));
+  return new T.Mesh(g, new T.MeshStandardMaterial({ color: '#fafaf2', map: map ?? undefined, roughness: .54 }));
 }
 
 // The GLB is cached by the loader. Keep mutable geometry, pivots and lamp

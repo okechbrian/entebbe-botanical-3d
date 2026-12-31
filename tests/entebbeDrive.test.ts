@@ -1,6 +1,14 @@
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { directionSigns, lettering } from '@/app/rally/streetArt';
-import { elevation, slope } from '@/app/rally/relief';
+import { elevation, slope, terrainHeight } from '@/app/rally/relief';
+import { buildTrafficRoutes, sampleTrafficRoute } from '@/app/rally/traffic';
+import {
+  activeDispatchTarget,
+  cancelDispatch,
+  createDispatchState,
+  startNextDispatch,
+  stepDispatch,
+} from '@/app/rally/missions';
 import { readFileSync } from 'node:fs';
 import { districtMaps } from '@/app/rally/streetMaterials';
 import { gardenFrame } from '@/app/rally/garden';
@@ -387,6 +395,11 @@ describe('Entebbe Free Drive', () => {
       }
       for (const realPlace of [
         'ENTEBBE BOTANICAL GARDENS',
+        'WELCOME TO ENTEBBE BOTANICAL GARDENS',
+        'VICTORIA MALL',
+        'BEST WESTERN PREMIER GARDEN HOTEL',
+        'NAKIWOGO FERRY TERMINAL',
+        'MV KALANGALA PIER',
         'KITOORO MARKET',
         'JK SUPERMARKET',
         'CARREFOUR',
@@ -399,5 +412,44 @@ describe('Entebbe Free Drive', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('models Copernicus 30m DEM hills east of Kitooro without disturbing Kitooro relief', () => {
+    expect(terrainHeight(0, 0)).toBe(elevation(0));
+    expect(terrainHeight(240, -100)).toBeCloseTo(elevation(-100), 6);
+    // Real Entebbe Hill crest at Central Entebbe (Stanbic) and raised Botanical Gate
+    expect(terrainHeight(1105, -594)).toBeGreaterThan(25);
+    expect(terrainHeight(1514.35, -880.68)).toBeGreaterThan(10);
+    expect(roadHeight(1105, -594)).toBeCloseTo(terrainHeight(1105, -594), 4);
+  });
+
+  it('keeps Ugandan AI traffic on the left lane (RHD) with clean opposing lane separation', () => {
+    const { east, north } = buildTrafficRoutes();
+    expect(east.length).toBeGreaterThan(2000);
+    expect(north.length).toBeGreaterThan(3000);
+    const fwd = sampleTrafficRoute(east, 600, 1, 1.85);
+    const opp = sampleTrafficRoute(east, 600, -1, 1.85);
+    // Opposing RHD keep-left lanes are separated by 2 * 1.85 = 3.70 m across the road
+    expect(Math.hypot(fwd.x - opp.x, fwd.z - opp.z)).toBeCloseTo(3.7, 1);
+    expect(fwd.fx * opp.fx + fwd.fz * opp.fz).toBeCloseTo(-1, 3);
+  });
+
+  it('runs Ugandan Special-Hire dispatch jobs from pickup through dropoff and awards UGX fares', () => {
+    const d = createDispatchState();
+    expect(activeDispatchTarget(d)).toBeNull();
+    // Starting right at Botanical Gate jumps straight to dropoff at Victoria Mall
+    startNextDispatch(d, 1514, -881);
+    const t1 = activeDispatchTarget(d);
+    expect(t1?.stage).toBe('dropoff');
+    expect(t1?.label).toContain('Victoria Mall');
+    expect(stepDispatch(d, t1!.x, t1!.z, 5, 0.1)).toBe(true);
+    expect(d.completedCount).toBe(1);
+    expect(d.totalEarningsUgx).toBe(15000);
+    expect(activeDispatchTarget(d)).toBeNull();
+    // Starting far away enters pickup stage first and can be cancelled
+    startNextDispatch(d, 0, 0);
+    expect(activeDispatchTarget(d)?.stage).toBe('pickup');
+    cancelDispatch(d);
+    expect(activeDispatchTarget(d)).toBeNull();
   });
 });

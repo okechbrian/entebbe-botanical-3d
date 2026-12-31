@@ -12,6 +12,25 @@ function groundAt(lat: number, lon: number): [number, number, number] {
   return [x, sampleElevation(x, z, gardensGIS.elevationGrid), z];
 }
 
+function createSoftSunbeamGeometry(): THREE.BufferGeometry {
+  // Open-ended tapered cylinder whose vertex colors smoothly fade to 0 at both top & bottom
+  // (for AdditiveBlending, black = 100% transparent, eliminating any floating cone cap edge!)
+  const geo = new THREE.CylinderGeometry(1.15, 4.4, 24, 12, 8, true);
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i); // -12 .. +12
+    const t = (y + 12) / 24; // 0 (bottom) .. 1 (top)
+    // Smooth bell envelope: fades to 0 at bottom (t=0) and top (t=1), brightest through mid-canopy
+    const fade = Math.sin(t * Math.PI) ** 1.45;
+    colors[i * 3] = 1.0 * fade;
+    colors[i * 3 + 1] = 0.96 * fade;
+    colors[i * 3 + 2] = 0.82 * fade;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
 /**
  * Pure placement descriptor generator (also unit-testable in Vitest without WebGL).
  */
@@ -93,6 +112,7 @@ export function buildUgandanWildlifePlacements() {
  */
 export function UgandanWildlife3D({ isNight = false, isRain = false }: { isNight?: boolean; isRain?: boolean }) {
   const data = useMemo(() => buildUgandanWildlifePlacements(), []);
+  const sunbeamGeo = useMemo(() => createSoftSunbeamGeometry(), []);
   const turacoRefs = useRef<(THREE.Group | null)[]>([]);
   const turacoWingLRefs = useRef<(THREE.Mesh | null)[]>([]);
   const turacoWingRRefs = useRef<(THREE.Mesh | null)[]>([]);
@@ -169,20 +189,21 @@ export function UgandanWildlife3D({ isNight = false, isRain = false }: { isNight
 
   return (
     <group name="ugandan-wildlife-and-godrays">
-      {/* 1. Luminous Backlit Equatorial Rainforest Sunbeam Shafts (God-Rays) */}
+      {/* 1. Luminous Backlit Equatorial Rainforest Sunbeam Shafts (Soft-Faded God-Rays) */}
       <group ref={shaftGroupRef} visible={!isNight && !isRain}>
         {data.sunShafts.map((pos, idx) => (
           <mesh
             key={`shaft-${idx}`}
-            position={[pos[0], pos[1] + 12.5, pos[2]]}
+            geometry={sunbeamGeo}
+            position={[pos[0], pos[1] + 10.5, pos[2]]}
             rotation={[0.24, idx * 0.45, -0.32]}
+            scale={[1 + (idx % 3) * 0.2, 1, 1 + (idx % 3) * 0.2]}
             renderOrder={2}
           >
-            <coneGeometry args={[4.4 + (idx % 3) * 1.1, 28, 12, 1, true]} />
             <meshBasicMaterial
-              color="#fff6d6"
+              vertexColors
               transparent
-              opacity={0.048}
+              opacity={0.075}
               depthWrite={false}
               blending={THREE.AdditiveBlending}
               side={THREE.DoubleSide}
