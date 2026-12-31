@@ -1,4 +1,5 @@
 'use client';
+import { floorMap } from '@/lib/geometry/forestFloor';
 
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -32,6 +33,8 @@ import { computeEntebbeAtmosphere } from '@/lib/weather/entebbeSolar';
 export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boolean; children?: React.ReactNode; cycle?:Cycle|null }) {
   // Set MSAA when the context is created. Switching it later requires
   // rebuilding WebGL and re-uploading the entire garden.
+  const [floor]=useState(floorMap);
+  useEffect(()=>()=>floor.dispose(),[floor]);
   const [water]=useState(swimmer);
   const log=useRef<HTMLOutputElement>(null);
   const dive=useRef<HTMLButtonElement>(null);
@@ -150,13 +153,13 @@ export function GardenCanvas({ children, cycle=null, solo=false }: { solo?:boole
       <FPSGovernor />
 
       {/* World Layers */}
-      <TerrainAndShore adventure={Boolean(children)} shower={isRain || cycle?.now.weather==='Rain'}/>
+      <TerrainAndShore floor={floor} adventure={Boolean(children)} shower={isRain || cycle?.now.weather==='Rain'}/>
       {!live && <SwimCrossing />}
       <ParkLandmarks />
       <FloodHazards3D />
       <RouteGuidanceRibbon />
-      <BotanicalFoliage adventure={Boolean(children)} />
-      <UgandanWildlife3D isNight={atm.isNight} isRain={isRain} />
+      <BotanicalFoliage floor={floor} adventure={Boolean(children)} />
+      <UgandanWildlife3D sun={atm.lightPosition} isNight={atm.isNight} isRain={isRain} />
       <WeatherAndShoreEffects />
       <RunnerEntities collectedSeedIds={collectedSeedIds} />
       {children ?? <ExplorerCharacter collectedSeedIds={collectedSeedIds} />}

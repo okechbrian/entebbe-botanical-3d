@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useRef } from 'react';
+import { CycleContext } from './CycleContext';
+import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { gardensGIS } from '@/lib/gis/data';
@@ -12,23 +13,69 @@ function groundAt(lat: number, lon: number): [number, number, number] {
   return [x, sampleElevation(x, z, gardensGIS.elevationGrid), z];
 }
 
-function createSoftSunbeamGeometry(): THREE.BufferGeometry {
-  // Open-ended tapered cylinder whose vertex colors smoothly fade to 0 at both top & bottom
-  // (for AdditiveBlending, black = 100% transparent, eliminating any floating cone cap edge!)
-  const geo = new THREE.CylinderGeometry(1.15, 4.4, 24, 12, 8, true);
-  const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i); // -12 .. +12
-    const t = (y + 12) / 24; // 0 (bottom) .. 1 (top)
-    // Smooth bell envelope: fades to 0 at bottom (t=0) and top (t=1), brightest through mid-canopy
-    const fade = Math.sin(t * Math.PI) ** 1.45;
-    colors[i * 3] = 1.0 * fade;
-    colors[i * 3 + 1] = 0.96 * fade;
-    colors[i * 3 + 2] = 0.82 * fade;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return geo;
+// A single additive pass. Fade the silhouette using the angle to the side
+// wall, then fade the ends and distant shafts independently of scene fog.
+function CanopyLight({points,sun,blocked}:{
+  points:number[][];sun:readonly number[];blocked:boolean;
+}){
+  const cycle=useContext(CycleContext);
+  const ref=useRef<THREE.InstancedMesh>(null);
+  const uniforms=useMemo(()=>({
+    slope:{value:new THREE.Vector2()}, radiance:{value:new THREE.Color()},
+  }),[]);
+  useLayoutEffect(()=>{
+    const matrix=new THREE.Matrix4();
+    points.forEach(([x,y,z],i)=>{
+      const r=.84+.14*(i%4);
+      matrix.makeScale(r,1,r).setPosition(x,y+10.5,z);
+      ref.current!.setMatrixAt(i,matrix);
+    });
+    ref.current!.instanceMatrix.needsUpdate=true;
+  },[points]);
+  useFrame(()=>{
+    const c=cycle?.now;
+    const energy=c ? canopyEnergy(c) : blocked?0:1;
+    ref.current!.visible=energy>.001;
+    if(!ref.current!.visible)return;
+    const y=c?16+Math.abs(c.elevation)*38:sun[1];
+    uniforms.slope.value.set(c?46*Math.cos(c.angle):sun[0],c?-10:sun[2])
+      .multiplyScalar(1/Math.max(1,y)).clampLength(0,.68);
+    const warmth=c?c.twilight:Math.min(1,uniforms.slope.value.length());
+    uniforms.radiance.value.setRGB(1,.96-.23*warmth,.78-.39*warmth).multiplyScalar(.068*energy);
+  });
+  return <instancedMesh ref={ref} args={[undefined,undefined,points.length]} renderOrder={2} frustumCulled={false}>
+    <cylinderGeometry args={[1.15,4.4,24,16,1,true]}/>
+    <shaderMaterial uniforms={uniforms} transparent depthWrite={false} side={THREE.BackSide}
+      blending={THREE.AdditiveBlending}
+      vertexShader={`
+        uniform vec2 slope;
+        varying vec3 wall, eye;
+        varying float height;
+        void main(){
+          vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
+          p.xz+=slope*position.y;
+          wall=mat3(viewMatrix)*vec3(normal.x,normal.y*instanceMatrix[0].x-dot(normal.xz,slope),normal.z);
+          height=uv.y;
+          vec4 v=modelViewMatrix*vec4(p,1.);
+          eye=-v.xyz;
+          gl_Position=projectionMatrix*v;
+        }`}
+      fragmentShader={`
+        uniform vec3 radiance;
+        varying vec3 wall, eye;
+        varying float height;
+        void main(){
+          float d=length(eye);
+          float edge=abs(dot(normalize(wall),normalize(eye)));
+          float envelope=4.*height*(1.-height);
+          float fade=smoothstep(1.,6.,d)*(1.-smoothstep(35.,115.,d));
+          gl_FragColor=vec4(radiance,fade*edge*edge*envelope*envelope);
+        }`}/>
+  </instancedMesh>;
+}
+
+export function canopyEnergy(c:{night:boolean;daylight:number;rain:number;clouds:number;mist:number}){
+  return c.night?0:c.daylight*(1-c.rain)*(1-.94*c.clouds)*(1-.52*c.mist);
 }
 
 /**
@@ -110,9 +157,8 @@ export function buildUgandanWildlifePlacements() {
  * Active Entebbe Botanical Gardens wildlife & backlit tropical rainforest light shafts.
  * Inspired by real Entebbe Botanical Gardens walking tours and the misty jungle atmosphere benchmark.
  */
-export function UgandanWildlife3D({ isNight = false, isRain = false }: { isNight?: boolean; isRain?: boolean }) {
+export function UgandanWildlife3D({ isNight = false, isRain = false, sun=[14,28,-8] }: { sun?:readonly number[]; isNight?: boolean; isRain?: boolean }) {
   const data = useMemo(() => buildUgandanWildlifePlacements(), []);
-  const sunbeamGeo = useMemo(() => createSoftSunbeamGeometry(), []);
   const turacoRefs = useRef<(THREE.Group | null)[]>([]);
   const turacoWingLRefs = useRef<(THREE.Mesh | null)[]>([]);
   const turacoWingRRefs = useRef<(THREE.Mesh | null)[]>([]);
@@ -121,7 +167,6 @@ export function UgandanWildlife3D({ isNight = false, isRain = false }: { isNight
   const craneWingRRefs = useRef<(THREE.Mesh | null)[]>([]);
   const crocRefs = useRef<(THREE.Group | null)[]>([]);
   const vervetRefs = useRef<(THREE.Group | null)[]>([]);
-  const shaftGroupRef = useRef<THREE.Group>(null);
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
@@ -181,37 +226,11 @@ export function UgandanWildlife3D({ isNight = false, isRain = false }: { isNight
       grp.rotation.y = Math.sin(t * 0.75 + i * 1.9) * 0.55 + i * 1.1;
     });
 
-    // Gently breathe backlit sunbeam shafts
-    if (shaftGroupRef.current) {
-      shaftGroupRef.current.visible = !isNight && !isRain;
-    }
   });
 
   return (
     <group name="ugandan-wildlife-and-godrays">
-      {/* 1. Luminous Backlit Equatorial Rainforest Sunbeam Shafts (Soft-Faded God-Rays) */}
-      <group ref={shaftGroupRef} visible={!isNight && !isRain}>
-        {data.sunShafts.map((pos, idx) => (
-          <mesh
-            key={`shaft-${idx}`}
-            geometry={sunbeamGeo}
-            position={[pos[0], pos[1] + 10.5, pos[2]]}
-            rotation={[0.24, idx * 0.45, -0.32]}
-            scale={[1 + (idx % 3) * 0.2, 1, 1 + (idx % 3) * 0.2]}
-            renderOrder={2}
-          >
-            <meshBasicMaterial
-              vertexColors
-              fog={false}
-              transparent
-              opacity={0.042}
-              depthWrite={false}
-              blending={THREE.AdditiveBlending}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        ))}
-      </group>
+      <CanopyLight points={data.sunShafts} sun={sun} blocked={isNight||isRain}/>
 
       {/* 2. Swooping Great Blue Turacos */}
       {data.turacos.map((_, i) => (

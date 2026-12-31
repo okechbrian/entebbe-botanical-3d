@@ -30,7 +30,7 @@ function buildShorelineEastXLookup(): (z: number) => number {
   };
 }
 
-export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boolean;shower?:boolean}) {
+export function TerrainAndShore({floor,adventure=false,shower=false}:{floor:THREE.DataTexture;adventure?:boolean;shower?:boolean}) {
   const cut=useCoveCutout();
   const mode = useGardenStore((s) => s.mode);
   const quality = useGardenStore((s) => s.quality);
@@ -59,13 +59,16 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
       shader.uniforms.groundTiles = { value: new THREE.Vector2((satelliteMeta.maxX-satelliteMeta.minX)/5,(satelliteMeta.maxZ-satelliteMeta.minZ)/5) };
       shader.vertexShader = 'uniform vec2 groundTiles;\n' + shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv /= groundTiles;');
     }
+    shader.uniforms.forestFloor = {value:floor};
+    shader.uniforms.floorBounds = {value:new THREE.Vector4(satelliteMeta.minX,satelliteMeta.minZ,
+      satelliteMeta.maxX-satelliteMeta.minX,satelliteMeta.maxZ-satelliteMeta.minZ)};
     shader.uniforms.entries = { value: new THREE.Vector4(north.x,north.z,south.x,south.z) };
     shader.uniforms.laterite = { value: soil };
     shader.uniforms.turf = { value: grass };
     shader.uniforms.grainMap = { value: grit };
     shader.vertexShader = 'varying vec2 groundXZ;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\n groundXZ = position.xz;');
-    shader.fragmentShader = 'varying vec2 groundXZ; uniform vec4 entries; uniform sampler2D laterite, turf, grainMap;\n'
+    shader.fragmentShader = 'varying vec2 groundXZ; uniform vec4 entries, floorBounds; uniform sampler2D forestFloor, laterite, turf, grainMap;\n'
       + shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
         vec2 p = groundXZ - entries.xy;
@@ -83,10 +86,18 @@ export function TerrainAndShore({adventure=false,shower=false}:{adventure?:boole
         vec3 vergeColor = mix(lawn, vec3(.19,.085,.035), smoothstep(.22,.57,drift+.16*gritValue));
         #ifndef USE_COLOR
           // Subdue low-resolution imagery along the western land edge, away from the lake.
-          float edge = 1. - smoothstep(.035,.165,vMapUv.x + drift*.04);
+          vec2 margin = min(vMapUv,1.-vMapUv);
+          float edge = 1. - smoothstep(.02,.145,min(margin.x,margin.y)+drift*.04);
           diffuseColor.rgb *= mix(vec3(1.),clamp(lawn*vec3(9.,6.,28.),.38,1.85),.58*closeUp);
           diffuseColor.rgb = mix(diffuseColor.rgb,vergeColor,edge*.86);
         #endif
+        vec3 cover = texture2D(forestFloor,(groundXZ-floorBounds.xy)/floorBounds.zw).rgb;
+        float flecks = texture2D(grainMap,groundXZ*vec2(.19,.27)+drift*.08).r;
+        float mulch = smoothstep(.17,.79,cover.b + .36*drift + .39*(flecks-.5));
+        vec3 loam = mix(vec3(.047,.026,.011),vec3(.225,.119,.037),gritValue);
+        vec3 moss = lawn*vec3(.66,.76,.59)*(.61+.58*flecks+drift*.38);
+        diffuseColor.rgb = mix(diffuseColor.rgb,mix(moss,loam,mulch),(.48+.35*cover.g)*closeUp);
+        diffuseColor.rgb *= (1.-.62*cover.r)*(1.-cover.g*(.46-.28*flecks));
         float blend = 1.-smoothstep(12.,34.,distanceToGate+drift*6.);
         // Follow the measured trail inside the gate and flare into the outside forecourt.
         float lateral = abs(across);

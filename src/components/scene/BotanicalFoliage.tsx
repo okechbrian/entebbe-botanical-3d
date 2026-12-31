@@ -1,5 +1,7 @@
 'use client';
 
+import { useGLTF } from '@react-three/drei';
+import { habitatAt, stampTrees, understory } from '@/lib/geometry/forestFloor';
 import { nearbyInstances } from '@/lib/geometry/nearbyInstances';
 import { useWoodland } from '@/components/scene/useWoodland';
 import { useEffect, useMemo, useRef } from 'react';
@@ -16,7 +18,6 @@ import {
   applyWindSwayShader,
   createButtressTrunkGeometry,
   createCurvedPalmTrunkGeometry,
-  createMultiLobeCanopyGeometry,
   createPalmCrownGeometry,
   createPapyrusUmbelGeometry,
   windUniforms,
@@ -61,9 +62,11 @@ interface TreePlacement {
   kind: 'rainforest_fig' | 'palm' | 'arboretum' | 'medicinal';
 }
 
-export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
+export function BotanicalFoliage({ adventure=false, floor }: { adventure?:boolean; floor:THREE.DataTexture }) {
   const quality = useGardenStore((s) => s.quality);
-  const timeOfDay = useGardenStore((s) => s.timeOfDay);
+  const {nodes}=useGLTF('/models/forest-floor.glb');
+  const thicketRef=useRef<THREE.InstancedMesh>(null);
+  const rosetteRef=useRef<THREE.InstancedMesh>(null);
   const woodland = useWoodland();
   const { bark } = useGardenSurfaces();
 
@@ -86,13 +89,10 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
   // Sculpted organic botanical geometries + GPU wind-sway materials
   const assets = useMemo(() => {
     const figTrunkGeo = createButtressTrunkGeometry();
-    const figCanopyGeo = createMultiLobeCanopyGeometry();
     const palmTrunkGeo = createCurvedPalmTrunkGeometry();
     const palmCrownGeo = createPalmCrownGeometry();
     const papyrusHeadGeo = createPapyrusUmbelGeometry();
 
-    const figCanopyMat = new THREE.MeshStandardMaterial({ vertexColors:true, roughness: 0.84 });
-    applyWindSwayShader(figCanopyMat, 0.24);
 
     const palmCrownMat = new THREE.MeshStandardMaterial({
       roughness: 0.72,
@@ -107,23 +107,18 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
     });
     applyWindSwayShader(papyrusMat, 0.28);
 
-    const lianaMat = new THREE.MeshStandardMaterial({
-      color: '#486332',
-      roughness: 0.9,
-    });
-    applyWindSwayShader(lianaMat, 0.18);
+    const lianaMat = leafMaterial(.038);
+    const rosetteMat = leafMaterial(.068);
 
     return {
       shrubs:leafClump('broad'), foliage:leafMaterial(.14), flowers:leafClump('flower'),
       figTrunkGeo,
-      figCanopyGeo,
       palmTrunkGeo,
       palmCrownGeo,
       papyrusHeadGeo,
-      figCanopyMat,
       palmCrownMat,
       papyrusMat,
-      lianaMat,
+      lianaMat, rosetteMat,
     };
   }, []);
 
@@ -131,14 +126,12 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
     return () => {
       assets.shrubs.dispose();assets.foliage.dispose();assets.flowers.dispose();
       assets.figTrunkGeo.dispose();
-      assets.figCanopyGeo.dispose();
       assets.palmTrunkGeo.dispose();
       assets.palmCrownGeo.dispose();
       assets.papyrusHeadGeo.dispose();
-      assets.figCanopyMat.dispose();
       assets.palmCrownMat.dispose();
       assets.papyrusMat.dispose();
-      assets.lianaMat.dispose();
+      assets.lianaMat.dispose();assets.rosetteMat.dispose();
     };
   }, [assets]);
 
@@ -325,7 +318,50 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
       Math.hypot(p.x-south.x,p.z-south.z)>8 && (live||rimDistance(p.x,p.z)<-5) && (!adventure||!sites.some(s=>
       Math.abs(p.x-s.x)<9 && p.z<s.z+6 && p.z>s.z-(s.id==='arboretum'?30:11)));
     const canopy=trees.filter(outsideSite);
+    // Keep the established tree and trail layout identical across regeneration.
+    const thickets=[];
+    const rosettes=[];
+    const scatter=createRng(381);
+    for(const t of canopy){
+      const id=habitatAt(t.x,t.z);
+      const style=understory[id];
+      const count=quality==='balanced'?Math.ceil(style.density*.72):style.density;
+      for(let i=0;i<count;i++){
+        const angle=t.rotY+i*2.4;
+        const r=(t.kind==='rainforest_fig'?2.4:1.05)*t.scale+scatter()*2.4;
+        const x=t.x+Math.cos(angle)*r, z=t.z+Math.sin(angle)*r;
+        const size=.46+scatter()*.73;
+        if(!outsideSite({x,z}) || x>shoreXAtZ(z)-4 || minDistToTrails(x,z)<3.4+style.width*size)continue;
+        if(adventure && clearingWeight(x-origin.x,z-origin.z)>0)continue;
+        const y=sampleElevation(x,z,gardensGIS.elevationGrid);
+        rosettes.push({x,z,y,angle,size,style});
+        if(i===0 || (id==='rainforest' && i%2===0))thickets.push({x,z,y,angle,size,style});
+      }
+    }
+    // Broken drifts along both sides of surveyed trails. The large plants
+    // stay back from the walking line, even at bends and intersections.
+    for(const edge of gardensGIS.edges){
+      const style=understory[edge.zone];
+      const step=(quality==='balanced'?24:17)/style.density;
+      for(let j=1;j<edge.points.length;j++){
+        const [ax,az]=edge.points[j-1], [bx,bz]=edge.points[j];
+        const length=Math.hypot(bx-ax,bz-az);
+        for(let along=scatter()*step;along<length;along+=step){
+          const offset=(scatter()<.5?-1:1)*(4.8+scatter()*6);
+          const x=ax+((bx-ax)*along-(bz-az)*offset)/length;
+          const z=az+((bz-az)*along+(bx-ax)*offset)/length;
+          if(!outsideSite({x,z}) || x>shoreXAtZ(z)-4 || minDistToTrails(x,z)<4.55)continue;
+          if(adventure && clearingWeight(x-origin.x,z-origin.z)>0)continue;
+          const y=sampleElevation(x,z,gardensGIS.elevationGrid);
+          const angle=scatter()*Math.PI*2;
+          const size=.57+.52*scatter();
+          if(scatter()<.52)thickets.push({x,y,z,angle,size,style});
+          else rosettes.push({x,y,z,angle,size,style});
+        }
+      }
+    }
     return {
+      rosettes, thickets, canopy,
       figs: canopy.filter((t) => t.kind === 'rainforest_fig'),
       palms: canopy.filter((t) => t.kind === 'palm'),
       arbs: canopy.filter((t) => t.kind === 'arboretum' || t.kind === 'medicinal'),
@@ -339,6 +375,27 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
+    stampTrees(floor,placements.canopy);
+    // Low secondary crowns break up bare trunk lines. Keep the lowest
+    // leaves below grade and the entire patch inside the trail setback.
+    placements.thickets.forEach(({x,z,y,angle,size,style},i)=>{
+      dummy.position.set(x,y+.23*style.height*size,z);
+      dummy.rotation.set(.18*Math.cos(angle),angle,.3*Math.sin(angle));
+      dummy.scale.set(.59*style.width,.43*style.height,.56*style.width).multiplyScalar(size);
+      dummy.updateMatrix();
+      thicketRef.current?.setMatrixAt(i,dummy.matrix);
+      thicketRef.current?.setColorAt(i,color.set(style.tint).multiplyScalar(1.14+.12*(i%4)));
+    });
+    const rosette=rosetteRef.current;
+    placements.rosettes.forEach(({x,y,z,size,angle,style},i)=>{
+      dummy.position.set(x,y,z);
+      dummy.rotation.set(0,angle,0);
+      dummy.scale.set(style.width,style.height,style.width).multiplyScalar(size);
+      dummy.updateMatrix();
+      rosette?.setMatrixAt(i,dummy.matrix);
+      rosette?.setColorAt(i,color.set(style.tint).multiplyScalar(.78+.08*(i%5)));
+    });
+
     // 1. Giant Rainforest Buttress Figs + Hanging Lianas
     placements.figs.forEach((t, i) => {
       dummy.position.set(t.x, t.y - 0.25, t.z);
@@ -347,12 +404,18 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
       dummy.updateMatrix();
       figTrunkRef.current?.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(t.x, t.y + 11.8 * t.scale, t.z);
-      dummy.scale.set(t.scale * 1.1, t.scale * 0.95, t.scale * 1.1);
-      dummy.updateMatrix();
-      figCanopyRef.current?.setMatrixAt(i, dummy.matrix);
-      color.setHSL(0.32 + (i % 5) * 0.012, 0.56, 0.2 + (i % 4) * 0.032);
-      figCanopyRef.current?.setColorAt(i, color);
+      // Two staggered leaf sprays share the woodland texture and one draw.
+      for(let layer=0;layer<2;layer++){
+        const offset=(layer?1.94:-1.32)*t.scale;
+        dummy.position.set(t.x+Math.cos(t.rotY)*offset,t.y+(layer?10.6:12.3)*t.scale,
+          t.z+Math.sin(t.rotY)*offset);
+        dummy.rotation.set(.08,t.rotY+layer*1.7,.14);
+        dummy.scale.set(layer?1.65:1.93,layer?1.04:1.34,1.65).multiplyScalar(t.scale);
+        dummy.updateMatrix();
+        figCanopyRef.current?.setMatrixAt(i*2+layer,dummy.matrix);
+        color.set(layer?'#b0c899':'#e3efa9').multiplyScalar(1+.075*(i%5));
+        figCanopyRef.current?.setColorAt(i*2+layer,color);
+      }
 
       dummy.position.set(
         t.x + Math.cos(t.rotY) * 2.8 * t.scale,
@@ -473,33 +536,18 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
     for (const ref of [figTrunkRef, figCanopyRef, palmTrunkRef, palmCrownRef, arbTrunkRef, arbCanopyRef]) {
       if (ref.current) batches.current.push(nearbyInstances(ref.current, trees));
     }
+    if(thicketRef.current)batches.current.push(nearbyInstances(thicketRef.current,balanced?65:92));
+    if(rosette)batches.current.push(nearbyInstances(rosette,balanced?38:64));
     for (const ref of [shrubRef, blossomRef, papyrusStemRef, papyrusHeadRef, lianaRef]) {
       if (ref.current) batches.current.push(nearbyInstances(ref.current, detail));
     }
-  }, [placements, quality]);
-
-  const sunShaftPositions = useMemo(
-    () => [
-      [-185, 15, -18],
-      [-95, 15, 35],
-      [35, 16, -110],
-      [75, 16, -150],
-      [15, 16, -180],
-      [105, 16, -95],
-      [135, 15, 45],
-      [45, 15, 165],
-    ],
-    []
-  );
+  }, [placements, quality, floor]);
 
   // Advance shared GPU wind-sway clock uniform
   useFrame(({ clock, camera }) => {
     for (const update of batches.current) update(camera.position.x, camera.position.z);
     if(!adventure)windUniforms.uTime.value = clock.elapsedTime;
   });
-
-  const shaftColor =
-    timeOfDay === 'sunset' ? '#ffb870' : timeOfDay === 'morning' ? '#ffe8c2' : '#fff4c8';
 
   return (
     <group>
@@ -523,18 +571,16 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
           </instancedMesh>
           <instancedMesh
             ref={figCanopyRef}
-            args={[assets.figCanopyGeo, assets.figCanopyMat, placements.figs.length]}
+            args={[woodland.crown, woodland.canopy, placements.figs.length*2]}
             frustumCulled={false}
             castShadow={adventure || quality !== 'balanced'}
             receiveShadow={quality === 'ultra'}
           />
           <instancedMesh
             ref={lianaRef}
-            args={[undefined, assets.lianaMat, placements.figs.length]}
+            args={[(nodes.Liana as THREE.Mesh).geometry, assets.lianaMat, placements.figs.length]}
             frustumCulled={false}
-          >
-            <cylinderGeometry args={[0.045, 0.065, 9, 5]} />
-          </instancedMesh>
+          />
         </>
       )}
 
@@ -632,19 +678,10 @@ export function BotanicalFoliage({ adventure=false }: { adventure?:boolean }) {
         </>
       )}
 
-      {/* Rainforest & Arboretum Dappled Canopy Sunbeams */}
-      {sunShaftPositions.map(([sx, sy, sz], idx) => (
-        <mesh key={idx} position={[sx, sy, sz]} rotation={[0.18, 0, -0.22]}>
-          <cylinderGeometry args={[1.8, 7.5, 28, 12, 1, true]} />
-          <meshBasicMaterial
-            color={shaftColor}
-            transparent
-            opacity={timeOfDay === 'sunset' ? 0.12 : 0.08}
-            depthWrite={false}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      ))}
+      <instancedMesh ref={thicketRef} frustumCulled={false} receiveShadow
+        args={[woodland.crown,woodland.canopy,placements.thickets.length]} />
+      <instancedMesh ref={rosetteRef} frustumCulled={false} receiveShadow
+        args={[(nodes.Rosette as THREE.Mesh).geometry,assets.rosetteMat,placements.rosettes.length]} />
     </group>
   );
 }
