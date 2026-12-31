@@ -202,8 +202,9 @@ export function UgandanWildlife3D({ isNight = false, isRain = false }: { isNight
           >
             <meshBasicMaterial
               vertexColors
+              fog={false}
               transparent
-              opacity={0.075}
+              opacity={0.042}
               depthWrite={false}
               blending={THREE.AdditiveBlending}
               side={THREE.DoubleSide}

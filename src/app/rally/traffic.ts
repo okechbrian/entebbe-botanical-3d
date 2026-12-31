@@ -68,8 +68,15 @@ export function sampleTrafficRoute(
 }
 
 export function buildTrafficRoutes() {
+  // Extend the eastern corridor north up Berkeley Rd right past Victoria Mall & Best Western
+  // so living RHD Ugandan traffic & pedestrians greet drivers immediately outside Botanical Gate!
+  const berkeleyNorth: [number, number][] = [
+    [1542.52, -1121.65],
+    [1535.61, -1095.95],
+    [1526.4, -995.0],
+  ];
   return {
-    east: makeRoute('east', eastSpine),
+    east: makeRoute('east', [...berkeleyNorth, ...eastSpine]),
     north: makeRoute('north', spine),
   };
 }
@@ -283,10 +290,10 @@ export function createEntebbeTraffic(fleet: TrafficFleetAssets) {
     direction: 1 | -1;
     speed: number;
   }[] = [
-    // East corridor (Botanical Gate -> Berkeley Rd -> Victoria Mall -> Entebbe Town -> Kitooro)
-    { id: 4, asset: fleet.hiace, paint: '#f3f5f8', plate: 'UAZ 418K', livery: 'matatu', route: routes.east, frac: 0.08, direction: 1, speed: 9.2 },
-    { id: 5, asset: fleet.prado, paint: '#f8fafc', plate: 'UN 204U', livery: 'un', route: routes.east, frac: 0.18, direction: -1, speed: 10.4 },
-    { id: 1, asset: fleet.premio, paint: '#cbd5e1', plate: 'UBG 612M', route: routes.east, frac: 0.30, direction: 1, speed: 10.8 },
+    // East corridor (Victoria Mall -> Berkeley Rd -> Botanical Gate -> Entebbe Town -> Kitooro)
+    { id: 4, asset: fleet.hiace, paint: '#f3f5f8', plate: 'UAZ 418K', livery: 'matatu', route: routes.east, frac: 0.04, direction: 1, speed: 9.2 },
+    { id: 5, asset: fleet.prado, paint: '#f8fafc', plate: 'UN 204U', livery: 'un', route: routes.east, frac: 0.12, direction: -1, speed: 10.4 },
+    { id: 1, asset: fleet.premio, paint: '#cbd5e1', plate: 'UBG 612M', route: routes.east, frac: 0.22, direction: 1, speed: 10.8 },
     { id: 4, asset: fleet.hiace, paint: '#f4f6f9', plate: 'UBD 903A', livery: 'matatu', route: routes.east, frac: 0.44, direction: -1, speed: 8.8 },
     { id: 2, asset: fleet.forester, paint: '#1e3a5f', plate: 'UBH 347P', route: routes.east, frac: 0.56, direction: 1, speed: 11.4 },
     { id: 3, asset: fleet.harrier, paint: '#1c2028', plate: 'UBJ 115G', route: routes.east, frac: 0.70, direction: -1, speed: 10.5 },
@@ -350,7 +357,7 @@ export function createEntebbeTraffic(fleet: TrafficFleetAssets) {
 
   // 6 Living Bajaj Boxer Boda-Bodas with reflective Ugandan safety vests hugging the left verge!
   const bodaConfigs: { route: TrafficRoute; frac: number; direction: 1 | -1; vest: number; bike: number }[] = [
-    { route: routes.east, frac: 0.14, direction: 1, vest: 0xa3e635, bike: 0xb91c1c },
+    { route: routes.east, frac: 0.07, direction: 1, vest: 0xa3e635, bike: 0xb91c1c },
     { route: routes.east, frac: 0.50, direction: -1, vest: 0xf97316, bike: 0x1e293b },
     { route: routes.east, frac: 0.88, direction: 1, vest: 0x84cc16, bike: 0xdc2626 },
     { route: routes.north, frac: 0.06, direction: 1, vest: 0xa3e635, bike: 0x991b1b },
