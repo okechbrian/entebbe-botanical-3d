@@ -13,6 +13,13 @@ describe('score submission confirmation', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(payload);
   });
 
+  it('keeps a confirmed save when the rankings cannot refresh', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      entry, entries: [], refreshFailed: true,
+    }, { status: 201 })));
+    await expect(submitScore(payload)).resolves.toBeNull();
+  });
+
   it.each([
     [500, { entry, entries: [entry] }],
     [200, { entries: [] }],

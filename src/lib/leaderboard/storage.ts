@@ -10,7 +10,7 @@ import {
 
 export interface LeaderboardStore {
   list(): Promise<LeaderboardEntry[]>;
-  add(submission: LeaderboardSubmission): Promise<{ entry: LeaderboardEntry; entries: LeaderboardEntry[] }>;
+  add(submission: LeaderboardSubmission): Promise<{ entry: LeaderboardEntry; entries: LeaderboardEntry[]; refreshFailed?: boolean }>;
 }
 
 export function resolveLeaderboardDirectory(env: Readonly<Record<string, string | undefined>> = process.env): string {
@@ -49,7 +49,7 @@ export class FileLeaderboardStore implements LeaderboardStore {
     return leaders;
   }
 
-  async add(submission: LeaderboardSubmission): Promise<{ entry: LeaderboardEntry; entries: LeaderboardEntry[] }> {
+  async add(submission: LeaderboardSubmission): Promise<{ entry: LeaderboardEntry; entries: LeaderboardEntry[]; refreshFailed?: boolean }> {
     // Surface a corrupt/unreadable store before accepting another write.
     await this.list();
     const entry: LeaderboardEntry = {
@@ -71,7 +71,12 @@ export class FileLeaderboardStore implements LeaderboardStore {
       await unlink(temporary).catch(() => {});
       throw error;
     }
-    return { entry, entries: await this.list() };
+    // Once committed, a failed refresh must not prompt a second insert.
+    try {
+      return { entry, entries: await this.list() };
+    } catch {
+      return { entry, entries: [], refreshFailed: true };
+    }
   }
 }
 
@@ -83,7 +88,7 @@ export function leaderboardStore(
   }
   if (
     env.LEADERBOARD_STORAGE === undefined &&
-    (env.VERCEL === '1' || env.AWS_LAMBDA_FUNCTION_NAME) &&
+    (env.NODE_ENV === 'production' || env.VERCEL === '1' || env.AWS_LAMBDA_FUNCTION_NAME) &&
     getSupabaseEnvConfig(env)
   ) {
     return new SupabaseLeaderboardStore(resolveSupabaseLeaderboardConfig(env));

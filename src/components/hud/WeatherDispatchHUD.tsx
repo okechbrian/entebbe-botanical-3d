@@ -192,17 +192,19 @@ export function WeatherDispatchHUD() {
     addCommunityPin(pin);
     bcRef.current?.postMessage(pin);
     setPinNote('');
-    setPinDroppedToast(`Pinned ${pin.label}`);
-    window.setTimeout(() => setPinDroppedToast(null), 2600);
-
+    setPinDroppedToast('Sharing pin...');
     try {
-      await fetch('/api/pins', {
+      const response = await fetch('/api/pins', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(pin),
       });
+      if (!response.ok || (await response.json()).pin?.id !== pin.id) throw new Error();
+      setPinDroppedToast('Pinned ' + pin.label);
     } catch {
-      // Pin already persisted locally & broadcast to local tabs
+      setPinDroppedToast('Pin kept locally. Online sharing unconfirmed.');
+    } finally {
+      window.setTimeout(() => setPinDroppedToast(null), 3500);
     }
   };
 

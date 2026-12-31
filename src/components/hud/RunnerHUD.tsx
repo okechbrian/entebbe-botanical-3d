@@ -154,8 +154,8 @@ export function RunnerHUD() {
       if (submissionRef.current !== controller) return;
       leaderboardRequestRef.current?.abort();
       leaderboardRequestRef.current = null;
-      setLeaderboard(entries);
-      setLeaderboardStatus('ready');
+      if (entries) setLeaderboard(entries);
+      setLeaderboardStatus(entries ? 'ready' : 'error');
       setSubmissionStatus('success');
     } catch {
       if (submissionRef.current === controller) setSubmissionStatus('error');

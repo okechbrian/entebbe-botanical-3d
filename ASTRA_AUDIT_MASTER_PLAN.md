@@ -3,7 +3,7 @@
 > **Purpose:** Single source of truth covering the full architectural plan, ground-truth Entebbe research, completed implementation (Commits `1a5b9ed` → `24a5aa4`), verified test & browser state, strict codebase invariants, and concrete audit targets for **Astra 6.3**.
 >
 > **Repository:** `https://github.com/okechbrian/entebbe-botanical-3d.git` (`branch: main`)  
-> **Production Target:** `https://entebbe-botanical-3d.vercel.app` (Vercel project `entebbe-botanical-3d`, team `cre8marketebbz-5573`)  
+> **Production Target:** `https://entebbe-3d.vercel.app` (Vercel project `entebbe-3d`, team `okechagiubrian-8813`)
 > **Stack:** Next.js 15.5 (App Router) · React 19 · Three.js / React Three Fiber · Zustand · Tailwind CSS · Vitest · Blender 5.3.1 asset pipeline
 
 ---
@@ -133,8 +133,8 @@ Please audit the repository against the items below, verify root causes, and pro
    - Audit preventing rare overlap between top-center `Junction Ahead` fork prompts and stunt callout pills (`🚀 LOG RAMP LAUNCH!`, `🌿 CANOPY VINE RING!`) on narrow viewports.
 
 ### Audit Area D — Production Infrastructure, Vercel Auto-Deploy & Persistence
-10. **Vercel Production Deployment Sync (`https://entebbe-botanical-3d.vercel.app`):**
-    - Commits `1798b81`, `f958f1a`, and `24a5aa4` are pushed to GitHub `origin/main`, yet the live Vercel URL was still serving an earlier build during testing. Audit the Vercel GitHub webhook/project link (`cre8marketebbz-5573/entebbe-botanical-3d`), build logs, and `NODE_TLS_REJECT_UNAUTHORIZED` / Node runtime config.
+10. **Vercel Production Deployment Sync (`https://entebbe-3d.vercel.app`):**
+    - GitHub main deploys to okechagiubrian-8813/entebbe-3d. Verify the commit status, CLI scope and alias before any changes. The old cre8marketebbz-5573/entebbe-botanical-3d project is separate.
 11. **Production Leaderboard & Pins Backend (`/api/leaderboard`, `/api/rally-leaderboard`, `/api/pins`):**
     - `/api/leaderboard` returned `HTTP 503` when no persistent store env vars were present. Audit Supabase / Neon / Upstash wiring (`supabase/schema.sql`) and graceful production setup so Trail Runner & Rally leaderboards persist cleanly on Vercel.
 

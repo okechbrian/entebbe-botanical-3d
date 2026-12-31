@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { getSupabaseEnvConfig } from '@/lib/leaderboard/supabaseStorage';
+import { socialStorageClient } from '@/lib/leaderboard/supabaseStorage';
 import {
   parseRallySubmission,
   rankRallyTimes,
@@ -28,14 +27,6 @@ const globalRallyMem = globalThis as typeof globalThis & {
   __ebgRallyTimes?: RallyTimeEntry[];
 };
 
-function getClient() {
-  const cfg = getSupabaseEnvConfig();
-  if (!cfg) return null;
-  return createClient(cfg.url, cfg.key, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
-
 function mapRow(r: RallyRow): RallyTimeEntry {
   return {
     id: r.id,
@@ -50,7 +41,7 @@ function mapRow(r: RallyRow): RallyTimeEntry {
 }
 
 async function listEntries(course?: RallyCourse): Promise<RallyTimeEntry[]> {
-  const client = getClient();
+  const client = socialStorageClient();
   if (!client) {
     const all = globalRallyMem.__ebgRallyTimes ?? [];
     const filtered = course ? all.filter((e) => e.course === course) : all;
@@ -61,6 +52,7 @@ async function listEntries(course?: RallyCourse): Promise<RallyTimeEntry[]> {
     .select('id, name, course, car, conditions, time_seconds, penalty_seconds, created_at')
     .order('time_seconds', { ascending: true })
     .order('created_at', { ascending: true })
+    .order('id', { ascending: true })
     .limit(15);
 
   if (course) {
@@ -106,7 +98,7 @@ export async function POST(request: Request) {
   };
 
   try {
-    const client = getClient();
+    const client = socialStorageClient();
     if (!client) {
       globalRallyMem.__ebgRallyTimes = rankRallyTimes(
         [...(globalRallyMem.__ebgRallyTimes ?? []), entry],
@@ -133,10 +125,11 @@ export async function POST(request: Request) {
       throw new Error(`Supabase rally insert failed: ${error.message}`);
     }
 
-    return NextResponse.json(
-      { entry, entries: await listEntries(entry.course) },
-      { status: 201, headers }
-    );
+    try {
+      return NextResponse.json({ entry, entries: await listEntries(entry.course) }, { status: 201, headers });
+    } catch {
+      return NextResponse.json({ entry, entries: [], refreshFailed: true }, { status: 201, headers });
+    }
   } catch (error) {
     console.error('[rally-leaderboard] Save failed:', error);
     return NextResponse.json(

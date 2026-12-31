@@ -20,13 +20,14 @@ interface LeaderboardRow {
 export function getSupabaseEnvConfig(
   env: Readonly<Record<string, string | undefined>> = process.env
 ): SupabaseLeaderboardConfig | null {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key = (
-    env.SUPABASE_SERVICE_ROLE_KEY ||
-    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-  )?.trim();
-  if (!url || !key) return null;
+  const url = env.SUPABASE_URL?.trim() || env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = [
+    env.SUPABASE_SECRET_KEY, env.SUPABASE_SERVICE_ROLE_KEY,
+    env.SUPABASE_PUBLISHABLE_KEY, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    env.SUPABASE_ANON_KEY, env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  ].map(value => value?.trim()).find(Boolean);
+  if (!url && !key) return null;
+  if (!url || !key) throw new Error('Incomplete Supabase configuration');
   return { url, key };
 }
 
@@ -40,6 +41,20 @@ export function resolveSupabaseLeaderboardConfig(
     );
   }
   return config;
+}
+
+// Only local development and tests without a database can use volatile storage.
+export function socialStorageClient(env = process.env) {
+  const config = getSupabaseEnvConfig(env);
+  if (!config) {
+    if ((env.NODE_ENV === 'development' || env.NODE_ENV === 'test') &&
+        env.VERCEL !== '1' && !env.AWS_LAMBDA_FUNCTION_NAME &&
+        env.LEADERBOARD_STORAGE !== 'supabase') return null;
+    throw new Error('Persistent Supabase storage is required');
+  }
+  return createClient(config.url, config.key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 }
 
 function rowToEntry(row: LeaderboardRow): LeaderboardEntry {
@@ -87,7 +102,7 @@ export class SupabaseLeaderboardStore {
 
   async add(
     submission: LeaderboardSubmission
-  ): Promise<{ entry: LeaderboardEntry; entries: LeaderboardEntry[] }> {
+  ): Promise<{ entry: LeaderboardEntry; entries: LeaderboardEntry[]; refreshFailed?: boolean }> {
     const entry: LeaderboardEntry = {
       ...submission,
       id: `run-${randomUUID()}`,
@@ -111,6 +126,11 @@ export class SupabaseLeaderboardStore {
       throw new Error(`Supabase leaderboard insert failed: ${error.message}`);
     }
 
-    return { entry, entries: await this.list() };
+    // Once committed, a failed refresh must not prompt a second insert.
+    try {
+      return { entry, entries: await this.list() };
+    } catch {
+      return { entry, entries: [], refreshFailed: true };
+    }
   }
 }

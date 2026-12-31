@@ -2,7 +2,7 @@ import type { LeaderboardEntry } from '@/lib/leaderboard/types';
 
 export type ScorePayload = Pick<LeaderboardEntry, 'name' | 'score' | 'distanceMeters' | 'seedsCollected' | 'zone'>;
 
-export async function submitScore(payload: ScorePayload, signal?: AbortSignal): Promise<LeaderboardEntry[]> {
+export async function submitScore(payload: ScorePayload, signal?: AbortSignal): Promise<LeaderboardEntry[] | null> {
   const response = await fetch('/api/leaderboard', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -19,5 +19,5 @@ export async function submitScore(payload: ScorePayload, signal?: AbortSignal): 
     data.entry.seedsCollected !== payload.seedsCollected || data.entry.zone !== payload.zone ||
     !Array.isArray(data.entries)
   ) throw new Error('Server did not confirm this score');
-  return data.entries;
+  return data.refreshFailed === true ? null : data.entries;
 }

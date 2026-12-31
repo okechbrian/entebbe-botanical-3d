@@ -22,29 +22,31 @@ npm run build       # Production Next.js build
 
 ## Leaderboard storage
 
-The leaderboard stores submitted runs on disk and starts empty. Development defaults to
-`.data/leaderboard` (ignored by Git). Each run is written and synced to a temporary file,
-then published by an atomic rename. Independent records avoid lost updates between
-concurrent Node processes. Reads return the top ten scores; ties use the earliest
-submission timestamp, then the record id. Records are retained rather than pruned.
+GitHub main deploys to [entebbe-3d](https://vercel.com/okechagiubrian-8813/entebbe-3d).
+Confirm the Vercel team and project before editing Production variables. The older
+entebbe-botanical-3d project serves a different build.
 
-Production requires both `LEADERBOARD_STORAGE=file` and an absolute
-`LEADERBOARD_DATA_DIR` on a persistent server volume. Keep that directory outside
-temporary/build/deployment folders, retain it across releases, and back it up. All
-processes serving the same leaderboard must share that filesystem with atomic rename
-support. A missing/invalid configuration, unreadable/corrupt record, or storage error
-returns HTTP 503; there is no in-memory fallback. Invalid submissions return HTTP 400.
-The UI lets visitors retry loading or posting after an outage.
+For Vercel, configure LEADERBOARD_STORAGE=supabase, SUPABASE_URL and
+SUPABASE_PUBLISHABLE_KEY in Production. The NEXT_PUBLIC_SUPABASE_URL and
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY pair also works. Use one project for both
+values. Keep privileged credentials server-side. Check the tables and policies
+against [the schema](supabase/schema.sql) before deploying. Do not rerun the
+schema blindly on existing tables. Deployment does not provision a database.
 
-This file backend is for local use or a server with durable disk. It is explicitly
-disabled in Vercel Functions and AWS Lambda. Vercel's function filesystem is read-only
-apart from temporary scratch space ([runtime documentation](https://vercel.com/docs/functions/runtimes)).
-A durable external backend must be selected and configured before enabling a production
-leaderboard there; none is provisioned by this project. Builds do not need storage credentials.
+After a Git deployment, check /api/leaderboard, /api/rally-leaderboard?course=Circuit,
+/api/rally-leaderboard?course=Stage and /api/pins. Validate writes and a fresh
+read with disposable storage. A 201 with refreshFailed means the save succeeded
+and only the list needs refreshing. Missing hosted storage or rejected database
+operations return 503. Pins expire by design.
 
-The file store scans saved records when ranking, so it is intended for modest traffic
-and history sizes. Scores are still supplied by the browser: persistence does not
-provide authentication, score verification, anti-cheat, or request deduplication.
+Trail Runner defaults to .data/leaderboard in development. For self-hosted file
+storage, set LEADERBOARD_STORAGE=file and an absolute LEADERBOARD_DATA_DIR on a
+persistent shared volume with atomic rename support. File storage is unavailable
+on Vercel and Lambda. Rally and pins require Supabase in production. Their memory
+stores are limited to unconfigured local development and tests.
+
+Scores still come from the browser. Persistence provides no anti-cheat or
+request deduplication.
 
 Storage and API regression tests run with `npm run test`. For the full local UI and
 server-restart check, build the app and run `python tests/leaderboard_persistence_browser.py`

@@ -69,8 +69,9 @@ export default function ProfilePage() {
         const d = (await stgRes.json()) as { entries?: RallyTimeEntry[] };
         setStageBoard(d.entries ?? []);
       }
-      if (!runRes.ok && !cirRes.ok && !stgRes.ok) {
-        setError('Online leaderboards are temporarily unavailable.');
+      const failed = [!runRes.ok && 'Trail Runner', !cirRes.ok && 'Circuit', !stgRes.ok && 'Stage'].filter(Boolean);
+      if (failed.length) {
+        setError('Unavailable leaderboards: ' + failed.join(', '));
       }
     } catch {
       setError('Could not reach the leaderboard service.');
