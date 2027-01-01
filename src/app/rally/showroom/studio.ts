@@ -1,3 +1,4 @@
+import type { Graphics } from '@/lib/graphicsRenderer';
 import * as T from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -15,7 +16,7 @@ export const views = [
 
 // A photographic sweep with strip lights. Long uninterrupted highlights
 // reveal curvature better than a uniform ambient light on black paint.
-function softboxes(renderer: T.WebGLRenderer) {
+function softboxes(graphics: Graphics) {
   const room = new T.Scene();
   room.background = new T.Color(.09, .098, .115);
   const plane = new T.PlaneGeometry();
@@ -27,7 +28,14 @@ function softboxes(renderer: T.WebGLRenderer) {
     light.lookAt(0,0,0);
     room.add(light);
   };
-  card(0, 6, 0, 13, 14, 1.2);
+  const enhanced=graphics.backend==='webgpu';
+  // A gap between paired strips makes the door and rear quarter curvature readable.
+  if(enhanced){
+    card(-4.6,1.72,0,10,.16,2.6);
+    card(4.6,1.82,0,10,.18,2.9);
+    card(0,3.9,5,6,.42,2.3);
+  }
+  card(0, 6, 0, 13, 14, enhanced ? .84 : 1.2);
   card(-3, 4, 0, 12, 1.5, 7);
   card(4, 3, 0, 13, 1.25, 5);
   card(0, 2.8, -6, 9, .9, 6);
@@ -35,12 +43,25 @@ function softboxes(renderer: T.WebGLRenderer) {
   card(-5, .35, 0, 12, .42, 2);
   card(5, .5, 0, 12, .28, 2.4);
   card(0, -4, 0, 20, 20, .33);
-  const pmrem = new T.PMREMGenerator(renderer);
-  const env = pmrem.fromScene(room, .015, .1, 40);
-  pmrem.dispose();
-  plane.dispose();
-  room.children.forEach(m => (m as T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>).material.dispose());
-  return env;
+  try { return graphics.environment(room); }
+  finally {
+    plane.dispose();
+    room.children.forEach(m => (m as T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>).material.dispose());
+  }
+}
+
+// Baked plane starts at -Z, while PlaneGeometry UVs start at +Z after rotation.
+export const floorSize = 256;
+export function bakedShadow(bytes:Uint8Array) {
+  const pixels=new Uint8Array(floorSize*floorSize*4);
+  for(let i=0;i<bytes.length;i++){
+    const j=i%floorSize+(floorSize-1-Math.floor(i/floorSize))*floorSize;
+    pixels[4*j+3]=bytes[i];
+  }
+  const map=new T.DataTexture(pixels,floorSize,floorSize);
+  map.magFilter=map.minFilter=T.LinearFilter;
+  map.needsUpdate=true;
+  return map;
 }
 
 function floorShadow() {
@@ -63,7 +84,10 @@ function floorShadow() {
     patch(x,z,.33,.53,5,.68);
     patch(x,z,.205,.19,1.4,1);
   }
-  const map = new T.CanvasTexture(image);
+  return new T.CanvasTexture(image);
+}
+
+function shadowPlane(map:T.Texture) {
   const mesh = new T.Mesh(new T.PlaneGeometry(6,6),
     new T.MeshBasicMaterial({ map, transparent:true, depthWrite:false, toneMapped:false }));
   mesh.rotation.x = -Math.PI/2;
@@ -71,18 +95,32 @@ function floorShadow() {
   return mesh;
 }
 
-export function studio(canvas: HTMLCanvasElement, ready: () => void, failed: () => void, moved: () => void) {
-  const renderer = new T.WebGLRenderer({canvas, antialias:true, alpha:true});
+export function decodeVisibility(encoded:string){
+  const bodySize=47402;
+  const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
+  if(bytes.length!==bodySize+floorSize*floorSize)throw new Error('Invalid Polo bake size');
+  return {body:bytes.subarray(0,bodySize),floor:bytes.subarray(bodySize)};
+}
+
+export async function prepareFinish(){
+  const {visibility,poloFinish,turntable}=await import('./poloFinish');
+  return {build:poloFinish,turntable,...decodeVisibility(visibility)};
+}
+
+export function studio(canvas: HTMLCanvasElement, graphics: Graphics, ready: () => void, failed: () => void, moved: () => void, bake?:Awaited<ReturnType<typeof prepareFinish>>) {
+  if(graphics.backend==='webgpu' && !bake)throw new Error('Polo requires GPU materials');
+  const {renderer} = graphics;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.setPixelRatio(Math.min(1.75,window.devicePixelRatio));
   const scene = new T.Scene();
-  const env = softboxes(renderer);
+  const env = softboxes(graphics);
   scene.environment = env.texture;
   const key = new T.DirectionalLight(0xfff2dd, 2.1);
   key.position.set(4,6,-5);
   const rim = new T.DirectionalLight(0xe0edff, 1.6);
   rim.position.set(-3,3,4);
-  const shadow = floorShadow();
+  const finishNodes=bake?.build(env.texture);
+  const shadow = shadowPlane(bake ? bakedShadow(bake.floor) : floorShadow());
   scene.add(key,rim,shadow);
   const camera = new T.PerspectiveCamera(29,1,.025,60);
   const orbit = new OrbitControls(camera, canvas);
@@ -116,12 +154,16 @@ export function studio(canvas: HTMLCanvasElement, ready: () => void, failed: () 
   }
   let disposed = false, frame = 0, last = 0, selected = 0, lights = false;
   let model: T.Group | undefined;
+  let visibility: ReturnType<NonNullable<typeof bake>['turntable']> | undefined;
   const geometry = new Set<T.BufferGeometry>();
   const maps = new Set<T.Texture>();
   const render = () => {
     if (disposed || !model) return;
+    visibility?.(camera.position,orbit.target);
     glow.opacity = T.MathUtils.smoothstep(-Math.cos(orbit.getAzimuthalAngle()),.25,1);
-    renderer.render(scene,camera);
+    try { renderer.render(scene,camera); }
+    catch { failed(); return false; }
+    return true;
   };
   const clock = (now: number) => {
     if (!orbit.autoRotate || disposed) return;
@@ -189,9 +231,10 @@ export function studio(canvas: HTMLCanvasElement, ready: () => void, failed: () 
         m.emissiveIntensity = on ? 1.2 : name==='LCD' ? .45 : 0;
       }
     }
-    render();
+    return render();
   }
   function lighting(mode: number) {
+    finishNodes?.lighting(mode);
     scene.environmentIntensity = [1,.68,.26][mode];
     key.color.set([0xfff3e5,0xffbb74,0x8facff][mode]);
     key.intensity = [2.1,3.9,.6][mode];
@@ -205,6 +248,30 @@ export function studio(canvas: HTMLCanvasElement, ready: () => void, failed: () 
       const original = o.material as T.MeshStandardMaterial;
       const name = original.name;
       geometry.add(o.geometry);
+      if(finishNodes && bake){
+        if(name==='Black'){
+          const normal=original.normalMap;
+          if(normal)maps.add(normal);
+          if(o.geometry.getAttribute('position').count!==bake.body.length){
+            original.dispose();
+            failed();
+            return;
+          }
+          o.geometry.setAttribute('paintVisibility',new T.BufferAttribute(Float32Array.from(bake.body,v=>v/255),1));
+          finishNodes.paint.normalMap=normal;
+          finishNodes.paint.normalScale.setScalar(.29);
+          // Opaque body first so depth rejects hidden cabin fragments.
+          o.renderOrder=-2;
+          o.material=finishNodes.paint;
+          original.dispose();
+          return;
+        }
+        if(name==='Glass'||name==='Lens'){
+          o.material=name==='Glass'?finishNodes.glass:finishNodes.lens;
+          original.dispose();
+          return;
+        }
+      }
       // Reduce reflected light in the deep footwells and under the dashboard.
       if (/^(Cabin|Dashboard|Helm)_/.test(o.name)) {
         const p = o.geometry.getAttribute('position');
@@ -230,7 +297,7 @@ export function studio(canvas: HTMLCanvasElement, ready: () => void, failed: () 
         }
         if (mat.normalMap) {
           maps.add(mat.normalMap);
-          mat.normalMap.anisotropy = Math.min(4,renderer.capabilities.getMaxAnisotropy());
+          mat.normalMap.anisotropy = renderer instanceof T.WebGLRenderer ? Math.min(4,renderer.capabilities.getMaxAnisotropy()) : 4;
           mat.normalScale.setScalar(name==='Black' ? .38 : name==='Weave' ? .84 : .55);
         }
         if (name === 'Glass') mat.color.set(0x21313b);
@@ -261,10 +328,10 @@ export function studio(canvas: HTMLCanvasElement, ready: () => void, failed: () 
       original.dispose();
     });
     if (disposed) { releaseCar(); return; }
+    visibility=bake?.turntable(car,geometry);
     scene.add(car);
     model = car;
-    lamps(lights);
-    ready();
+    if(lamps(lights))ready();
   },undefined,() => { if (!disposed) failed(); });
   function releaseCar() {
     maps.forEach(map => map.dispose());
@@ -287,13 +354,16 @@ export function studio(canvas: HTMLCanvasElement, ready: () => void, failed: () 
       resize.disconnect();
       orbit.dispose();
       releaseCar();
+      finishNodes?.paint.dispose();
+      finishNodes?.glass.dispose();
+      finishNodes?.lens.dispose();
       shadow.material.map?.dispose();
       shadow.material.dispose();
       shadow.geometry.dispose();
       glow.map?.dispose();
       glow.dispose();
       env.dispose();
-      renderer.dispose();
+      graphics.dispose();
     },
   };
 }

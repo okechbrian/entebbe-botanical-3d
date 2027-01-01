@@ -79,3 +79,18 @@
 @media(max-width:440px) {
   .polo-studio nav button {font-size:clamp(10px,2.85vw,12px);padding:0 1.05vw}
 }
+
+.ps-backends {display:flex;border-radius:24px;background:var(--panel);border:1px solid var(--edge);padding:2px;pointer-events:auto}
+.ps-backends button {font-size:12px;padding:0 13px}
+.polo-studio[data-mood="2"] .ps-backends button[aria-pressed=true] {background:var(--ink)}
+.ps-backends button:disabled {cursor:default}
+.ps-fallback {position:absolute;top:76px;left:50%;transform:translateX(-50%);font-size:12px;white-space:nowrap;background:var(--panel);padding:6px 10px;border-radius:16px;pointer-events:none}
+@media(max-width:520px){
+  .polo-studio header {padding-inline:2vw}
+  .ps-backends button {padding:0 6px;font-size:11px}
+  .polo-studio header a {font-size:12px;padding:0 3px;gap:3px}
+  .ps-modes button {width:32px}
+  .ps-modes {gap:0}
+}
+@media(max-width:350px){.polo-studio header a svg {display:none}}
+@media(max-height:600px) and (orientation:landscape){.ps-fallback {top:55px}}
